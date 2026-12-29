@@ -107,3 +107,39 @@ func TestReplicateInSmallWindows(t *testing.T) {
 		nativeuitest.Render(t, u, w.s, "rp-alerts-"+itoa(int(w.s.W)))
 	}
 }
+
+// A VM that was cut over and taken out of its plan can't be chosen for
+// another move until it is rolled back (rule 611).
+func TestAMovedVMCantBeChosenAgain(t *testing.T) {
+	const at = "2026-12-29T08:00:00Z"
+	rec := func(id, state, when string) (r RBRecord) {
+		r.State, r.Plan, r.CutoverAt = state, "Wave 1", when
+		r.Source.Kind, r.Source.Server, r.Source.VMID = "vmware", "VC01.example.com", id
+		return r
+	}
+	guid := "0A1B2C3D-0000-1111-2222-333344445555"
+	records := []RBRecord{rec("VM-1", "ready", at), rec("vm-2", "done", at),
+		rec("vm-3", "done", at), rec("vm-3", "failed", "2026-12-29T09:00:00Z"), rec(guid, "ready", at)}
+	const why = "Already cut over by the migration plan Wave 1. To move it again, choose Roll back first."
+	for _, x := range []struct{ server, read, id, power, want string }{
+		{"vc01.example.com", "2026-12-29T10:00:00Z", "vm-1", "poweredOff", why},
+		{"vc01.example.com", "2026-12-29T07:00:00Z", "vm-1", "poweredOn", why},
+		{"vc01.example.com", "2026-12-29T10:00:00Z", "vm-1", "poweredOn", ""},
+		{"vc02.example.com", "2026-12-29T10:00:00Z", "vm-1", "poweredOff", ""},
+		{"hv09.example.com", "2026-12-29T10:00:00Z", guid, "poweredOff", why},
+		{"vc01.example.com", "2026-12-29T10:00:00Z", "vm-2", "poweredOff", ""},
+		{"vc01.example.com", "2026-12-29T10:00:00Z", "vm-3", "poweredOff", why},
+	} {
+		if got := movedOnRecord(records, x.server, x.read, x.id, x.power); got != x.want {
+			t.Errorf("%+v: %q", x, got)
+		}
+	}
+	m := &vmModel{inv: jv{"server": "vc01.example.com", "collectedAt": "2026-12-29T10:00:00Z"},
+		state: jv{"rollback": map[string]any{"records": []any{map[string]any{"state": "ready", "plan": "Wave 1", "cutoverAt": at, "source": map[string]any{"kind": "vmware", "server": "vc01.example.com", "vmId": "vm-1"}}}}}}
+	if got := m.movedReason(jv{"id": "vm-1", "powerState": "poweredOff"}); got != why {
+		t.Error("Discovery:", got)
+	}
+	if s := HowText(JobRow{Kind: "vm", State: "cutover"}); s != "Already moved" {
+		t.Error(s)
+	}
+}

@@ -5706,6 +5706,13 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   await f.page.screenshot({path:shots+'/vmware-selection-hidden-1008x690.png'});
   assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('A VM taken out of its plan after the cutover cannot be moved again: the lists say so, and the same ID on another vCenter is another VM',async()=>{for(const own of [true,false]){const f=await fixture(browser);try{
+  f.state.vmware.rollback={running:'',serial:9,records:[{id:'r7',name:'WEB02',method:'move',plan:'Wave 7',state:'ready',cutoverAt:'2099-01-01T00:00:00Z',planned:[],steps:[],source:{kind:'vmware',server:own?'VC01.example.com':'vc02.example.com',vmId:'vm-web02',name:'WEB02'},new:{kind:'hyperv',id:'n1',name:'WEB02'}}]};
+  await vmwareConnected(f);await goTool(f,'movevms');await f.page.locator('#vmObjTab-vms').click();await f.page.waitForSelector('#vmTableBody tr[data-vm-id="vm-web02"]');
+  const text=await f.page.locator('#vmTableBody tr[data-vm-id="vm-web02"]').textContent();
+  assert.equal(text.includes('Already cut over by the migration plan Wave 7. To move it again, choose Roll back first.'),own,text);
+  assert.deepEqual(f.errors,[]);
+ }finally{await f.close();}}});
  await check('VMware waves: explained, editable by name, planned window, drag, move, split and merge; bulk wave, prepare and plan actions on ticked VMs',async()=>{const f=await fixture(browser);try{
   await vmwareConnected(f);await goTool(f,'plan');
   assert((await f.page.locator('#vmWaveWhat').textContent()).includes('A group of VMs you move together'),'waves are explained');

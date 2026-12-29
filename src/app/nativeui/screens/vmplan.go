@@ -382,7 +382,7 @@ func (p *VmPlan) loadState() {
 			}
 			discSay(p.errLine, "")
 			p.v, p.running = jvParse(out.Vmware), out.Running
-			p.m.state = p.v
+			p.m.state, p.m.records = p.v, nil
 			p.message.Text = p.v.s("message")
 			p.message.Hidden = p.message.Text == ""
 			p.syncBusy(other)

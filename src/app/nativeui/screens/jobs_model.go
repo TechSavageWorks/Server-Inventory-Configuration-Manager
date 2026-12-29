@@ -336,6 +336,9 @@ func HowText(r JobRow) string {
 		t = "Hyper-V → Hyper-V"
 	case "vm":
 		t = "Not set up"
+		if r.State == "cutover" {
+			t = "Already moved"
+		}
 	default:
 		t = r.Method
 	}

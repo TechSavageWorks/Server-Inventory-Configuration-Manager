@@ -49,8 +49,10 @@ type PickVM struct {
 // PickInventory is GET /api/vmware/inventory as the picker reads it.
 type PickInventory struct {
 	Inventory *struct {
-		Server string   `json:"server"`
-		VMs    []PickVM `json:"vms"`
+		Server string `json:"server"`
+		// CollectedAt is when it was read (vmMovedOnRecord).
+		CollectedAt string   `json:"collectedAt"`
+		VMs         []PickVM `json:"vms"`
 	} `json:"inventory"`
 	Plan *struct {
 		Scenario string   `json:"scenario"`
@@ -251,6 +253,7 @@ type PlanVMPicker struct {
 	f       *PlanForm
 	inv     *PickInventory
 	created PickCreated
+	records []RBRecord // cutovers on record
 	loading bool
 	err     string
 	picks   map[string]bool
@@ -335,6 +338,9 @@ func (p *PlanVMPicker) load() {
 				Target struct {
 					Created PickCreated `json:"created"`
 				} `json:"target"`
+				Rollback struct {
+					Records []RBRecord `json:"records"`
+				} `json:"rollback"`
 			} `json:"vmware"`
 		}
 		_ = p.f.s.api.Get(ctx, "/api/state", &st)
@@ -345,7 +351,7 @@ func (p *PlanVMPicker) load() {
 			} else {
 				p.inv = &inv
 			}
-			p.created = st.VMware.Target.Created
+			p.created, p.records = st.VMware.Target.Created, st.VMware.Rollback.Records
 			p.render()
 			p.f.s.relayout()
 		})
@@ -383,6 +389,9 @@ func (p *PlanVMPicker) cutOverBy(vm PickVM) string {
 			name = "Hyper-V"
 		}
 		return "Already cut over to " + name + "."
+	}
+	if p.inv != nil && p.inv.Inventory != nil {
+		return movedOnRecord(p.records, p.inv.Inventory.Server, p.inv.Inventory.CollectedAt, vm.ID, vm.PowerState)
 	}
 	return ""
 }

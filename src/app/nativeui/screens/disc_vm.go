@@ -344,7 +344,7 @@ func (s *VmPlatforms) applyState(v jv, root string) {
 	if v == nil {
 		v = jv{}
 	}
-	s.st, s.m.state = v, v
+	s.st, s.m.state, s.m.records = v, v, nil
 	if root != "" {
 		s.outRoot = root
 		s.read.setRoot(root)
@@ -519,7 +519,7 @@ func (s *VmPlatforms) postTo(path string, body map[string]any, status *ui.Label,
 func (s *VmPlatforms) markRunning(action, status, message string) {
 	if s.st == nil {
 		s.st = jv{}
-		s.m.state = s.st
+		s.m.state, s.m.records = s.st, nil
 	}
 	s.st["running"], s.st["action"], s.st["status"], s.st["message"] = true, action, status, message
 	s.render()

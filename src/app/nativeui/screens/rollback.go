@@ -23,6 +23,7 @@ type RBRecord struct {
 		ID            string   `json:"id"`
 		Kind          string   `json:"kind"`
 		Server        string   `json:"server"`
+		VMID          string   `json:"vmId"`
 		Name          string   `json:"name"`
 		AdapterRecord string   `json:"adapterRecord"`
 		NameRecord    string   `json:"nameRecord"`

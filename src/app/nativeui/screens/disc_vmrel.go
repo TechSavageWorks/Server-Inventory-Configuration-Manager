@@ -100,6 +100,8 @@ type vmModel struct {
 	rel       *vmRel
 	// picked holds the VMs ticked in the list (vmPicked).
 	picked map[string]bool
+	// records are state's cutovers on record, read once per state.
+	records []RBRecord
 }
 
 func vmKey(dc, name string) string { return dc + "\x00" + name }
@@ -271,6 +273,16 @@ func (m *vmModel) movedReason(vm jv) string {
 	if t := m.state.o("target"); t != nil {
 		if made := t.o("created").o(vm.s("id")); made != nil && vmMadeCutOver(made) {
 			return "Already cut over to " + vmTargetName(made.s("platform")) + "."
+		}
+	}
+	if rb := m.state.o("rollback"); rb != nil && m.inv != nil {
+		if m.records == nil {
+			raw, _ := json.Marshal(rb["records"])
+			m.records = []RBRecord{}
+			discJSON(raw, &m.records)
+		}
+		if by := movedOnRecord(m.records, m.inv.s("server"), m.inv.s("collectedAt"), vm.s("id"), vm.s("powerState")); by != "" {
+			return by
 		}
 	}
 	for _, r := range vm.a("readiness") {

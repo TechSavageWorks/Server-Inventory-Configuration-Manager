@@ -109,8 +109,10 @@ type NwInventory struct {
 	Inventory *struct {
 		Server     string `json:"server"`
 		ServerType string `json:"serverType"`
-		VMs        []NwVM `json:"vms"`
-		Networks   []struct {
+		// CollectedAt is when it was read (vmMovedOnRecord).
+		CollectedAt string `json:"collectedAt"`
+		VMs         []NwVM `json:"vms"`
+		Networks    []struct {
 			Name string `json:"name"`
 			VLAN string `json:"vlan"`
 		} `json:"networks"`
@@ -179,7 +181,11 @@ type NwState struct {
 		HvRemote        *NwHvRemote    `json:"hvRemote"`
 		Move            *NwMoveLast    `json:"move"`
 		Target          NwTarget       `json:"target"`
-		Receiver        struct {
+		// Rollback has every cutover on record (vmMovedOnRecord).
+		Rollback struct {
+			Records []RBRecord `json:"records"`
+		} `json:"rollback"`
+		Receiver struct {
 			Running bool `json:"running"`
 			Port    int  `json:"port"`
 		} `json:"receiver"`
@@ -1300,6 +1306,9 @@ func (m *NewMigration) cutOverBy(vm NwVM) string {
 			name = "Hyper-V"
 		}
 		return "Already cut over to " + name + "."
+	}
+	if m.inv != nil && m.inv.Inventory != nil {
+		return movedOnRecord(m.st.VMware.Rollback.Records, m.inv.Inventory.Server, m.inv.Inventory.CollectedAt, vm.ID, vm.PowerState)
 	}
 	return ""
 }
