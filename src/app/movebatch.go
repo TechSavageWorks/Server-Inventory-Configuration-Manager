@@ -3131,6 +3131,7 @@ func (r *mbRunner) Loop(ctx context.Context) {
 
 // logFor writes a line about one VM to the plan log and to that VM's log.
 func (r *mbRunner) logFor(vm, text string) {
+	text = vmLogBare(text)
 	r.log(vm + ": " + text)
 	r.vmOnly(vm, text)
 }

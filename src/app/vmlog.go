@@ -62,7 +62,7 @@ func (l *vmLogFiles) SharedPath() string { return filepath.Join(l.root, "VMware.
 func vmLogStamp(line string, now time.Time) string {
 	line = strings.TrimRight(line, "\r\n")
 	if len(line) >= 19 && line[4] == '-' && line[7] == '-' && line[10] == ' ' && line[13] == ':' {
-		return line
+		return vmLogLocalStamp(line)
 	}
 	return uiLogStamp(now) + " " + line
 }

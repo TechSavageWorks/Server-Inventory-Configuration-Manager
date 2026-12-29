@@ -817,3 +817,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [635](rules/631-640.md#rule-635) | The firmware of the old Hyper-V VM says which disk it starts from |
 | [636](rules/631-640.md#rule-636) | An old Hyper-V VM that comes back is named, not only prevented |
 | [637](rules/631-640.md#rule-637) | Both copy routes ask for a round the same way |
+| [638](rules/631-640.md#rule-638) | What is read from the old side is made fit for the new one before it is filled in |
