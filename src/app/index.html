@@ -36792,7 +36792,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(r.down&&r.kind==='plan'){return mpDownHint(r.down);}
     if(r.leftover&&r.kind==='plan'){return {text:'A VM is in the way',tone:'bad'};}
     if(r.cutoverBlocked){return {text:'Cutover overdue',tone:'warn'};}
-    if(r.cutoverMissed){return {text:/ started and then stopped: /.test(r.cutoverMissed)?'Scheduled cutover stopped':'Scheduled cutover not started',title:r.cutoverMissed,tone:'warn'};}
+    if(r.cutoverMissed){return {text:/^The cutover of .* stopped before /.test(r.cutoverMissed)?'Cutover stopped':/ started and then stopped: /.test(r.cutoverMissed)?'Scheduled cutover stopped':'Scheduled cutover not started',title:r.cutoverMissed,tone:'warn'};}
     if(r.check){return {text:r.check,title:r.reason||'',tone:'warn'};}
     if(r.restartReady){return {text:'Restart target to finish',title:r.reason||'',tone:'warn'};}
     if(r.copiesEnded){return {text:'Drive copies stopped',title:r.reason||'',tone:'warn'};}
@@ -43050,7 +43050,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var pp0=mpPlanOfVM(v)||{};
     if(v.state!=='done'&&(pp0.paused||v.paused)){td.appendChild(el('div','mp-held mp-paused',pp0.paused?'Paused with the whole plan '+pp0.name+' (every VM in it). Resume on this row carries on with this VM only.':vmArr(pp0.vms).some(function(x){return x!==v&&x.state!=='done'&&!x.paused;})?'Paused by itself. The rest of the plan '+(pp0.name||'')+' carries on.':'Paused. Resume carries on with it.'));}
     if(v.cutoverBlocked){var cb=el('div','mp-held mp-cutblocked',v.cutoverBlocked);if(pp0.paused||v.paused){var rc=el('button','secondary-button','Resume and cut over now');rc.type='button';rc.setAttribute('data-mp-resumecut',v.id);rc.title='Resumes '+v.name+' alone and starts its cutover now';cb.appendChild(document.createTextNode(' '));cb.appendChild(rc);}td.appendChild(cb);}
-    if(mpMissed(v)){td.appendChild(missedCutBox(missedCutText(v.cutoverMissed),mpCanCut(v),function(b){b.setAttribute('data-mp-misscut',v.id);},function(b){b.setAttribute('data-mp-missclear',v.id);}));}
+    if(mpMissed(v)){td.appendChild(missedCutBox(mpMissedText(v),mpCanCut(v),function(b){b.setAttribute('data-mp-misscut',v.id);},function(b){b.setAttribute('data-mp-missclear',v.id);}));}
     if(v.method==='offline'&&v.state!=='done'){var on=el('div','vm-note','Copied at its cutover, while shut down: vSphere cannot read it while it runs, so it is off for its whole copy. ');if(v.state!=='cutting'){var lv=el('button','link-button','Copy it while it runs instead');lv.type='button';lv.setAttribute('data-mp-live',v.id);lv.title='Needs VDDK for a VM with a virtual TPM';on.appendChild(lv);}td.appendChild(on);}
     if(v.rdm==='leave'&&v.state!=='done'){var ptl=Object.keys(v.passThrough||{}).sort();td.appendChild(el('div','vm-note','Physical-mode RDMs are left out of the copy'+(ptl.length?'; at cutover the new VM gets '+ptl.map(function(l){return 'host disk '+v.passThrough[l]+' for '+l;}).join(', ')+'.':'; no host disk is passed through, so attach their LUNs after the cutover.')));}
     if(mpNoRoom(v)&&!v.leftover){var pp1=mpPlanOfVM(v)||{};td.appendChild(placeBox(v.placement,v.name,{key:'mp:'+v.id,run:v.rebalance||null,rebalance:function(rb){plRebalanceAsk(pp1.id,pp1.name,v.id,v.name,rb,function(){if(typeof mpLoad==='function'){mpLoad();}});},dynamicMem:function(dp){dmOpen(pp1.id,pp1.name,v.id,v.name,dp,function(){if(typeof mpLoad==='function'){mpLoad();}});},startOn:function(n){plStartAsk(pp1.id,pp1.name,v.id,v.name,n,function(){if(typeof mpLoad==='function'){mpLoad();}});},startSmaller:function(mb,node,warn,dyn){szStartAsk(pp1.id,pp1.name,v.id,v.name,mb,node,warn,function(){if(typeof mpLoad==='function'){mpLoad();}},dyn);},choose:function(){plOpen(pp1.id,v.id);}}));}
@@ -43640,6 +43640,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // A cutover whose time passed while the application was closed waits for a
   // person (rule 408): one button cuts over now, one clears the time.
   function missedCutText(t){return 'The cutover scheduled for '+mpTime(t)+' was not started: the application was closed, or the migration was paused or could not run at that time. Nothing was stopped.';}
+  // A cutover that stopped by itself before the old server was shut down (rule 605).
+  function mpMissedText(v){return v.cutoverWhy?'The cutover of '+mpTime(v.cutoverMissed)+' stopped before the old server was shut down: '+String(v.cutoverWhy).replace(/\.$/,'')+'. Copies carry on.':missedCutText(v.cutoverMissed);}
   function missedCutBox(text,can,cut,clear){
     var box=el('div','mp-held mp-cutmissed',text),row=el('div','mp-row-actions');
     if(can){var c=el('button','primary-button','Cut over now\u2026');c.type='button';c.setAttribute('aria-haspopup','dialog');cut(c);row.appendChild(c);}
@@ -43661,7 +43663,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(v.leftover){return {text:'A VM is in the way',tone:'bad'};}
     if(v.state==='failed'&&v.error){return {text:cutNotStarted(v.error)?'Cutover did not start':mpCutFailed(v)?'Cutover failed':'Failed',title:cutNotStarted(v.error)?v.error:'',tone:'bad'};}
     if(v.cutoverBlocked){return {text:'Cutover overdue',tone:'warn'};}
-    if(mpMissed(v)){return {text:'Cutover missed '+mpTime(v.cutoverMissed),title:missedCutText(v.cutoverMissed),tone:'warn'};}
+    if(mpMissed(v)){return {text:(v.cutoverWhy?'Cutover stopped ':'Cutover missed ')+mpTime(v.cutoverMissed),title:mpMissedText(v),tone:'warn'};}
     if(v.gate&&!v.gate.test&&vmArr(v.gate.blocks).length&&!v.gate.running&&v.state!=='done'){return {text:'Checks failed',tone:'bad'};}
     if(v.attention&&v.state!=='done'){return {text:'Needs attention',tone:'warn'};}
     if(v.test&&v.test.error){return {text:v.test.notStarted?'Test VM did not start':'Test failed',tone:'bad'};}
@@ -44183,7 +44185,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var mc=e.target.closest('[data-mp-missclear]');if(mc){mpPost({action:'cancelCutover',id:p.id,vmIds:[mc.getAttribute('data-mp-missclear')]},mpClickStatus);return;}
     var mn=e.target.closest('[data-mp-misscut]');if(mn){var mid=mn.getAttribute('data-mp-misscut'),mvm=vmArr(p.vms).filter(function(x){return x.id===mid;})[0],mname=mvm?mvm.name:'this VM';
       openMigrateDialog({title:'Cut over '+mname+' now',path:'/api/plans',field:'confirm',expected:p.name,label:"Type the plan's name to confirm",button:'Cut over now',understand:'I understand '+mname+' is shut down and moved now',
-        paragraphs:['Its cutover was scheduled for '+mpTime(mvm&&mvm.cutoverMissed)+' and did not start. It starts now instead: its guest is shut down, its last changes are copied and verified, and the Hyper-V VM is created.'],
+        paragraphs:[(mvm&&mvm.cutoverWhy?mpMissedText(mvm)+' It starts again now:':'Its cutover was scheduled for '+mpTime(mvm&&mvm.cutoverMissed)+' and did not start. It starts now instead:')+' its guest is shut down, its last changes are copied and verified, and the Hyper-V VM is created.'],
         body:{action:'resumeCutover',id:p.id,vmIds:[mid]},after:function(){if(typeof mpLoad==='function'){mpLoad();}}});return;}
     var ov=e.target.closest('[data-mp-oldvm]');if(ov){var oid=ov.getAttribute('data-mp-oldvm'),ovm=vmArr(p.vms).filter(function(x){return x.id===oid;})[0],oname=ovm?ovm.name:'this VM';cfmAsk({title:ov.textContent+'?',text:['Changes the powered-off old VMware VM of '+oname+' as this plan chose: its network adapters are set to not connect and it is renamed MIGRATED - DO NOT POWER ON. Records are saved first, so Roll back puts them back.'],button:ov.textContent},function(){ov.disabled=true;mpPost({action:'oldvm',id:p.id,vmIds:[oid]},mpClickStatus,function(){ov.disabled=false;});});return;}
     var sdo=e.target.closest('[data-mp-seed]');if(sdo){sdOpen(p.id,sdo.getAttribute('data-mp-seed'));return;}

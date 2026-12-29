@@ -20,7 +20,9 @@ type mbFakeTarget struct {
 	fail      map[string]error
 	createErr error
 	checkErr  map[string]error
-	gate      chan struct{}
+	// refuse stops a cutover before the old server is shut down.
+	refuse map[string]error
+	gate   chan struct{}
 	// block holds the rounds of the named VMs until closed.
 	block     map[string]chan struct{}
 	tests     []string
@@ -56,6 +58,9 @@ func (f *mbFakeTarget) Round(ctx context.Context, plan *mbPlan, vm *mbVM, cutove
 		f.cutovers = append(f.cutovers, vm.Name)
 	} else {
 		f.rounds = append(f.rounds, vm.Name)
+	}
+	if err := f.refuse[vm.Name]; err != nil && cutover {
+		return &vmMoveResult{}, err
 	}
 	if err := f.fail[vm.Name]; err != nil {
 		return &vmMoveResult{ShutDown: cutover}, err

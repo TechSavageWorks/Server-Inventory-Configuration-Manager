@@ -10238,6 +10238,10 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   for(let i=0;i<50&&!f.planCalls.some(c=>c.body.action==='cancelCutover');i++){await f.page.waitForTimeout(100);}
   assert(f.planCalls.some(c=>c.body.action==='cancelCutover'&&c.body.vmIds[0]==='vm-a'),'Clear the missed time clears it');
   await f.page.screenshot({path:out+'/missed-cutover-plan.png'});
+  // One that stopped by itself keeps its reason after the next copy (rule 605).
+  f.plans.plans[0].vms.find(v=>v.id==='vm-a').cutoverWhy='a disk of the old VM is larger now.';
+  await f.page.waitForFunction(()=>/stopped before the old server was shut down: a disk of the old VM is larger now\. Copies carry on/.test(document.querySelector('#asPane').textContent),null,{timeout:15000});
+  assert.match(await row.innerText(),/Cutover stopped/);delete f.plans.plans[0].vms.find(v=>v.id==='vm-a').cutoverWhy;
   // A plan that can't copy says so in the details too, not In sync (rule 501).
   f.plans.plans[0].vms.find(v=>v.id==='vm-a').cutoverMissed='0001-01-01T00:00:00Z';f.plans.plans[0].blocked='Read HV-OLD in Discovery to let this plan copy.';
   await f.page.waitForFunction(()=>/Not copying now, and it can't cut over: Read HV-OLD/.test(document.querySelector('#asPane').textContent),null,{timeout:20000});
