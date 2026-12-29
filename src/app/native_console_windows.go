@@ -168,6 +168,9 @@ func (a *application) nativeRun(parent context.Context, op string, p nativePlan)
 		return zero, errors.New("the provider timed out. Check its current status before retrying")
 	}
 	var reply nativeProviderReply
+	if nativePowerShellTooOld(runErr) {
+		return zero, errors.New("this computer's Windows PowerShell is older than 5.1, so nothing was started. Run the app on Windows Server 2016 or later for this, or install Windows Management Framework 5.1 here")
+	}
 	if runErr != nil || len(out) > 64<<10 || json.Unmarshal(bytes.TrimPrefix(out, []byte{0xef, 0xbb, 0xbf}), &reply) != nil {
 		return zero, errors.New("the Windows management tools did not return a result. Check module availability and current Windows permissions")
 	}
@@ -179,4 +182,12 @@ func (a *application) nativeRun(parent context.Context, op string, p nativePlan)
 		return zero, errors.New(reason)
 	}
 	return reply.Evidence, nil
+}
+
+// nativePowerShellTooOld says that Windows PowerShell refused the script for
+// its version, as on Windows Server 2012 (rule 609). The error's ID is the
+// same in every language; PowerShell may break the line inside it.
+func nativePowerShellTooOld(err error) bool {
+	var exit *exec.ExitError
+	return errors.As(err, &exit) && strings.Contains(strings.Join(strings.Fields(string(exit.Stderr)), ""), "ScriptRequiresUnmatchedPSVersion")
 }

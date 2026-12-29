@@ -788,3 +788,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [606](rules/601-610.md#rule-606) | What the new host can't give a VM never stops a cutover halfway |
 | [607](rules/601-610.md#rule-607) | History opens at the row the user chose |
 | [608](rules/601-610.md#rule-608) | A cutover says "shutting down" only when it shuts the old server down |
+| [609](rules/601-610.md#rule-609) | Scripts use only what the oldest supported PowerShell has |
