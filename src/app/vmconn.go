@@ -305,6 +305,8 @@ func (v *vmConnFields) setHardware(vmID string, now vmMachine, added []vmNIC) {
 					vm.ReadCPUs, vm.ReadMemoryMB = vm.CPUs, vm.MemoryMB
 				}
 				vm.CPUs, vm.CoresPerSocket, vm.MemoryMB, vm.DynamicMemory = now.CPUs, now.CoresPerSocket, now.MemoryMB, now.DynamicMemory
+				vm.MemoryMinMB, vm.MemoryMaxMB = now.MemoryMinMB, now.MemoryMaxMB
+				vm.MemoryBuffer, vm.MemoryWeight = now.MemoryBuffer, now.MemoryWeight
 				fresh := guestAddedNICs(vm.NICs, append(append([]vmNIC{}, vm.NICs...), added...))
 				vm.NICs = append(append([]vmNIC{}, vm.NICs...), fresh...)
 			}

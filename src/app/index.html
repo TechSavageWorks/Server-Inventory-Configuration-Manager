@@ -12225,6 +12225,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // closed again a second later, when the plan refreshed). Give every
   // <details> built by a render that runs on a poll a stable key.
   var keptOpen={},sdFoldUser={};
+  // Give d its own classes before, or with classList: className would take away the drawer it opened as.
   function keepOpen(d,key,dflt){if(!key){return d;}d._keepKey=key;if(keptOpen[key]&&sdFoldUser[key]){d.classList.add('sd-fold-drawer');d._sdFold=sdFoldUser[key];}d.open=keptOpen.hasOwnProperty(key)?keptOpen[key]:!!dflt;d.addEventListener('toggle',function(){keptOpen[key]=d.open;});return d;}
   function detailFold(parent,text,key){text=trimText(text||'');if(!text){return null;}var d=el('details','err-detail'),sm=el('summary','','Details');d.appendChild(sm);d.appendChild(el('pre','selectable',text));keepOpen(d,'fold:'+(key||text));parent.appendChild(d);return d;}
   function errorExplain(text){text=String(text||'');for(var i=0;i<errorCatalog.length;i++){if(errorCatalog[i].re.test(text)){return errorCatalog[i];}}return null;}
@@ -15506,7 +15507,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var arow=el('div','hb-actions');arow.appendChild(hbButton('Use this account','hbUseAccount',function(){var body={user:trimText(hbForm.user),password:hbForm.password||''};if(!body.user){hbStatus('Type the account first.',true);return;}vmPost('/api/hvbuild/account',body,'hbSaveStatus',function(err){if(!err){hbForm.password='';hbStatus('The nodes will be reached as '+body.user+'.',false);hbRenderEditor();}});}));
     hbFields.appendChild(arow);acct.appendChild(hbFields);acct.appendChild(el('div','migrate-detail',s.user?'Reaching the nodes as '+s.user+'.':'Reaching the nodes with your current sign-in'+(latestState&&latestState.signedInAccount?' ('+latestState.signedInAccount+')':'')+'.'));nodes.appendChild(acct);
     if(hbShowAll){hbFirstBootCard(plan,nodes);}else{
-      var install=keepOpen(document.createElement('details'),'hb-install',false);install.className='hb-optional';
+      var install=keepOpen(document.createElement('details'),'hb-install',false);install.classList.add('hb-optional');
       install.appendChild(el('summary','','Prepare a Windows installation ISO (optional)'));hbFirstBootCard(plan,install);nodes.appendChild(install);
     }
     // 3. Network
@@ -15614,7 +15615,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       var ck=el('div','hb-actions');ck.appendChild(hbButton('Keep the password for this session','hbKeepCertKey',function(){var v=hbForm.certKey||'';if(v.length<8){hbStatus('Type a backup password of at least 8 characters first.',true);return;}vmPost('/api/hvbuild/account',{user:s.user||'',password:'',certKey:v},'hbSaveStatus',function(err){if(!err){hbForm.certKey='';hbStatus('The backup password is held in memory for the certificate step.',false);}});}));sv.appendChild(ck);
       sv.appendChild(el('div','hb-why','A VM with a virtual TPM starts or live migrates only on a host that has the certificates of the host that made it, with their private keys. The step Copy Shielded VM local certificates copies them between every node in both directions; with a backup folder it also saves one password-protected PFX per certificate here.'));}
     if(hbShowAll){hbRenderSettings(plan,cs);}else{
-      var advanced=keepOpen(document.createElement('details'),'hb-host-defaults',false);advanced.className='hb-optional';
+      var advanced=keepOpen(document.createElement('details'),'hb-host-defaults',false);advanced.classList.add('hb-optional');
       advanced.appendChild(el('summary','','Change recommended host settings'));hbRenderSettings(plan,advanced);cs.appendChild(advanced);
     }
     var pg2=el('div','hb-grid');pg2.appendChild(hbInput(se,'vhdPath','Default virtual hard disk folder (optional)',{max:260,placeholder:multi?'C:\\ClusterStorage\\Volume1\\Hyper-V':'D:\\Hyper-V\\Virtual Hard Disks'}));pg2.appendChild(hbInput(se,'vmPath','Default VM folder (optional)',{max:260,placeholder:multi?'C:\\ClusterStorage\\Volume1\\Hyper-V':'D:\\Hyper-V'}));cs.appendChild(pg2);
@@ -15925,7 +15926,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var t=el('table','vm-table hb-caps');t.setAttribute('data-hb-caps','');t.setAttribute('data-nosort','');var hd=el('tr');hd.appendChild(el('th','','Setting'));hd.appendChild(el('th','','Where'));cols.forEach(function(c){hd.appendChild(el('th','',c));});t.appendChild(hd);
     caps.forEach(function(c){var tr=el('tr');tr.setAttribute('data-hb-cap',c.key);if(vmArr(c.differs).length){tr.setAttribute('data-differs','');}tr.appendChild(el('td','',c.title||c.key));tr.appendChild(el('td','',c.where==='bios'?'BIOS':c.where==='info'?'Windows (shown only)':'Windows'));cols.forEach(function(k){var d=vmArr(c.differs).indexOf(k)>=0,td=el('td','selectable'+(d?' differs':''),(c.values||{})[k]||'');if(d){td.title='Differs from the existing nodes';}tr.appendChild(td);});t.appendChild(tr);});
     return t;}
-  function hbChecksBox(run,s,key,label){var d=keepOpen(document.createElement('details'),'hbchk:'+key,run.worst==='fail'||!!run.error);d.className='hb-checks';d.setAttribute('data-hb-checkbox',key);var sum=document.createElement('summary');sum.textContent=label+': '+hbCheckSummary(run);d.appendChild(sum);if(run.error){d.appendChild(el('div','hb-why hb-warn',run.error));}if(vmArr(run.results).length){d.appendChild(hbChecksTable(vmArr(run.results),s,key));}return d;}
+  function hbChecksBox(run,s,key,label){var d=keepOpen(document.createElement('details'),'hbchk:'+key,run.worst==='fail'||!!run.error);d.classList.add('hb-checks');d.setAttribute('data-hb-checkbox',key);var sum=document.createElement('summary');sum.textContent=label+': '+hbCheckSummary(run);d.appendChild(sum);if(run.error){d.appendChild(el('div','hb-why hb-warn',run.error));}if(vmArr(run.results).length){d.appendChild(hbChecksTable(vmArr(run.results),s,key));}return d;}
   // The newest result of every check, computer and item across runs.
   function hbLatest(s){var c=s.checks,by={};if(!c||!c.runs){return [];}Object.keys(c.runs).forEach(function(k){vmArr(c.runs[k].results).forEach(function(r){var key=r.id+'\u0000'+r.target+'\u0000'+(r.item||'');if(!by[key]||new Date(r.at)>new Date(by[key].at)){by[key]=r;}});});return Object.keys(by).map(function(k){return by[k];});}
   var hbCompareIDs=['identity','updates','adapters','mpio','host-settings','svm-certs'];
@@ -23043,12 +23044,19 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(!names.length){return '';}
     var one=names.length===1;return names.slice(0,6).join(', ')+(names.length>6?' and '+(names.length-6)+' more':'')+' won\'t get '+(one?'its':'their')+' IP settings back by '+(one?'itself':'themselves')+': no guest administrator account is held, and the plan does not fix up from the Hyper-V host. Turn that on in Plan settings, New VMs, or enter an account.';
   }
+  // One sentence for the cutover box about the VMs whose final copy reads the whole disks (readsWhole in dryrun.go).
+  function vmWholeText(ids){
+    var names=[];vmArr(mpState&&mpState.plans).forEach(function(p){vmArr(p.vms).forEach(function(v){
+      if(ids.indexOf(v.id)>=0&&names.indexOf(v.name)<0&&v.source==='hyperv'&&v.lastMode==='full'&&(v.rounds>=2||/configuration version/.test(v.lastWhy||''))){names.push(v.name);}});});
+    if(!names.length){return '';}
+    return names.slice(0,6).join(', ')+(names.length>6?' and '+(names.length-6)+' more':'')+': the final copy reads the whole disks while the VM is off, because Hyper-V keeps no change tracking for '+(names.length===1?'it':'them')+'. Allow at least as long as the last sync took.';
+  }
   // Review names the choice for the old VM's name either way (rule 599).
   function nwOldNameText(o){if(nwInvType()!=='vmware'&&nwInvType()!=='hyperv'){return '';}if(!o.markSource){return ', old VM keeps its name';}var h=Number(o.renameAfterHours)||0;return ', old VM renamed MIGRATED '+(h?mpRenameWindowText(h)+' after cutover':'after cutover');}
   // What Review of New migration says about the IP settings (rule 590).
   function nwFixText(o){var held=vmwareState()&&vmwareState().guestAuto;return o.fixUpOffline!==false||(held&&held.hasPassword)?', IP settings put back automatically':', IP settings not put back until you enter a guest administrator account';}
   // What the cutover box says about the chosen VMs besides what it does.
-  function vmCutNotes(ids){return [vmOffNetworkText(ids),vmNoFixText(ids)].filter(Boolean);}
+  function vmCutNotes(ids){return [vmOffNetworkText(ids),vmNoFixText(ids),vmWholeText(ids)].filter(Boolean);}
   function vmSwitchFor(network,hostSwitches){var map=vmArr(vmPlan&&vmPlan.networks).filter(function(m){return m.source===network;})[0],name=map&&trimText(map.targetName);if(name){return {name:name,auto:false};}if(map&&map.notConnected){return null;}
     var list=vmArr(hostSwitches),same=list.filter(function(x){return String(x).toLowerCase()===String(network||'').toLowerCase();})[0];if(same){return {name:same,auto:true};}if(list.length===1){return {name:list[0],auto:true};}return null;}
   function vmGuestAutoPanel(box,prefix){
@@ -23887,7 +23895,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function vmCellCheck(checked,label,set){var td=el('td',''),input=document.createElement('input');input.type='checkbox';input.checked=!!checked;input.setAttribute('aria-label',label);input.addEventListener('change',function(){set(input.checked);vmMarkPlanDirty();renderVmWaveSummary();});td.appendChild(input);return td;}
   function renderVmMaps(){
     var net=byId('vmNetBody'),store=byId('vmStoreBody');net.textContent='';store.textContent='';
-    vmArr(vmPlan.networks).forEach(function(n){var tr=el('tr','');tr.appendChild(el('td','',n.source+(n.sourceVlan?' (VLAN '+n.sourceVlan+')':'')));
+    vmArr(vmPlan.networks).forEach(function(n){var tr=el('tr','');tr.appendChild(el('td','',vlanName(n.source,n.sourceVlan)));
       tr.appendChild(vmCellInput('text',n.targetName,'New network for '+n.source,function(value){n.targetName=value;n.notConnected=n.source===vmUnconnectedNetwork&&!trimText(value)||undefined;},n.notConnected?{maxlength:'128',placeholder:'Not connected'}:{maxlength:'128'}));
       tr.appendChild(vmCellInput('text',n.targetVlan,'New VLAN for '+n.source,function(value){n.targetVlan=value;},{maxlength:'4',inputmode:'numeric'}));net.appendChild(tr);});
     var reuseOf={};vmArr(vmPlanRolling()&&vmRolling&&vmRolling.storage).forEach(function(d){reuseOf[d.datastore]=d;});
@@ -24146,7 +24154,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     panel.appendChild(el('div','migrate-help','A network\'s new name and VLAN apply to every VM on it, not only the selected ones. Move VMs and new migration plans connect each adapter to the switch named here. A plan you already have keeps its own: change it in Plan settings.'));
     var used={};ids.forEach(function(id){var vm=vmFind(id);vmArr(vm&&vm.nics).forEach(function(nic){var k=vmNicNetwork(nic);if(k){used[k]=(used[k]||0)+1;}});});
     var table=el('table','vm-table'),thead=document.createElement('thead'),head=el('tr','');['VMware network','Selected VMs on it','New network','New VLAN'].forEach(function(t){head.appendChild(el('th','',t));});thead.appendChild(head);table.appendChild(thead);var tbody=document.createElement('tbody');
-    vmArr(vmPlan&&vmPlan.networks).forEach(function(nm){if(!used[nm.source]){return;}var tr=el('tr','');tr.appendChild(el('td','',nm.source+(nm.sourceVlan?' (VLAN '+nm.sourceVlan+')':'')));tr.appendChild(el('td','',String(used[nm.source])));
+    vmArr(vmPlan&&vmPlan.networks).forEach(function(nm){if(!used[nm.source]){return;}var tr=el('tr','');tr.appendChild(el('td','',vlanName(nm.source,nm.sourceVlan)));tr.appendChild(el('td','',String(used[nm.source])));
       tr.appendChild(vmCellInput('text',nm.targetName,'New network for '+nm.source+' (selected VMs)',function(value){nm.targetName=value;nm.notConnected=nm.source===vmUnconnectedNetwork&&!trimText(value)||undefined;},nm.notConnected?{maxlength:'128',placeholder:'Not connected'}:{maxlength:'128'}));
       tr.appendChild(vmCellInput('text',nm.targetVlan,'New VLAN for '+nm.source+' (selected VMs)',function(value){nm.targetVlan=value;},{maxlength:'4',inputmode:'numeric'}));tbody.appendChild(tr);});
     if(!tbody.childNodes.length){var r=el('tr',''),c=el('td','','The selected VMs have no network adapters on a known network.');c.colSpan=4;r.appendChild(c);tbody.appendChild(r);}
@@ -30813,7 +30821,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(p.summary){box.appendChild(el('div','vm-note',p.summary));}
     var ul=el('ul','cf-findings');ul.setAttribute('aria-label','What the check found');var shown=25;
     fs.slice(0,shown).forEach(function(f){ul.appendChild(cfFindingItem(f,o));});box.appendChild(ul);
-    if(fs.length>shown){var more=keepOpen(document.createElement('details'),'cfmore:'+(p.part||'')),sm=document.createElement('summary');sm.textContent=(fs.length-shown)+' more';more.className='lc-more';more.appendChild(sm);var ul2=el('ul','cf-findings');fs.slice(shown).forEach(function(f){ul2.appendChild(cfFindingItem(f,o));});more.appendChild(ul2);box.appendChild(more);}
+    if(fs.length>shown){var more=keepOpen(document.createElement('details'),'cfmore:'+(p.part||'')),sm=document.createElement('summary');sm.textContent=(fs.length-shown)+' more';more.classList.add('lc-more');more.appendChild(sm);var ul2=el('ul','cf-findings');fs.slice(shown).forEach(function(f){ul2.appendChild(cfFindingItem(f,o));});more.appendChild(ul2);box.appendChild(more);}
     if(p.offWait){box.appendChild(cfOffFacts(p.offWait));}
     if(o.readOnly){return box;}
     if(p.offWait){box.appendChild(cfOffActions(p,o));return box;}
@@ -31116,7 +31124,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       if(!o.noFix&&o.agent){var fx2=lcFix(o.agent,cv.job),b2=el('button','primary-button',fx2.text);b2.type='button';b2.setAttribute('data-lc-fix',fx2.id);b2.addEventListener('click',fx2.go);var row2=el('div','about-actions');row2.appendChild(b2);box.appendChild(row2);}
     }
     if(!o.compact){
-      var more=keepOpen(document.createElement('details'),'lcsteps:'+(cv.job||'')),sm=document.createElement('summary');sm.textContent='Every step in full';more.className='lc-more';more.appendChild(sm);
+      var more=keepOpen(document.createElement('details'),'lcsteps:'+(cv.job||'')),sm=document.createElement('summary');sm.textContent='Every step in full';more.classList.add('lc-more');more.appendChild(sm);
       var full=el('ol','vm-findings');steps.forEach(function(st){var li=el('li','rp-live-step '+(st.state||'pending'));li.appendChild(el('span','vs-state '+({done:'ok',failed:lcStopAsked(st)?'':'fail',running:'run'}[st.state]||''),lcStateText(st,false)));li.appendChild(el('span','',' '+st.title+(st.about?' ('+st.about+')':'')+(st.detail?': '+st.detail:'')));full.appendChild(li);});
       more.appendChild(full);box.appendChild(more);
     }
@@ -37532,7 +37540,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     byId('asPlanButton').disabled=!asPlanJobs().length||running;offWhy(byId('asPlanButton'),byId('asPlanButton').disabled?(running?'A bulk action is running.':'Select one or more servers, jobs or tasks. VMs of a migration plan stay in their own plan.'):'');
     if(asForm&&!asApplies(asForm,sel).length&&!running){asShowForm('');}
     asFormSync();
-    asPaneRender(asShown());
+    asPaneRender(asShown());asPaneHead(asShown());
   }
   function asShowForm(action){
     asForm=action;var id=action?asForms[action]:'';Object.keys(asForms).forEach(function(k){if(asForms[k]!==id){actShow(byId(asForms[k]),false);}});
@@ -38698,6 +38706,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   }
   function nwWaveOf(id){if(nw.waves[id]){return nw.waves[id];}var p=vmPlanEntry(id);return (nw.waveMode==='plan'||nw.waveMode==='rolling')&&p&&p.wave>0&&!p.hold&&!p.exclude?p.wave:1;}
   function nwWaveList(){var w={};nwPickedVMs().forEach(function(vm){w[nwWaveOf(vm.id)]=1;});return Object.keys(w).map(Number).sort(function(a,b){return a-b;});}
+  function nwUsedOf(vm){return vm.usedBytes||vm.provisionedBytes||0;}
   function nwUsedBytes(){var n=0;nwPickedVMs().forEach(function(vm){n+=vm.usedBytes||0;});return n;}
   function nwFreeFor(path){
     var best=null;vmArr(nwStorage().volumes).forEach(function(v){var p=String(v.path||'').toLowerCase().replace(/\\+$/,'');if(p&&String(path||'').toLowerCase().indexOf(p)===0&&(!best||p.length>best.p.length)){best={p:p,v:v};}});
@@ -38767,6 +38776,10 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       if(latestState&&latestState.isAdmin===false){add('warn','This application is not running as administrator. Creating VMs needs administrator rights.');}
     }
     if(nwInvType()==='vmware'){var nwLive=v.canPrepare||v.canCopy;add(nwLive?'ok':'block',nwLive?'Signed in to '+(v.server||'vCenter')+' in this session.':'Sign in to '+(v.server||'vCenter')+' again: the password is kept only while this application runs, and copying needs it.',nwLive?'':'vcpass');}
+    // Without change tracking the final copy reads everything while the VM is off: known before Start, never first at the cutover (rule 628).
+    var whole=picked.filter(function(vm){var n=parseFloat(vm.configVersion);return vm.source==='hyperv'&&n>0&&n<6.2&&nw.methods[vm.id]!=='offline';});
+    if(whole.length){var big=whole.slice().sort(function(a,b){return nwUsedOf(b)-nwUsedOf(a);})[0],one=whole.length===1;
+      add('warn',whole.map(function(vm){return vm.name;}).join(', ')+': Hyper-V keeps no change tracking for '+(one?'this VM':'these VMs')+' (that needs Windows Server 2016 or later), so every sync and the final copy at the cutover read the whole disks. '+(one?'It is':'Each one is')+' off for that long: at 100 MB a second about '+mpDuration(Math.max(60,Math.round(nwUsedOf(big)/1e8)))+' for '+big.name+' ('+formatBytesShort(nwUsedOf(big))+'), plus the checks and the start. Plan the cutover in a maintenance window.');}
     var src=nwSourceHosts();
     if(src&&src.busy){add('block','Checking whether this computer can read the VMs\' disks on their Hyper-V host\u2026');}
     else if(src&&src.error){add('unknown','Whether this computer can read the VMs\' disks on their Hyper-V host was not checked: '+src.error);}
@@ -38909,7 +38922,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function wzStepper(box,o){
     box.textContent='';
     o.names.forEach(function(name,i){
-      var done=!!(o.done&&o.done(i)),li=el('li','wz-stepper-item'+(i===o.current?' current':'')+(done?' done':'')),b=el('button','wz-stepper-button');b.type='button';
+      var done=!!(o.done&&o.done(i)),li=el('li','wz-stepper-item'+(i===o.current?' current':done?' done':'')),b=el('button','wz-stepper-button');b.type='button';
       if(o.attr){b.setAttribute(o.attr,String(i));}
       b.appendChild(el('span','wz-stepper-num',String(i+1)));var words=el('span','wz-stepper-words');words.appendChild(el('span','',name));
       var sum=o.summary?o.summary(i):'';if(sum){words.appendChild(el('span','wz-stepper-sum',sum));b.title=name+': '+sum+'. Go back to change it.';}
@@ -39697,7 +39710,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     box.appendChild(el('p','migrate-help','Only the networks the chosen VMs use. Each adapter of the new VMs is connected to the switch named here, with the VLAN shown. The new plan keeps these choices. Plans you already have keep theirs.'));
     var table=el('table','vm-table nw-net-table'),thead=document.createElement('thead'),hr=el('tr');['Network now','VMs','Hyper-V switch','VLAN'].forEach(function(t){hr.appendChild(el('th','',t));});thead.appendChild(hr);table.appendChild(thead);
     var tbody=document.createElement('tbody');
-    nets.forEach(function(n){var m=nwMap(n),tr=el('tr');tr.appendChild(el('td','',(n.name===vmUnconnectedNetwork?'Not connected':n.name)+(n.vlan&&n.vlan!=='0'?' (VLAN '+n.vlan+')':'')));tr.appendChild(el('td','',String(n.count)));
+    nets.forEach(function(n){var m=nwMap(n),tr=el('tr');tr.appendChild(el('td','',vlanName(n.name===vmUnconnectedNetwork?'Not connected':n.name,n.vlan)));tr.appendChild(el('td','',String(n.count)));
       var td=el('td'),sel=document.createElement('select');sel.setAttribute('data-nw-switch',n.name);sel.setAttribute('aria-label','Switch for '+n.name);
       if(m.sw===null){sel.appendChild(new Option('Choose a switch…','\u0000'));}
       nwSwitchList().forEach(function(s){sel.appendChild(new Option(s.name+(s.type?' ('+s.type+')':''),s.name));});
@@ -40047,7 +40060,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     adv.appendChild(pgNote());
     if(isVMware){adv.appendChild(nwCheck('nwQuiesce','Application-consistent copies (VMware Tools quiesces the guest)',o.quiesce,function(on){o.quiesce=on;}));}
     box.appendChild(adv);
-    var cxd=keepOpen(document.createElement('details'),'nwCutover');cxd.className='nw-advanced';cxd.id='nwCutover';cxd.appendChild(el('summary','','Cutover actions: new addresses, DNS records, services, a command and scripts'));
+    var cxd=keepOpen(document.createElement('details'),'nwCutover');cxd.classList.add('nw-advanced');cxd.id='nwCutover';cxd.appendChild(el('summary','','Cutover actions: new addresses, DNS records, services, a command and scripts'));
     cxEditor(cxd,nwCx(),{prefix:'nwCx',vms:nwPickedVMs(),server:vmInventory&&vmInventory.server,onChange:renderNwNav});box.appendChild(cxd);
   }
   function nwCx(){if(!nw.cx){nw.cx=cxNew();}return nw.cx;}
@@ -40055,13 +40068,14 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // unless changed here; sent as sizes when the plan is created.
   function nwSizesFold(){
     if(!nw.sizes){nw.sizes={};}var vms=nwPickedVMs(),changed=vms.filter(function(vm){return nw.sizes[vm.id];}).length;
-    var d=keepOpen(document.createElement('details'),'nwSizes');d.className='nw-advanced';d.id='nwSizes';d.appendChild(el('summary','','Size on Hyper-V: memory and processors'+(changed?' ('+changed+' changed)':'')));
+    var d=keepOpen(document.createElement('details'),'nwSizes');d.classList.add('nw-advanced');d.id='nwSizes';d.appendChild(el('summary','','Size on Hyper-V: memory and processors'+(changed?' ('+changed+' changed)':'')));
     var t=el('table','mp-table nw-sizes'),h=el('tr');['VM','Now','New VM',''].forEach(function(x){h.appendChild(el('th','',x));});var th=el('thead');th.appendChild(h);t.appendChild(th);var tb=el('tbody');
-    vms.forEach(function(vm){var tr=el('tr');tr.setAttribute('data-nw-size-row',vm.id);tr.appendChild(el('td','',vm.name));tr.appendChild(el('td','',plGB(vm.memoryMb||0)+', '+(vm.cpus||1)+' processor'+((vm.cpus||1)===1?'':'s')));
+    vms.forEach(function(vm){var tr=el('tr');tr.setAttribute('data-nw-size-row',vm.id);tr.appendChild(el('td','',vm.name));tr.appendChild(el('td','',plGB(vm.memoryMb||0)+', '+(vm.cpus||1)+' processor'+((vm.cpus||1)===1?'':'s')+(nwSizeOf(vm).dynamic?', dynamic memory':'')));
       var sz0=nw.sizes[vm.id];tr.appendChild(el('td','',sz0?szText(sz0):'Same as now'));var td=el('td'),b=el('button','secondary-button',sz0?'Change…':'Change size…');b.type='button';b.setAttribute('data-nw-size',vm.id);
-      b.addEventListener('click',function(){szOpen({vm:vm.id,name:vm.name,server:vmInventory&&vmInventory.server||'',size:nw.sizes[vm.id]||null,source:{memoryMB:vm.memoryMb||0,cpus:vm.cpus||1},onSave:function(size){if(size){nw.sizes[vm.id]=size;}else{delete nw.sizes[vm.id];}renderNw();}});});td.appendChild(b);tr.appendChild(td);tb.appendChild(tr);});
+      b.addEventListener('click',function(){szOpen({vm:vm.id,name:vm.name,server:vmInventory&&vmInventory.server||'',size:nw.sizes[vm.id]||null,source:nwSizeOf(vm),onSave:function(size){if(size){nw.sizes[vm.id]=size;}else{delete nw.sizes[vm.id];}renderNw();}});});td.appendChild(b);tr.appendChild(td);tb.appendChild(tr);});
     t.appendChild(tb);d.appendChild(el('div','helper','Give a VM less memory or fewer processors so it fits the Hyper-V hosts. Only the new VM gets this size; the old VM is not changed.'));d.appendChild(t);return d;
   }
+  function nwSizeOf(vm){var s={memoryMB:vm.memoryMb||0,cpus:vm.cpus||1};if(vm.source==='hyperv'&&vm.dynamicMemory&&vm.memoryMinMb&&vm.memoryMaxMb){s.dynamic=true;s.minMB=vm.memoryMinMb;s.maxMB=vm.memoryMaxMb;}return s;}
   function nwSizesBody(){var out={};nwPickedVMs().forEach(function(vm){if(nw.sizes&&nw.sizes[vm.id]){out[vm.id]=nw.sizes[vm.id];}});return out;}
   function nwDryBody(){var o=nw.opts,methods={};nwOfflineVMs().forEach(function(vm){methods[vm.id]='offline';});var hvr=nwRemote()?nwHvr():null;
     return {server:vmInventory&&vmInventory.server||'',vmIds:nwPickedVMs().map(function(vm){return vm.id;}),methods:methods,syncMinutes:o.syncMinutes,concurrency:o.concurrency,throttle:{businessMbps:Number(o.bizMbps)||0,limitMbps:Number(o.offMbps)||0,businessStart:o.bizStart,businessEnd:o.bizEnd},copyRoot:trimText(nw.copyRoot),remoteHost:hvr?hvr.host:'',node:nw.node||'',fixUp:!!(o.fixUp&&o.startVms)};}
@@ -41985,6 +41999,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(t.hasAttribute('data-mp-offline')||t.hasAttribute('data-mp-live')){var mpl=nwPlan();if(mpl){mpMethodSwitch(mpl,t,function(body,done){nwPlanAction(body,done);});}return;}
     if(t.hasAttribute('data-mp-vddk')){openVddkSettings();return;}
     if(t.hasAttribute('data-mp-vddklog')){mpOpenVddkLog();return;}
+    if(t.hasAttribute('data-mp-syncnow')){var spl=nwPlan();if(spl){nwPlanAction({action:'sync',id:spl.id,vmIds:[t.getAttribute('data-mp-syncnow')]});}return;}
     if(t.hasAttribute('data-mp-retry')){var rpl=nwPlan();if(rpl){nwPlanAction({action:'sync',id:rpl.id,vmIds:[t.getAttribute('data-mp-retry')]});}return;}
     if(t.id==='nwBatchStop'){t.disabled=true;request('POST','/api/vmware/cancel',{},function(err){if(err){t.disabled=false;nw.error=err;renderNwNav();return;}var v=vmwareState();if(v){v.cancelRequested=true;}});return;}
     if(t.hasAttribute('data-nw-filter')){var fl=t.getAttribute('data-nw-filter');nw.statusFilter=(fl===nw.statusFilter||fl==='total')?'':fl;if(nw.statusKind==='servers'){renderNwSrvStatusBody();}else{renderNwStatusBody();}return;}
@@ -42335,7 +42350,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       vmArr(vmPlan&&vmPlan.networks).forEach(function(m){if(used[m.source]&&!own.some(function(x){return x.source===m.source;})){own.push(m);}});}
     return own;
   }
-  function mpNetText(n){return (n.source===vmUnconnectedNetwork?'Not connected':n.source)+(n.sourceVlan&&n.sourceVlan!=='0'?' (VLAN '+n.sourceVlan+')':'');}
+  function mpNetText(n){return vlanName(n.source===vmUnconnectedNetwork?'Not connected':n.source,n.sourceVlan);}
+  // The name of a Hyper-V network already has its VLAN in it (hyperv_source.go).
+  function vlanName(name,vlan){var t=' (VLAN '+vlan+')';return name+(vlan&&String(vlan)!=='0'&&String(name).slice(-t.length)!==t?t:'');}
   function mpNetOff(n){return !trimText(n.targetName)&&(!!n.notConnected||n.source===vmUnconnectedNetwork);}
   // The networks in Plan settings, filled once when the form opens, so a poll never takes a typed value.
   function mpFillNetworks(p){
@@ -42928,15 +42945,20 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // Size on Hyper-V (movebatch_size.go): memory, dynamic memory and
   // processors of the new VM only; empty keeps the old VM's sizes.
   var sz={plan:'',vm:'',name:'',server:'',src:null,size:null,onSave:null,timer:0,seq:0};
+  // A size that says nothing about memory keeps the old VM's own, so a Hyper-V VM keeps its Dynamic Memory.
+  function szMem(size){var s=sz.src;return size&&(size.memoryMB||size.dynamic)?size:s&&s.dynamic?{memoryMB:s.memoryMB,dynamic:true,minMB:s.minMB,maxMB:s.maxMB}:size;}
   function szText(size){if(!size){return 'the same as the old VM';}var b=[];if(size.memoryMB){b.push(plGB(size.memoryMB)+' of memory');}if(size.dynamic){b.push('dynamic memory'+(size.minMB||size.maxMB?' ('+(size.minMB?plGB(size.minMB):'default')+' to '+(size.maxMB?plGB(size.maxMB):'default')+')':''));}if(size.cpus){b.push(size.cpus+' processor'+(size.cpus===1?'':'s'));}return b.join(', ')||'the same as the old VM';}
-  function szFill(size){byId('szMemory').value=size&&size.memoryMB?String(Math.round(size.memoryMB/1024*100)/100):(sz.src?String(Math.round(sz.src.memoryMB/1024*100)/100):'');byId('szCpus').value=size&&size.cpus?String(size.cpus):(sz.src?String(sz.src.cpus):'');byId('szDynamic').checked=!!(size&&size.dynamic);byId('szMin').value=size&&size.minMB?String(Math.round(size.minMB/1024*100)/100):'';byId('szMax').value=size&&size.maxMB?String(Math.round(size.maxMB/1024*100)/100):'';szDynSync();}
+  function szFill(size){var cpus=size&&size.cpus;size=szMem(size);byId('szMemory').value=size&&size.memoryMB?String(Math.round(size.memoryMB/1024*100)/100):(sz.src?String(Math.round(sz.src.memoryMB/1024*100)/100):'');byId('szCpus').value=cpus?String(cpus):(sz.src?String(sz.src.cpus):'');byId('szDynamic').checked=!!(size&&size.dynamic);byId('szMin').value=size&&size.minMB?String(Math.round(size.minMB/1024*100)/100):'';byId('szMax').value=size&&size.maxMB?String(Math.round(size.maxMB/1024*100)/100):'';szDynSync();}
   function szDynSync(){var on=byId('szDynamic').checked;byId('szMin').disabled=!on;byId('szMax').disabled=!on;}
+  // Compared as shown: a box rounds to 0.01 GB.
+  function szNear(mb,own){return !!mb&&szGBText(mb)===szGBText(own);}
+  function szMemAsBefore(x){var s=sz.src;return (!x.memoryMB||szNear(x.memoryMB,s.memoryMB))&&(!s.dynamic||(x.dynamic&&szNear(x.minMB,s.minMB)&&szNear(x.maxMB,s.maxMB)));}
   function szRead(){
     var gb=Number(String(byId('szMemory').value).replace(',','.')),cpus=Number(byId('szCpus').value),out={memoryMB:0,cpus:0,dynamic:byId('szDynamic').checked};
     if(trimText(byId('szMemory').value)!==''){if(!(gb>0)){return {error:'Type the memory in GB, such as 8 or 12.5.'};}out.memoryMB=Math.round(gb*1024);}
     if(out.dynamic){var lim=[['szMin','minMB','minimum'],['szMax','maxMB','maximum']];for(var i=0;i<lim.length;i++){var raw=trimText(byId(lim[i][0]).value);if(raw===''){continue;}var g=Number(raw.replace(',','.'));if(!(g>0)){return {error:'Type the '+lim[i][2]+' memory in GB, such as 4 or 16, or leave it empty for the suggested amount.'};}out[lim[i][1]]=Math.round(g*1024);}}
     if(trimText(byId('szCpus').value)!==''){if(!(cpus>=1&&cpus<=240&&Math.floor(cpus)===cpus)){return {error:'Type a whole number of processors from 1 to 240.'};}out.cpus=cpus;}
-    if(sz.src){if(out.memoryMB===sz.src.memoryMB){out.memoryMB=0;}if(out.cpus===sz.src.cpus){out.cpus=0;}}
+    if(sz.src){if(szMemAsBefore(out)){out.memoryMB=0;if(sz.src.dynamic){out.dynamic=false;delete out.minMB;delete out.maxMB;}}else if(sz.src.dynamic&&!out.memoryMB){out.memoryMB=sz.src.memoryMB;}if(out.cpus===sz.src.cpus){out.cpus=0;}}
     var bad=szLimit(out);return bad?{error:bad}:out;
   }
   // The limits of mbCheckSize (movebatch_size.go), said here already: only Start refused such a size.
@@ -42968,6 +42990,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
         if(err){byId('szWhy').textContent=err;return;}
         var first=!sz.src;sz.src=data&&data.source||sz.src;if(sz.src){byId('szSource').textContent='Now: '+plGB(sz.src.memoryMB)+' of memory and '+vmPlural(sz.src.cpus,'processor')+'. On Hyper-V: '+(data.text||'')+'.';}
         // A size saved for one of the two leaves the other empty until now.
+        if(first&&sz.src&&sz.src.dynamic&&!size.memoryMB&&!size.dynamic){szFill(size);}
         if(first&&sz.src){[['szMemory',szGBText(sz.src.memoryMB)],['szCpus',String(sz.src.cpus)]].forEach(function(x){if(trimText(byId(x[0]).value)===''){byId(x[0]).value=x[1];}});}
         var dy=data&&data.dynamic;if(dy){byId('szMin').placeholder=dy.minMB?szGBText(dy.minMB)+' (suggested)':'';byId('szMax').placeholder=dy.maxMB?szGBText(dy.maxMB)+' (suggested)':'';}
         warn.textContent='';var w=vmArr(data&&data.warnings);warn.className='sz-warn'+(w.length?'':' ok');
@@ -44673,7 +44696,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     };
     var openCut=function(act){
       if(!forSel){
-        sqPlanPick={};sqPlanPick[p.id]={};sqPlanPick[p.id][dbs[0].name]=true;sqPlansSig='';
+        sqTicksBorrow();sqPlanPick={};sqPlanPick[p.id]={};sqPlanPick[p.id][dbs[0].name]=true;sqPlansSig='';
         renderSqPlans(vmArr(sqState&&sqState.plans));
       }
       sqCutOpen(p.id,act);
@@ -44780,7 +44803,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // The details follow the last thing done: a tick shows what is ticked, a click
   // on a row shows that row (one), with its own buttons. The ticks stay.
   function dpTickedHere(list,key,shown,one){return list.length===1?(key(list[0])===shown?list:[]):(one?[]:list);}
-  function dpBackToTicked(n,noun,run){var b=el('button','secondary-button','Back to the '+n+' ticked '+noun);b.type='button';b.setAttribute('data-dp-group','More');b.setAttribute('data-dp-order','90');b.setAttribute('data-dp-back','');b.addEventListener('click',run);return b;}
+  function dpBackToTicked(n,noun,run){var b=el('button','secondary-button','Back to the '+n+' ticked');b.type='button';b.title='Shows the '+n+' ticked '+noun+' again';b.setAttribute('data-dp-group','More');b.setAttribute('data-dp-order','90');b.setAttribute('data-dp-back','');b.addEventListener('click',run);return b;}
   var sqPaneOne=false;
   function sqKeyOf(x){return x.p.id+'|'+x.d.name;}
   function sqTickShow(){sqPaneOne=false;var one=sqAllChosen();if(one.length===1){sqPaneKey=sqKeyOf(one[0]);}}
@@ -44856,7 +44879,10 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   }
   function sqCanCut(d){return !d.test&&!d.gap&&(d.method==='backup'||!!mpTime(d.seeded));}
   // The cutover window for one database, or its whole availability group.
-  function sqCutOne(p,name){var one=vmArr(p.databases).filter(function(d){return d.name===name;})[0]||{},ag=one.method==='dag'&&one.facts&&one.facts.ag;sqPlanPick[p.id]={};sqPlanPick[p.id][name]=true;if(ag){vmArr(p.databases).forEach(function(d){if(d.method==='dag'&&d.facts&&d.facts.ag===ag&&d.state!=='done'){sqPlanPick[p.id][d.name]=true;}});}sqPaneKey=p.id+'|'+name;sqPlansSig='';renderSqPlans(vmArr(sqState&&sqState.plans));sqCutOpen(p.id,'cutover');}
+  // The window works on the ticks, so a cutover of one database borrows them and gives them back when it closes.
+  var sqCutTicks=null;
+  function sqTicksBorrow(){sqCutTicks=sqCutTicks||Object.assign({},sqPlanPick);}
+  function sqCutOne(p,name){var one=vmArr(p.databases).filter(function(d){return d.name===name;})[0]||{},ag=one.method==='dag'&&one.facts&&one.facts.ag;sqTicksBorrow();sqPlanPick[p.id]={};sqPlanPick[p.id][name]=true;if(ag){vmArr(p.databases).forEach(function(d){if(d.method==='dag'&&d.facts&&d.facts.ag===ag&&d.state!=='done'){sqPlanPick[p.id][d.name]=true;}});}sqPaneKey=p.id+'|'+name;sqPlansSig='';renderSqPlans(vmArr(sqState&&sqState.plans));sqCutOpen(p.id,'cutover');}
   function sqPlanById(id){return vmArr(sqState&&sqState.plans).filter(function(p){return p.id===id;})[0]||null;}
   byId('sqPlans').addEventListener('click',function(e){var b=e.target.closest('[data-sq-misscut]'),p=b&&sqPlanById(b.getAttribute('data-sq-missfor'));if(p){e.stopPropagation();sqCutOne(p,b.getAttribute('data-sq-misscut'));}});
   byId('sqPlans').addEventListener('change',function(e){
@@ -44902,6 +44928,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   }});
   ['sqCutConfirm','sqCutAt'].forEach(function(id){byId(id).addEventListener('input',sqCutSync);byId(id).addEventListener('change',sqCutSync);});
   byId('sqCutForm').addEventListener('change',sqCutSync);
+  byId('sqCutForm').addEventListener('close',function(){var k=sqCutTicks;if(!k){return;}sqCutTicks=null;sqPlanPick=k;sqPaneOne=true;sqPlansSig='';renderSqPlans(vmArr(sqState&&sqState.plans));});
   byId('sqCutClose').addEventListener('click',function(){actShow(byId('sqCutForm'),false);});byId('sqCutCancel').addEventListener('click',function(){actShow(byId('sqCutForm'),false);});
   byId('sqCutRun').addEventListener('click',function(){
     var id=sqCut.plan,act=sqCut.act,p=sqPlanById(id),names=sqCutNames();if(!p||!names.length){return;}

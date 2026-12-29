@@ -144,6 +144,9 @@ type hypervVMReport struct {
 	MemoryMB           int64                  `json:"memoryMB"`
 	DynamicMemory      bool                   `json:"dynamicMemory"`
 	MemoryLimitMB      int64                  `json:"memoryLimitMB"`
+	MemoryMinMB        int64                  `json:"memoryMinMB"`
+	MemoryBuffer       int                    `json:"memoryBuffer"`
+	MemoryWeight       int                    `json:"memoryWeight"`
 	Notes              string                 `json:"notes"`
 	ConfigurationRoot  string                 `json:"configurationRoot"`
 	BIOSGUID           string                 `json:"biosGuid"`
@@ -468,6 +471,8 @@ func hypervInventoryFromReport(report hypervReport, local bool, now time.Time, v
 				Disks: []vmDisk{}, NICs: []vmNIC{}, Snapshots: []vmSnapshot{}, ConnectedMedia: []string{}, Passthrough: []string{}, GuestDisks: []vmGuestDisk{},
 				Source: vmSourceHyperV, Generation: source.Generation, ConfigVersion: source.Version,
 				IntegrationServices: source.Heartbeat, IntegrationVersion: source.IntegrationVersion, DynamicMemory: source.DynamicMemory,
+				MemoryMinMB: source.MemoryMinMB, MemoryMaxMB: source.MemoryLimitMB,
+				MemoryBuffer: source.MemoryBuffer, MemoryWeight: source.MemoryWeight,
 			}
 			if source.Generation >= 2 {
 				vm.Firmware = "efi"

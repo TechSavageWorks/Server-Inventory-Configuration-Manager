@@ -8020,7 +8020,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    for(const [mem,ok] of [['0.25',false],['0.5',true],['12289',false]]){await f.page.locator('#szMemory').fill(mem);assert.equal(await f.page.locator('#szSave').isDisabled(),!ok,mem+' GB');if(!ok){assert(/between 0\.5 GB and 12,288 GB/.test(await f.page.locator('#szWhy').innerText()));assert.equal(await f.page.locator('#szWarn').evaluate(e=>getComputedStyle(e).visibility),'hidden','nothing about an earlier size');assert.equal(await f.page.locator('#szWhy').evaluate(e=>getComputedStyle(e).color),'rgb(155, 44, 34)','in red');}}
    await f.page.locator('#szMemory').fill('8');await f.page.locator('#szCpus').fill('2');await f.page.locator('#szSave').click();await f.page.locator('#szDialog').waitFor({state:'hidden'});
    assert((await f.page.locator('[data-nw-size-row="vm-sql01"]').innerText()).includes('8.0 GB of memory, 2 processors'),'the chosen size shows in the list');
-   assert((await f.page.locator('#nwSizes summary').innerText()).includes('1 changed'));}
+   assert((await f.page.locator('#nwSizes summary').innerText()).includes('1 changed'));
+   await f.page.waitForTimeout(300);assert(await f.page.locator('#nwSizes').evaluate(d=>d.open&&d.classList.contains('sd-fold-drawer')),'the sizes stay open at the side after Use this size: '+await f.page.locator('#nwSizes').evaluate(d=>d.open+' '+d.className));await f.page.keyboard.press('Escape');}
   await f.page.locator('#nwNext').click();
   const at=new Date(Date.now()+48*3600000),pad=n=>String(n).padStart(2,'0'),local=at.getFullYear()+'-'+pad(at.getMonth()+1)+'-'+pad(at.getDate())+'T22:00';
   const waves=await f.page.locator('[data-nw-cutmode]').evaluateAll(n=>n.map(x=>x.getAttribute('data-nw-cutmode')));assert(waves.length>=1);
@@ -8063,6 +8064,10 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(await f.page.locator('#nwCutOpen').isDisabled());
   f.plans.plans[0].vms[0]=Object.assign(f.plans.plans[0].vms[0],{state:'ready',seeded:true,wave:1});f.plans.plans[0].vms[1]=Object.assign(f.plans.plans[0].vms[1],{state:'copying',wave:2,live:{percent:40,bytesRead:42949672960,bytesPerSecond:104857600,secondsLeft:600,elapsed:400}});f.plans.plans[0].summary=Object.assign(f.plans.plans[0].summary,{waiting:0,copying:1,ready:1});
   await f.page.waitForFunction(()=>document.querySelector('#nwStatusBody').textContent.includes('40%'),null,{timeout:15000});
+  // Sync now in this step did nothing (fault 245).
+  {const id=f.plans.plans[0].vms[0].id,n=f.planCalls.filter(c=>c.body.action==='sync').length;await f.page.locator('#nwStatusBody [data-mp-syncnow="'+id+'"]').first().click();
+   for(let i=0;i<100&&f.planCalls.filter(c=>c.body.action==='sync').length===n;i++){await f.page.waitForTimeout(50);}
+   assert.deepEqual(f.planCalls.filter(c=>c.body.action==='sync')[n]?.body.vmIds,[id],'Sync now syncs that VM');}
   await f.page.locator('[data-nw-filter="copying"]').click();assert.equal(await f.page.locator('#nwStatusBody [data-nw-row]').count(),1,'tiles filter the list');await f.page.locator('[data-nw-filter="copying"]').click();
   await f.page.screenshot({path:out+'/new-migration-status-1440x1000.png'});
   await f.page.locator('[data-nw-row="'+f.plans.plans[0].vms[0].id+'"]').check();assert(!await f.page.locator('#nwCutOpen').isDisabled());assert.equal(await f.page.locator('#nwStatusMsg').textContent(),'');
@@ -8581,6 +8586,13 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    await f.page.locator('#nwRecheck').click();await f.page.waitForFunction(()=>/APP01 has a virtual TPM, and cluster HVCLU01 can't give a VM one: that needs Windows Server 2016 or later\./.test(document.querySelector('#nwChecks').textContent),null,{timeout:15000});
    Object.assign(app,was);f.state.vmware.inventorySerial=serial+2;f.state.vmware.hvRemote=Object.assign({},kept,{serial:44});
    await f.page.locator('#nwRecheck').click();await f.page.waitForFunction(()=>!/virtual TPM, and/.test(document.querySelector('#nwChecks').textContent),null,{timeout:15000});}
+  // Hyper-V keeps no change tracking for a VM below version 6.2: the whole read at the cutover is said here (rule 628).
+  {const app=f.vm.inventory.vms.find(x=>x.name==='APP01'),was={source:app.source,usedBytes:app.usedBytes},serial=(f.state.vmware.inventorySerial||1);
+   assert(!/no change tracking/.test(await f.page.locator('#nwChecks').textContent()));
+   Object.assign(app,{source:'hyperv',configVersion:'5.0',usedBytes:120e9});f.state.vmware.inventorySerial=serial+1;
+   await f.page.locator('#nwRecheck').click();await f.page.waitForFunction(()=>/APP01: Hyper-V keeps no change tracking for this VM.*read the whole disks\.(Details)?\s*It is off for that long: at 100 MB a second about 20 min for APP01/.test(document.querySelector('#nwChecks').textContent),null,{timeout:15000});
+   Object.assign(app,was);delete app.configVersion;f.state.vmware.inventorySerial=serial+2;
+   await f.page.locator('#nwRecheck').click();await f.page.waitForFunction(()=>!/no change tracking/.test(document.querySelector('#nwChecks').textContent),null,{timeout:15000});}
   await f.page.route('**/api/plans?switches=1',route=>route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'List unavailable'})}),{times:1});
   await f.page.locator('#nwRecheck').click();await f.page.waitForSelector('#nwRecheck:enabled');
   assert.match(await f.page.locator('#nwChecks').textContent(),/Could not refresh/);
@@ -9676,6 +9688,16 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   f.plans.plans[0].vms[1].size={memoryMB:12288};await f.page.locator('[data-mp-size="vm-b"]',{hasText:'Change size'}).waitFor({state:'visible',timeout:15000});
   await f.page.locator('[data-mp-size="vm-b"]').click();await f.page.waitForFunction(()=>document.querySelector('#szCpus').value==='4',null,{timeout:15000});
   assert.equal(await f.page.locator('#szMemory').inputValue(),'12');assert(!/VMware/.test(await f.page.locator('#szSource').textContent()));
+  // A Hyper-V VM's own Dynamic Memory is shown, kept when it isn't changed, and turned off only on purpose (rule 629).
+  await f.page.keyboard.press('Escape');await f.page.locator('#szDialog').waitFor({state:'hidden'});
+  f.plans.answers.sizeInfo={ok:true,source:{memoryMB:1024,cpus:2,dynamic:true,minMB:512,maxMB:2048},minMB:0,warnings:[],text:'1.0 GB of memory at startup (dynamic, 512 MB to 2.0 GB) and 2 processors',dynamic:{minMB:512,maxMB:1024,fixed:false}};
+  delete f.plans.plans[0].vms[1].size;await f.page.locator('[data-mp-size="vm-b"]',{hasText:'Size on Hyper-V'}).waitFor({state:'visible',timeout:15000});
+  const openSize=async()=>{await f.page.locator('[data-mp-size="vm-b"]').click();await f.page.waitForFunction(()=>document.querySelector('#szDynamic').checked&&document.querySelector('#szMax').value==='2'&&document.querySelector('#szMin').value==='0.5'&&document.querySelector('#szMemory').value==='1',null,{timeout:15000});};
+  const saveSize=async()=>{const n=f.planCalls.filter(c=>c.body.action==='setSize').length;await f.page.locator('#szSave').click();await f.page.locator('#szDialog').waitFor({state:'hidden'});return f.planCalls.filter(c=>c.body.action==='setSize')[n].body.size;};
+  await openSize();assert.equal(await saveSize(),null,'nothing changed: the VM keeps its own');
+  await openSize();await f.page.locator('#szCpus').fill('4');assert.deepEqual(await saveSize(),{memoryMB:0,cpus:4,dynamic:false},'only processors: the memory stays its own');
+  await openSize();await f.page.locator('#szDynamic').uncheck();assert.deepEqual(await saveSize(),{memoryMB:1024,cpus:0,dynamic:false},'a fixed amount is named');
+  await openSize();await f.page.locator('#szMax').fill('4');assert.deepEqual(await saveSize(),{memoryMB:1024,cpus:0,dynamic:true,minMB:512,maxMB:4096});
  }finally{await f.close();}});
  await check('Migration plans: Make room live migrates other VMs so a VM fits, or says plainly why it cannot',async()=>{const f=await fixture(browser);try{
   const nodes=[{name:'HV-NODE01',state:'Up',availableMB:30720,totalMB:131072,cpus:32,runningVMs:3,runningVCPUs:10,fits:false,why:'has 30.0 GB of memory free'},{name:'HV-NODE02',state:'Up',availableMB:61440,totalMB:131072,cpus:32,runningVMs:1,runningVCPUs:2,fits:false,why:'has 60.0 GB of memory free'}];
@@ -15683,8 +15705,8 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await viaTask(f,'#sqPane [data-sq-act="rollback"]');await f.page.waitForFunction(()=>document.querySelector('#sqCutForm').open);
   assert.match(await f.page.locator('#sqCutWho').textContent(),/Billing/);assert(!/Payroll/.test(await f.page.locator('#sqCutWho').textContent()),'the window names only the database of the details');
   await f.page.keyboard.press('Escape');await f.page.waitForFunction(()=>!document.querySelector('#sqCutForm').open);
-  await qPlan.locator('[data-sq-row="q1"][data-sq-dbname="Billing"]').uncheck();
-  await qPlan.locator('[data-sq-row="q1"][data-sq-dbname="Payroll"]').check();await sqName('Payroll');
+  await sqName('Billing');assert.deepEqual(await qPlan.locator('[data-sq-row="q1"]:checked').evaluateAll(n=>n.map(x=>x.getAttribute('data-sq-dbname'))),['Payroll'],'the window gives the ticks back');
+  await qPlan.locator('[data-sq-row="q1"][data-sq-dbname="Payroll"]').uncheck();await qPlan.locator('[data-sq-row="q1"][data-sq-dbname="Payroll"]').check();await sqName('Payroll');
   await qPlan.locator('[data-sq-row="q1"][data-sq-dbname="Billing"]').check();
   await f.page.waitForFunction(()=>/2 databases selected/.test(document.querySelector('#sqPane .dp-title').textContent));
   assert(await f.page.locator('#sqPane .dp-bulk-clear').isVisible(),'2 SQL DBs show Clear button');

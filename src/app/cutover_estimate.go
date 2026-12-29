@@ -499,6 +499,9 @@ func ceEstimatePhase1(m mhMigration, ctx ceContext, opts ceOptions, topology str
 		if ctx.PlanVM.Method == mbMethodOffline || (ctx.PlanVM.Role != "" && ctx.PlanVM.Role != "none" && !trustCBT) {
 			isFullRead = true
 		}
+		if ctx.PlanVM.readsWhole() {
+			isFullRead = true
+		}
 	}
 	if strings.HasPrefix(topology, "vmplan-") && strings.EqualFold(m.Method, mbMethodOffline) {
 		isFullRead = true
@@ -1382,11 +1385,7 @@ func ceEstimateFromDryRun(in drInput, vm *drVM, r drResult, now time.Time) ceRes
 		if isOffline {
 			method = "offline"
 		}
-		finalBytes := vm.ChangePerDay * int64(syncMinutes) / 1440
-		if isOffline {
-			finalBytes = vm.UsedBytes
-		}
-		p1Sec = drSeconds(finalBytes, rate)
+		p1Sec = drSeconds(vm.finalBytes(syncMinutes), rate)
 	}
 	if usedBytes <= 0 {
 		usedBytes = ceOfflineFallbackBytes
@@ -1437,13 +1436,15 @@ func ceEstimateFromDryRun(in drInput, vm *drVM, r drResult, now time.Time) ceRes
 			VerifySeconds: 0,
 			TotalSeconds:  p1Sec,
 			Source:        map[bool]string{true: "measured", false: "default"}[r.RateMeasured],
-			Basis:         map[bool]string{true: "Offline full disk copy at cutover", false: "Final delta copy from source VM"}[isOffline],
+			Basis:         map[bool]string{true: "Offline full disk copy at cutover", false: map[bool]string{true: "Final copy reads the whole disks", false: "Final delta copy from source VM"}[vm.WholeReads]}[isOffline],
 		})
 	}
 
 	p1Basis := "Final delta copy from the source VM before shutdown."
 	if isOffline {
 		p1Basis = "Offline copy reads the full VM from the source host while shut down."
+	} else if vm != nil && vm.WholeReads {
+		p1Basis = "Hyper-V keeps no change tracking for this VM, so the final copy reads its whole disks while it is off."
 	}
 
 	phases := []cePhase{
