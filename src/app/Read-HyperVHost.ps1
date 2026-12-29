@@ -71,6 +71,61 @@ function Get-PathInstanceID {
     return ''
 }
 
+# kept settings: begin
+# What a new VM takes over from the old one besides its size, disks and
+# networks (hyperv_kept.go). The same text is in Read-HyperVHost.ps1, which
+# reads with CIM, and in Move-HyperVVM.ps1, which reads with WMI.
+function Get-KeptSettings {
+    param($Setting, $Processor, $TimeSync, $Disks)
+    $kept = @{ startAction = 0; startDelay = 0; stopAction = 0; cpuReserve = 0; cpuLimit = 0; cpuWeight = 0; cpuCompatible = $false; cpuOlder = $false; nested = $false; timeSyncOff = $false; diskLimits = $false; notes = '' }
+    if ($Setting) {
+        $kept.startAction = [int]$Setting.AutomaticStartupAction
+        $kept.stopAction = [int]$Setting.AutomaticShutdownAction
+        $delay = $Setting.AutomaticStartupActionDelay
+        if ($delay -is [TimeSpan]) { $kept.startDelay = [int]$delay.TotalSeconds }
+        elseif ([string]$delay -match '^(\d{8})(\d{2})(\d{2})(\d{2})\.\d+:') { $kept.startDelay = [int]$Matches[1] * 86400 + [int]$Matches[2] * 3600 + [int]$Matches[3] * 60 + [int]$Matches[4] }
+        $kept.notes = (@($Setting.Notes) | Where-Object { $_ }) -join "`n"
+    }
+    if ($Processor) {
+        $kept.cpuReserve = [int]$Processor.Reservation
+        $kept.cpuLimit = [int]$Processor.Limit
+        $kept.cpuWeight = [int]$Processor.Weight
+        $kept.cpuCompatible = [bool]$Processor.LimitProcessorFeatures
+        $kept.cpuOlder = [bool]$Processor.LimitCPUID
+        $kept.nested = [bool]$Processor.ExposeVirtualizationExtensions
+    }
+    foreach ($item in @($TimeSync)) { if ($item -and [int]$item.EnabledState -eq 3) { $kept.timeSyncOff = $true } }
+    foreach ($item in @($Disks)) { if ($item -and ([int64]$item.IOPSLimit -gt 0 -or [int64]$item.IOPSReservation -gt 0)) { $kept.diskLimits = $true } }
+    return $kept
+}
+
+# The features of an adapter's port have IDs that start with the adapter's own.
+function Get-KeptPort {
+    param([string]$PortId, $Security, $Bandwidth, $Vlans)
+    $kept = @{ macSpoofing = $false; dhcpGuard = $false; routerGuard = $false; teaming = $false; priorityTag = $false; mirror = 0; maxBandwidth = 0; minBandwidth = $false; trunk = $false }
+    $prefix = $PortId + '\'
+    foreach ($item in @($Security)) {
+        if (-not $item -or -not ([string]$item.InstanceID).StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { continue }
+        $kept.macSpoofing = [bool]$item.AllowMacSpoofing
+        $kept.dhcpGuard = [bool]$item.EnableDhcpGuard
+        $kept.routerGuard = [bool]$item.EnableRouterGuard
+        $kept.teaming = [bool]$item.AllowTeaming
+        $kept.priorityTag = [bool]$item.AllowIeeePriorityTag
+        $kept.mirror = [int]$item.MonitorMode
+    }
+    foreach ($item in @($Bandwidth)) {
+        if (-not $item -or -not ([string]$item.InstanceID).StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { continue }
+        $kept.maxBandwidth = [int64]$item.Limit
+        $kept.minBandwidth = ([int64]$item.Reservation -gt 0 -or [int64]$item.Weight -gt 0)
+    }
+    foreach ($item in @($Vlans)) {
+        if (-not $item -or -not ([string]$item.InstanceID).StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { continue }
+        if ([int]$item.OperationMode -eq 2) { $kept.trunk = $true }
+    }
+    return $kept
+}
+# kept settings: end
+
 function Get-PathName {
     param([string]$Path)
     if ($Path -match '\bName="((?:[^"\\]|\\.)*)"') { return ($Matches[1] -replace '\\\\', '\') }
@@ -271,6 +326,9 @@ function Read-OneHost {
     $emulatedPorts = Get-OptionalCim -Class 'Msvm_EmulatedEthernetPortSettingData'
     $connections = Get-OptionalCim -Class 'Msvm_EthernetPortAllocationSettingData'
     $vlans = Get-OptionalCim -Class 'Msvm_EthernetSwitchPortVlanSettingData'
+    $portSecurity = Get-OptionalCim -Class 'Msvm_EthernetSwitchPortSecuritySettingData'
+    $portBandwidth = Get-OptionalCim -Class 'Msvm_EthernetSwitchPortBandwidthSettingData'
+    $timeSyncs = Get-OptionalCim -Class 'Msvm_TimeSyncComponentSettingData'
 
     # Each switch's type, uplinks and team, and the host's physical adapters
     # with their MAC addresses, read only, so a recorded host can be rebuilt
@@ -353,6 +411,8 @@ function Read-OneHost {
         $guid = ([string]$system.Name).ToUpperInvariant()
         $vm = @{ id = $guid; name = [string]$system.ElementName; enabledState = [int]$system.EnabledState; checkpoints = @(); disks = @(); nics = @(); media = @() }
         $passing = @()
+        $realized = $null
+        $ownProcessor = $null
         foreach ($setting in $settings) {
             if ([string]$setting.VirtualSystemIdentifier -ine $guid) { continue }
             switch -Wildcard ([string]$setting.VirtualSystemType) {
@@ -366,6 +426,7 @@ function Read-OneHost {
                     if ($setting.PSObject.Properties['SecureBootTemplateId']) { $vm.secureBootTemplate = [string]$setting.SecureBootTemplateId }
                     elseif ($vm.secureBoot) { $vm.secureBootTemplate = 'MicrosoftWindows' }
                     $vm.notes = (@($setting.Notes) -join ' ')
+                    $realized = $setting
                     $vm.configurationRoot = [string]$setting.ConfigurationDataRoot
                     $vm.biosGuid = [string]$setting.BIOSGUID
                     $vm.biosSerial = [string]$setting.BIOSSerialNumber
@@ -379,7 +440,7 @@ function Read-OneHost {
             }
         }
         foreach ($processor in $processors) {
-            if ((Get-VmGuid $processor.InstanceID) -eq $guid -and $processor.InstanceID -notlike '*Snapshot*') { $vm.cpus = [int]$processor.VirtualQuantity; break }
+            if ((Get-VmGuid $processor.InstanceID) -eq $guid -and $processor.InstanceID -notlike '*Snapshot*') { $vm.cpus = [int]$processor.VirtualQuantity; $ownProcessor = $processor; break }
         }
         foreach ($memory in $memories) {
             if ((Get-VmGuid $memory.InstanceID) -eq $guid) { $vm.memoryMB = [int64]$memory.VirtualQuantity; $vm.dynamicMemory = [bool]$memory.DynamicMemoryEnabled; $vm.memoryLimitMB = [int64]$memory.Limit; $vm.memoryMinMB = [int64]$memory.Reservation; $vm.memoryBuffer = [int]$memory.TargetMemoryBuffer; $vm.memoryWeight = [int]$memory.Weight; break }
@@ -391,6 +452,7 @@ function Read-OneHost {
         # Only the VM's current settings, not those kept with checkpoints:
         # a checkpoint's InstanceID names the checkpoint, not the VM.
         $current = '^Microsoft:' + [regex]::Escape($guid) + '\\'
+        $vm.kept = Get-KeptSettings -Setting $realized -Processor $ownProcessor -TimeSync @($timeSyncs | Where-Object { [string]$_.InstanceID -match $current }) -Disks @($storage | Where-Object { [string]$_.InstanceID -match $current })
         foreach ($drive in $storage) {
             if ([string]$drive.InstanceID -notmatch $current) { continue }
             $type = [int]$drive.ResourceType
@@ -458,6 +520,7 @@ function Read-OneHost {
             $portId = ([string]$port.InstanceID).Split('\')[-1]
             # Windows in the VM names a synthetic adapter's device by it.
             if (-not $legacy) { $nic.port = [string]@($port.VirtualSystemIdentifiers)[0] }
+            $nic.kept = Get-KeptPort -PortId ([string]$port.InstanceID) -Security $portSecurity -Bandwidth $portBandwidth -Vlans $vlans
             foreach ($config in $guestNetworks) {
                 if ([string]$config.InstanceID -like ('*' + $portId)) {
                     $nic.guestKnown = $true

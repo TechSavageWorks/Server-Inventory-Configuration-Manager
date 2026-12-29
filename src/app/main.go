@@ -35,8 +35,8 @@ const (
 	// displayName is the name people see.
 	appName            = "Server Inventory Configuration Manager"
 	displayName        = "Server Inventory and Migration Manager"
-	appVersion         = "3.6.131"
-	collectorVersion   = "3.6.131"
+	appVersion         = "3.6.133"
+	collectorVersion   = "3.6.133"
 	applicationPageCSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-src 'self' blob:"
 	maximumCollectors  = 49
 
@@ -3227,6 +3227,10 @@ func (app *application) openWindow(url, runtimeDir, windowIconPath, profileID st
 				app.logUpdate("No window could open: %v; built-in window: %v", strings.ReplaceAll(openErr.Error(), "\r\n", " "), hostErr)
 				var installed bool
 				app.setWebViewSetupRunning(true)
+				// An update that waits for this copy's window must not undo it.
+				if token := extractHealthToken(os.Args[1:]); token != "" {
+					app.writeHealthMarker(token, false)
+				}
 				installed, cancelled = offerWebViewSetup(app, reason)
 				app.setLastClientActivity()
 				app.setWebViewSetupRunning(false)

@@ -140,10 +140,14 @@ func (a *application) readSourceNow(ctx context.Context, inventory *vmInventory,
 	added := guestAddedNICs(vm.NICs, now.NICs)
 	changes := hardwareChanges(vm, now)
 	if len(added) == 0 && len(changes) == 0 {
+		a.mu.Lock()
+		a.vmware.setKept(vm.ID, now)
+		a.mu.Unlock()
 		return now, nil
 	}
 	a.mu.Lock()
 	a.vmware.setHardware(vm.ID, now, added)
+	a.vmware.setKept(vm.ID, now)
 	a.vmware.inventorySerial++
 	a.mu.Unlock()
 	if len(changes) > 0 {

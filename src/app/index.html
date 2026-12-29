@@ -12199,6 +12199,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     {re:/of memory available and .* is given|Not enough memory in the system to start|not enough memory to start/i,title:'The Hyper-V host does not have the memory to start the new VM',text:'The cutover stops before anything changes while the host is short. Free memory on that host (move or shut down other VMs there) or give the VM less memory, then cut over again. A failure after creation leaves the new VM for Clean up and cut over again, and its copies do not sync meanwhile.',fix:'',fixText:''},
     {re:/vSphere will not let this VM be read while it runs/i,title:'This VM can be read only through VDDK or while it is off',text:'Its own files are encrypted (it has a virtual TPM), so vSphere refuses the export and the host locks the running disk. The buttons below copy it through VDDK or at its cutover.',fix:'',fixText:''},
     {re:/Tick Eject CD\/DVD and floppy images|names an image file/i,title:'A missing CD/DVD image blocked the copy',text:'vSphere could not open an ISO the VM still names, so the snapshot could not be read.',fix:'eject',fixText:'Eject the CD/DVD images and copy again'},
+    {re:/still has the checkpoint .* of an earlier copy.*no record that its copy ended/i,title:'An earlier copy left its checkpoint on the old VM',text:'The VM runs on, but the checkpoint\'s files grow until it is removed. It may belong to a copy that another computer is making right now. If no other computer copies this VM, remove it: Hyper-V merges it into the disks, and nothing in the VM is lost.',fix:'leftcheckpoint',fixText:'Remove the checkpoint and copy again\u2026'},
     {re:/replication snapshot is still on the VM/i,title:'The replication snapshot is still on the VM',text:'vSphere did not remove it after the copy round. The next copy round removes it first.',fix:'retry',fixText:'Copy again now'},
     {re:/snapshot chain|does not end in the disk the VM ran on|still run on snapshot deltas/i,title:'The VM still runs on snapshot files',text:'Its disks need consolidating before they can be copied.',fix:'consolidate',fixText:'Consolidate the disks'},
     {re:/snapshot\(s\) not made by this application/i,title:'The VM has its own snapshots',text:'Copies need the VM without snapshots, so the copy is its current state.',fix:'snapshots',fixText:'Remove the snapshots'},
@@ -38693,6 +38694,17 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var target=planned&&known?planned:(same?same.name:(ext.length===1?ext[0].name:null));
     return {sw:target,vlan:entry&&trimText(entry.targetVlan)?entry.targetVlan:(net.vlan&&net.vlan!=='0'?net.vlan:'')};
   }
+  // A VLAN kept from an earlier plan that is not the one these VMs have now: said in Where and in Review, never only filled in (rule 632).
+  function nwOldVlan(net){
+    var m=nw.net[net.name],now=trimText(net.vlan);if(!m||m.vlanOwn||!m.sw||net.name===vmUnconnectedNetwork){return null;}
+    if(!now?nwInvType()!=='hyperv':!/^(none|\d{1,4})$/i.test(now)){return null;}
+    now=/^(none|0*)$/i.test(now)?'':String(Number(now));var next=Number(trimText(m.vlan))?String(Number(trimText(m.vlan))):'';
+    return now===next?null:{now:now,next:next};
+  }
+  function nwOldVlanText(net){var o=nwOldVlan(net);return o?'The VMs on '+net.name+' have '+(o.now?'VLAN '+o.now:'no VLAN')+' now. The new VMs get '+(o.next?'VLAN '+o.next:'no VLAN')+', kept from an earlier plan.':'';}
+  function nwOldVlanButton(net){var o=nwOldVlan(net),b=el('button','secondary-button',o.now?'Use VLAN '+o.now:'Use no VLAN');b.type='button';b.setAttribute('data-nw-vlannow',net.name);b.addEventListener('click',function(){var m=nw.net[net.name];if(m){m.vlan=o.now;m.vlanOwn=true;}renderNw();});return b;}
+  // As many migrations as the runner keeps (mbMaxPlans); one without VMs does not count.
+  function nwPlansFull(){return nwIsBatchPlan()&&vmArr(mpState&&mpState.plans).filter(function(p){return vmArr(p.vms).length>0;}).length>=20;}
   // Networks mapped to a switch the host (every node of a cluster) does not have.
   function nwMissingSwitches(){var list=nwSwitchList();if(!list.length&&!nwSwitchesRead()){return [];}var names={};list.forEach(function(x){names[String(x.name).toLowerCase()]=1;});return nwNetworks().filter(function(n){var m=nwMap(n);return m.sw&&!names[String(m.sw).toLowerCase()];});}
   function nwHostName(){return nwRemote()?nwHvrName():'this host';}
@@ -38797,6 +38809,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       if(off.length){add('warn',off.map(function(n){return n.name;}).join(', ')+(off.length===1?' is':' are')+' set to Not connected'+(off.some(function(n){return nwMap(n).kept;})?', as in an earlier plan':'')+'. After the cutover the new VMs have no network there. Choose a switch in Where if they need one.','where');}
       else{add('ok','Every network has a switch '+nwHostName()+' has. Adapters that are not connected now stay that way.');}
     }
+    nwNetworks().forEach(function(n){nwMap(n);if(nwOldVlan(n)){add('warn',nwOldVlanText(n)+' With the wrong VLAN the new VMs have no network after the cutover.','vlan',n);}});
+    picked.forEach(function(vm){var left=vmArr(vm.notCarried);if(left.length&&vm.source==='hyperv'){add('warn',vm.name+': the new VM does not get '+left.join(', ')+', because that depends on the new host. Set it in Hyper-V Manager after the cutover.');}});
+    if(nwPlansFull()){add('block','There are already 20 migrations, the most this application keeps. Delete one whose VMs are all cut over, then come back: this setup stays filled in.','plans');}
     if(nw.cluster){var onCsv=function(p){return /^[A-Za-z]:\\ClusterStorage\\[^\\]+/i.test(p);};add(onCsv(nw.copyRoot)&&onCsv(nw.vmFolder)?'ok':'block',onCsv(nw.copyRoot)&&onCsv(nw.vmFolder)?'The copied disks folder and the VM configuration folder are both on a Cluster Shared Volume, so the VMs can be highly available.':'High availability needs the copied disks folder and the VM configuration folder both on a Cluster Shared Volume (C:\\ClusterStorage\\...).');}
     if(nwRemote()&&(nwSystemFolder(nw.copyRoot)||nwSystemFolder(nw.vmFolder))){add('block','A folder chosen in Where is inside a system folder of '+nwHvrName()+', and no copy may go there. Choose another one.','where');}
     var need=Math.round(nwUsedBytes()*1.05),vol=nwFreeFor(nw.copyRoot||nwStorage().vhdPath);
@@ -38860,6 +38875,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
         if(!s.recvFolderMode){return nwDiskPlan(s,nwSrvPicked()).error;}
         return '';
       }
+      if(nwPlansFull()){return 'There are already 20 migrations. Delete a finished one in Plan settings first; this setup stays filled in.';}
       if(nw.target==='here'&&nw.source==='vms'){
         if(!v.hyperVHere){return 'This computer is not a Hyper-V host. Pick another target, or run this application on the Hyper-V host.';}
         if(nw.copyRoot&&!nwFullPath(nw.copyRoot)){return 'Type a full path for the copied disks, or leave it empty for the host\'s default.';}
@@ -39717,7 +39733,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       if(m.sw&&!nwSwitchList().some(function(s){return s.name===m.sw;})){sel.appendChild(new Option(m.sw+' (not on '+(nwRemote()&&nwHvr()&&nwHvr().info.cluster?'every node':'this host')+')',m.sw));}
       sel.appendChild(new Option('Not connected','\u0001'));
       sel.value=m.sw===null?'\u0000':(m.sw===''?'\u0001':m.sw);td.appendChild(sel);tr.appendChild(td);
-      var vt=el('td'),vi=nwInput('',m.vlan,'none');vi.setAttribute('data-nw-vlan',n.name);vi.setAttribute('aria-label','VLAN for '+n.name);vi.maxLength=4;vi.className='nw-vlan';vt.appendChild(vi);tr.appendChild(vt);
+      var vt=el('td'),vi=nwInput('',m.vlan,'none');vi.setAttribute('data-nw-vlan',n.name);vi.setAttribute('aria-label','VLAN for '+n.name);vi.maxLength=4;vi.className='nw-vlan';vt.appendChild(vi);if(nwOldVlan(n)){var ov=el('div','vm-note warning',nwOldVlanText(n)+' ');ov.setAttribute('data-nw-oldvlan',n.name);ov.appendChild(nwOldVlanButton(n));vt.appendChild(ov);}tr.appendChild(vt);
       tbody.appendChild(tr);});
     table.appendChild(tbody);var wrap=el('div','vm-table-wrap');wrap.appendChild(table);box.appendChild(wrap);
     if(!nwSwitchList().length){box.appendChild(el('div','vm-note','No virtual switch was found on '+(remote?nwHvrName():'this host')+' yet. Create one in Hyper-V Manager (or Build Hyper-V hosts), then come back to this step'+(remote?' and choose Read again':'')+'.'));}
@@ -40871,6 +40887,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
         nwPhysicalRdms(c.vm).forEach(function(d){var pi=nwInput('nwRdm-'+c.vm.id+'-'+d.label.replace(/[^A-Za-z0-9]/g,''),(ch.pt||{})[d.label]||'','');pi.inputMode='numeric';pi.className='nw-rdm-disk';pi.setAttribute('data-nw-rdm-pt',c.vm.id+'|'+d.label);pi.setAttribute('aria-label','Host disk number for '+d.label);
           pb.appendChild(nwField('Host disk number for '+d.label+' (optional)',pi,'The number Disk Management shows for the LUN on '+(nwRemote()?(nw.node||'the Hyper-V node'):'this host')+'.'));});
         var un=el('button','link-button','Choose again');un.type='button';un.setAttribute('data-nw-rdm-undo',c.vm.id);pb.appendChild(un);li.appendChild(pb);}
+      if(c.fix==='vlan'&&nwOldVlan(c.vm)){li.appendChild(nwOldVlanButton(c.vm));nwReviewLink(li,{fix:'where'});}
+      if(c.fix==='plans'){var pb=el('button','secondary-button','Show the migrations');pb.type='button';pb.addEventListener('click',function(){showTool('plans');});li.appendChild(pb);}
       if(c.fix==='rdmagent'){var ob2=el('button','secondary-button','Open Replicate servers');ob2.type='button';ob2.setAttribute('data-nw-rdm-open','');li.appendChild(ob2);}
       if(c.fix==='vtpmoff'){var lb=el('button','link-button','Copy them while they run instead');lb.type='button';lb.id='nwVtpmLive';li.appendChild(lb);}
       if(c.fix==='reread'){var rr=el('button','secondary-button','Read vCenter again');rr.type='button';rr.setAttribute('data-nw-step','0');li.appendChild(rr);}
@@ -42017,7 +42035,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(t.id==='nwPickShown'){var boxes=byId('nwVmList').querySelectorAll('.nw-vm-table [data-nw-pick]:not(:disabled)');for(var bi=0;bi<boxes.length;bi++){if(t.checked){nw.picks[boxes[bi].getAttribute('data-nw-pick')]=true;}else{delete nw.picks[boxes[bi].getAttribute('data-nw-pick')];}}renderNwVmList();return;}
     if(t.hasAttribute('data-nw-pick')){if(t.checked){nw.picks[t.getAttribute('data-nw-pick')]=true;}else{delete nw.picks[t.getAttribute('data-nw-pick')];}renderNwVmList();return;}
     if(t.id==='nwPickBy'){if(t.value){nwPickBy(t.value);}t.value='';return;}
-    if(t.hasAttribute('data-nw-switch')){var name=t.getAttribute('data-nw-switch'),vl=t.closest('tr').querySelector('[data-nw-vlan]'),cur=nw.net[name]||{vlan:vl?vl.value:''},val=t.value;cur.auto=false;cur.kept=false;cur.sw=val==='\u0000'?null:(val==='\u0001'?'':val);if(cur.sw===null){delete nw.net[name];}else{nw.net[name]=cur;}renderNwNav();return;}
+    if(t.hasAttribute('data-nw-switch')){var name=t.getAttribute('data-nw-switch'),vl=t.closest('tr').querySelector('[data-nw-vlan]'),cur=nw.net[name]||{vlan:vl?vl.value:'',vlanOwn:!!vl&&vl.hasAttribute('data-typed')},val=t.value;cur.auto=false;cur.kept=false;cur.sw=val==='\u0000'?null:(val==='\u0001'?'':val);if(cur.sw===null){delete nw.net[name];}else{nw.net[name]=cur;}renderNwNav();return;}
     if(t.hasAttribute('data-nw-startmode')){nw.startMode=t.value;renderNw();return;}
     if(t.hasAttribute('data-nw-wavemode')){nw.waveMode=t.value;nw.waves={};if(t.value==='suggest'){nwSuggestWaves();return;}if(t.value==='rolling'){nwUseRolling();return;}renderNw();return;}
     if(t.hasAttribute('data-nw-wave')){nw.waves[t.getAttribute('data-nw-wave')]=Number(t.value);renderNw();return;}
@@ -42045,7 +42063,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(t.id==='nwVMFolder'){nw.vmFolder=trimText(t.value);renderNwNav();return;}
     if(t.id==='nwVddkFolder'){nw.vddkFolder=t.value;return;}
     if(t.hasAttribute('data-nw-rdm-pt')){var pk=t.getAttribute('data-nw-rdm-pt'),bar=pk.indexOf('|'),pid=pk.slice(0,bar),plabel=pk.slice(bar+1),pclean=t.value.replace(/[^0-9]/g,'').slice(0,4);if(pclean!==t.value){t.value=pclean;}var pc=nw.rdm[pid];if(pc){pc.pt=pc.pt||{};pc.pt[plabel]=pclean;}return;}
-    if(t.hasAttribute('data-nw-vlan')){var name=t.getAttribute('data-nw-vlan'),cur=nw.net[name],clean=t.value.replace(/[^0-9]/g,'');if(clean!==t.value){t.value=clean;}if(cur){cur.vlan=clean;}return;}
+    if(t.hasAttribute('data-nw-vlan')){var name=t.getAttribute('data-nw-vlan'),cur=nw.net[name],clean=t.value.replace(/[^0-9]/g,'');if(clean!==t.value){t.value=clean;}t.setAttribute('data-typed','');if(cur){cur.vlan=clean;cur.vlanOwn=true;}var on=t.parentNode.querySelector('[data-nw-oldvlan]');if(on){on.remove();}return;}
     if(t.id==='nwName'){nw.name=t.value;nw.error='';nwRefreshSimpleReview();var nc=byId('nwConfirm');if(nc){cfmOk(nc,nw.name);if(cfmStyle()==='tick'){nw.confirm=nc.value;}}renderNwNav();return;}
     if(t.id==='nwConfirm'){nw.confirm=t.value;renderNwNav();return;}
     if(t.id==='nwCutConfirm'){nwSyncCut();return;}
@@ -42447,6 +42465,10 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function mpEjectRetry(plan,vmId,post){var vm=vmArr(plan.vms).filter(function(v){return v.id===vmId;})[0];
     cfmAsk({title:'Eject CD/DVD images',names:[vm?vm.name:vmId],text:['Every VM in plan '+plan.name+' gets its CD/DVD and floppy drives set to a client device, not connected, before its next copy. Each ISO path is recorded first, so it can be put back by hand. Only the drives change.'],button:'Eject and copy again'},function(){
       post({action:'update',id:plan.id,settings:Object.assign({},plan.settings,{ejectMedia:true})},function(err){if(!err){post({action:'sync',id:plan.id,vmIds:[vmId]});}});});}
+  // A checkpoint this computer has no record of (hyperv_leftover.go): only a person knows whether another computer copies.
+  function mpLeftCheckpoint(plan,v){
+    cfmAsk({force:true,title:'Remove the checkpoint of an earlier copy',names:[v.name],text:['Only do this when no other computer copies '+v.name+' right now: its copy would end. Hyper-V merges the checkpoint into the disks while '+v.name+' keeps running, then the copy starts again.','Only the checkpoint named "Server Inventory and Migration Manager copy" is removed. Other checkpoints stay.'],button:'Remove and copy again'},function(){
+      request('POST','/api/plans',{action:'sync',id:plan.id,vmIds:[v.id],removeCheckpoint:true},function(err){if(err){notice(err,true);}if(typeof mpLoad==='function'){mpLoad();}});});}
   // mpEncHomeRe matches vmEncryptedHomeHint (vmware_replicate.go).
   var mpEncHomeRe=/Choose the VDDK folder in Help > Settings to copy it while it runs|Fix that and sync again to copy it through VDDK while it runs/;
   // mpEncHomeVddkRe matches vmEncryptedHomeVDDKHint: VDDK is set up but did
@@ -43235,10 +43257,11 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if((v.testCheck||(v.test&&vmArr(v.roles).indexOf('sql')>=0))&&v.state!=='done'){td.appendChild(mpTestCheckBox(v));}
     if(v.error&&!(mpDown(v)&&v.down.interrupted)&&!(mpNoRoom(v)&&!v.leftover)&&!(v.leftover&&v.leftover.fromCutover&&v.leftover.createError)){var owner=mpPlanOfVM(v),canEject=owner&&!(owner.settings||{}).ejectMedia&&v.state!=='done'&&/Tick Eject CD\/DVD and floppy images/.test(v.error);
       var fx=vmErrorFixes(v.id,v.state==='failed'&&!mpDown(v)&&!v.test&&v.method!=='offline'?function(){mpRetryVM(owner,v.id);}:null);delete fx.eject;
+      if(owner){fx.leftcheckpoint=function(){mpLeftCheckpoint(owner,v);};}
       if(owner&&!v.leftover){fx.leftover=function(){mpLoAsk(owner.id,v.id,v.name,null,function(){if(typeof mpLoad==='function'){mpLoad();}});};}
       var help=errorHelp(v.error,{fixes:fx});if(help){td.appendChild(help);}
       td.appendChild(errLine(v.error,'mp-err'+(help?' explained':''),'mp:'+v.id));
-      if(v.state==='failed'&&!mpDown(v)&&!v.test&&v.method!=='offline'&&!td.querySelector('[data-err-fix="retry"]')&&!td.querySelector('[data-err-fix="leftover"]')&&!mpEncHomeRe.test(v.error)){var ra=el('button','secondary-button',mpRetryName(v));ra.type='button';ra.setAttribute('data-mp-retry',v.id);ra.title='Copies '+v.name+' again now'+(mpCutFailed(v)?'. It does not cut over: choose Cut over for that.':'');td.appendChild(ra);}
+      if(v.state==='failed'&&!mpDown(v)&&!v.test&&v.method!=='offline'&&!td.querySelector('[data-err-fix="retry"]')&&!td.querySelector('[data-err-fix="leftover"],[data-err-fix="leftcheckpoint"]')&&!mpEncHomeRe.test(v.error)){var ra=el('button','secondary-button',mpRetryName(v));ra.type='button';ra.setAttribute('data-mp-retry',v.id);ra.title='Copies '+v.name+' again now'+(mpCutFailed(v)?'. It does not cut over: choose Cut over for that.':'');td.appendChild(ra);}
       if(v.state!=='done'&&v.method!=='offline'&&mpEncHomeRe.test(v.error)){if(mpEncHomeVddkRe.test(v.error)){var rv=el('button','secondary-button','Retry with VDDK');rv.type='button';rv.setAttribute('data-mp-retry',v.id);rv.title='Copies '+v.name+' again now through VDDK';td.appendChild(rv);var lg=el('button','secondary-button','Open the VDDK log');lg.type='button';lg.setAttribute('data-mp-vddklog',v.id);lg.title='Opens VixDiskLib\'s own log on this computer';td.appendChild(lg);}else{var vd=el('button','secondary-button','Set up VDDK\u2026');vd.type='button';vd.setAttribute('data-mp-vddk',v.id);vd.title='Opens Help > Settings at the VDDK folder. Then Sync copies '+v.name+' while it runs.';td.appendChild(vd);}
         var of=el('button','secondary-button','Copy at cutover, while shut down');of.type='button';of.setAttribute('data-mp-offline',v.id);of.title=v.name+' is copied only when it is cut over, while it is off';td.appendChild(of);}
       if(canEject){var ej=el('button','secondary-button','Eject the CD/DVD images and copy again');ej.type='button';ej.setAttribute('data-mp-eject',v.id);ej.title='Turns on Eject CD/DVD and floppy images for this plan and copies '+v.name+' now';td.appendChild(ej);}}
@@ -44081,6 +44104,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(s.rolling){return (s.rolling===1?'A VM is':s.rolling+' VMs are')+' being rolled back: the old VM takes over again.';}
     var back=vmArr(p.vms).filter(mpRolledBack);
     if(back.length&&vmArr(p.vms).every(function(v){return v.state==='done'||mpRolledBack(v);})){return (back.length===1?back[0].name+' was':back.length+' VMs were')+' rolled back, so nothing is copied. Choose Migrate again in the row when you are ready.';}
+    if(!s.total){return 'This migration has no VMs. Delete it if you don\'t need its settings.';}
     if(s.done===s.total){return 'Every VM is cut over. Prepare and fix up each new VM (VMware Tools removal, drivers, activation), then delete the plan. Copied disks are the VMs\' disks: keep them.';}
     if(s.waiting&&start&&new Date(p.settings.startAt)>new Date()){return 'The first copies start at '+start+'. Choose Sync all now to start sooner.';}
     if(s.copying){return 'Copying. Each VM syncs again '+mpDuration(p.settings.syncMinutes*60)+' after its last round. Test a VM once it is in sync.';}

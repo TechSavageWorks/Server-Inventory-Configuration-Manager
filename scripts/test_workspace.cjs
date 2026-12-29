@@ -8500,6 +8500,30 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert((await f.page.locator('#nwTbRows').textContent()).includes('Creating the VM'),'the running VM shows its step in its row');
   assert.deepEqual(f.errors,[]);f.state.ui={schema:1,confirmStyle:'typed',timeFormat:'24'};
  }finally{await f.close();}});
+ await check('New migration: a VLAN kept from an earlier plan is named in Where and Review, and 20 migrations are said before the setup is filled in (rule 632)',async()=>{const f=await fixture(browser);try{
+  f.vm.inventory=vmwareInventoryFixture();f.vm.plan=vmwarePlanFixture();Object.assign(f.vm.plan.networks[0],{targetName:'LAN',targetVlan:'7'});
+  const info={host:'hv01.example.com',computer:'HV01',caption:'Microsoft Windows Server 2022 Datacenter',build:20348,systemDrive:'C:',hyperV:true,hyperVModule:true,vhdPath:'D:\\Hyper-V',vmPath:'D:\\Hyper-V',nodes:[{name:'HV01',state:'Up'}],volumes:[{path:'D:\\',label:'',freeBytes:2199023255552,totalBytes:4398046511104,csv:false}],switches:[{name:'LAN',type:'External'}],vms:[],warnings:[],supported:true,support:''};
+  f.state.vmware=Object.assign(vmwareIdle(),{status:'connected',server:'vc01.example.com',account:'administrator@vsphere.local',summary:vmwareSummaryFixture(),inventorySerial:1,canPrepare:true,hyperVHere:false,hvRemote:{connected:true,host:'hv01.example.com',user:'EXAMPLE\\admin',info,receiver:'',message:'',failed:false,serial:1}});
+  await goTool(f,'wizard');await f.page.locator('[data-nw-source="vms"]').click();await f.page.waitForSelector('#nwVmList [data-nw-pick]');await f.page.locator('[data-nw-pick="vm-app01"]').check();await f.page.locator('#nwNext').click();
+  await f.page.locator('[data-nw-target="hvremote"]').click();await f.page.waitForSelector('[data-nw-vlan="VM-Servers"]');
+  const vlan=f.page.locator('[data-nw-vlan="VM-Servers"]'),note=f.page.locator('[data-nw-oldvlan="VM-Servers"]');
+  assert.equal(await vlan.inputValue(),'7');assert.match(await note.textContent(),/The VMs on VM-Servers have VLAN 20 now\. The new VMs get VLAN 7, kept from an earlier plan\./);
+  await f.page.locator('#nwNext').click();await f.page.locator('#nwNext').click();await f.page.locator('#nwNext').click();
+  const warn=f.page.locator('#nwChecks .warn',{hasText:'kept from an earlier plan'});assert.equal(await warn.count(),1);
+  assert.equal(await f.page.locator('#nwChecks',{hasText:'the new VM does not get'}).count(),0,'only a VM with such settings is named');
+  await warn.locator('[data-nw-vlannow]').click();assert.equal(await warn.count(),0,'the VLAN they have now settles it');
+  assert.match(await f.page.locator('.nw-summary').textContent(),/VM-Servers to LAN VLAN 20/);
+  // A VLAN typed here is a choice, so nothing asks about it again.
+  await f.page.locator('.nw-summary [data-nw-step="1"]').first().click();assert.equal(await note.count(),0);await vlan.fill('9');
+  await f.page.locator('#nwNext').click();await f.page.locator('#nwNext').click();await f.page.locator('#nwNext').click();assert.equal(await warn.count(),0);
+  // Twenty migrations with VMs are the limit; one without VMs does not count.
+  for(let i=0;i<20;i++){f.plans.plans.push({id:'old'+i,name:'Old '+i,summary:{total:i?1:0,done:i?1:0},vms:i?[{id:'gone'+i,name:'OLD'+i,state:'done'}]:[]});}
+  await f.page.locator('#nwRecheck').click();await f.page.waitForSelector('#nwRecheck:enabled');assert(!(await f.page.locator('#nwChecks').textContent()).includes('already 20 migrations'));
+  f.plans.plans.push({id:'old20',name:'Old 20',summary:{total:1,done:1},vms:[{id:'gone20',name:'OLD20',state:'done'}]});
+  await f.page.locator('#nwRecheck').click();await f.page.waitForFunction(()=>document.querySelector('#nwChecks').textContent.includes('already 20 migrations'),null,{timeout:15000});assert(await f.page.locator('#nwNext').isDisabled());
+  await f.page.locator('.nw-summary [data-nw-step="1"]').first().click();assert.match(await f.page.locator('#nwWhy').textContent(),/There are already 20 migrations/);
+  assert.deepEqual(f.errors,[]);
+ }finally{await f.close();}});
  await check('New migration: from an admin computer, connect to a remote Hyper-V cluster inside Where, pick a node and Cluster Shared Volume, and start a migration plan that runs against it',async()=>{const f=await fixture(browser);try{
   f.vm.inventory=vmwareInventoryFixture();f.vm.plan=vmwarePlanFixture();f.vm.plan.networks[0].targetName='VM-Servers';f.state.vmware=Object.assign(vmwareIdle(),{status:'connected',server:'vc01.example.com',account:'administrator@vsphere.local',summary:vmwareSummaryFixture(),inventorySerial:1,canPrepare:true,hyperVHere:false});
   await goTool(f,'wizard');await f.page.locator('[data-nw-source="vms"]').click();await f.page.waitForSelector('#nwVmList [data-nw-pick]');await f.page.locator('[data-nw-pick="vm-app01"]').check();await f.page.locator('#nwNext').click();
@@ -8589,9 +8613,10 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   // Hyper-V keeps no change tracking for a VM below version 6.2: the whole read at the cutover is said here (rule 628).
   {const app=f.vm.inventory.vms.find(x=>x.name==='APP01'),was={source:app.source,usedBytes:app.usedBytes},serial=(f.state.vmware.inventorySerial||1);
    assert(!/no change tracking/.test(await f.page.locator('#nwChecks').textContent()));
-   Object.assign(app,{source:'hyperv',configVersion:'5.0',usedBytes:120e9});f.state.vmware.inventorySerial=serial+1;
+   Object.assign(app,{source:'hyperv',configVersion:'5.0',usedBytes:120e9,notCarried:['the speed limits of its disks','the VLAN trunk of LAN']});f.state.vmware.inventorySerial=serial+1;
    await f.page.locator('#nwRecheck').click();await f.page.waitForFunction(()=>/APP01: Hyper-V keeps no change tracking for this VM.*read the whole disks\.(Details)?\s*It is off for that long: at 100 MB a second about 20 min for APP01/.test(document.querySelector('#nwChecks').textContent),null,{timeout:15000});
-   Object.assign(app,was);delete app.configVersion;f.state.vmware.inventorySerial=serial+2;
+   assert.match(await f.page.locator('#nwChecks').textContent(),/APP01: the new VM does not get the speed limits of its disks, the VLAN trunk of LAN, because that depends on the new host\./,'rule 633');
+   Object.assign(app,was);delete app.configVersion;delete app.notCarried;f.state.vmware.inventorySerial=serial+2;
    await f.page.locator('#nwRecheck').click();await f.page.waitForFunction(()=>!/no change tracking/.test(document.querySelector('#nwChecks').textContent),null,{timeout:15000});}
   await f.page.route('**/api/plans?switches=1',route=>route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'List unavailable'})}),{times:1});
   await f.page.locator('#nwRecheck').click();await f.page.waitForSelector('#nwRecheck:enabled');
@@ -9698,6 +9723,17 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await openSize();await f.page.locator('#szCpus').fill('4');assert.deepEqual(await saveSize(),{memoryMB:0,cpus:4,dynamic:false},'only processors: the memory stays its own');
   await openSize();await f.page.locator('#szDynamic').uncheck();assert.deepEqual(await saveSize(),{memoryMB:1024,cpus:0,dynamic:false},'a fixed amount is named');
   await openSize();await f.page.locator('#szMax').fill('4');assert.deepEqual(await saveSize(),{memoryMB:1024,cpus:0,dynamic:true,minMB:512,maxMB:4096});
+ }finally{await f.close();}});
+ await check('Migration plans: a checkpoint an earlier copy left is removed only after a question, and the copy starts again',async()=>{const f=await fixture(browser);try{
+  f.plans.plans=[{id:'p1',name:'Wave 1',server:'hvold01.example.com',paused:false,settings:{syncMinutes:60,concurrency:2},throttle:'no limit',summary:{total:1,failed:1},vms:[
+   {id:'vm-b',name:'APP01',source:'hyperv',wave:1,state:'failed',seeded:true,failures:3,rounds:2,error:'the VM still has the checkpoint "Server Inventory and Migration Manager copy" of an earlier copy, made 12/29/2026 2:11 PM, and this computer has no record that its copy ended'}]}];
+  await goPlanVms(f);await mpPick(f,'APP01');const b=f.page.locator('#asPane [data-err-fix="leftcheckpoint"]').first();await b.waitFor({state:'visible',timeout:15000});
+  assert.equal(await f.page.locator('#asPane [data-mp-retry]').count(),0,'copying again alone would only fail');
+  await b.click();const dialog=f.page.locator('#cfmDialog');await dialog.waitFor({state:'visible'});assert(/Only do this when no other computer copies APP01 right now/.test(await dialog.innerText()));
+  assert(!f.planCalls.some(c=>c.body.action==='sync'),'nothing before the answer');
+  await dialog.locator('button',{hasText:'Remove and copy again'}).click();
+  for(let i=0;i<100&&!f.planCalls.some(c=>c.body.action==='sync');i++){await f.page.waitForTimeout(50);}
+  const s=f.planCalls.find(c=>c.body.action==='sync');assert.deepEqual([s&&s.body.vmIds,s&&s.body.removeCheckpoint],[['vm-b'],true]);
  }finally{await f.close();}});
  await check('Migration plans: Make room live migrates other VMs so a VM fits, or says plainly why it cannot',async()=>{const f=await fixture(browser);try{
   const nodes=[{name:'HV-NODE01',state:'Up',availableMB:30720,totalMB:131072,cpus:32,runningVMs:3,runningVCPUs:10,fits:false,why:'has 30.0 GB of memory free'},{name:'HV-NODE02',state:'Up',availableMB:61440,totalMB:131072,cpus:32,runningVMs:1,runningVCPUs:2,fits:false,why:'has 60.0 GB of memory free'}];

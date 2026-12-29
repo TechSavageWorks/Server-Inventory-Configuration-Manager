@@ -314,6 +314,34 @@ func (v *vmConnFields) setHardware(vmID string, now vmMachine, added []vmNIC) {
 	}
 }
 
+// setKept gives a VM the Hyper-V settings it has now (hyperv_kept.go). The
+// adapters are told apart by their MAC address, in a new list like above.
+func (v *vmConnFields) setKept(vmID string, now vmMachine) {
+	if now.Kept == nil {
+		return
+	}
+	ports := map[string]*hypervKeptPort{}
+	for _, nic := range now.NICs {
+		if key := guestMACKey(nic.MAC); key != "" && nic.Kept != nil {
+			ports[key] = nic.Kept
+		}
+	}
+	for _, inventory := range v.inventories() {
+		for index := range inventory.VMs {
+			if vm := &inventory.VMs[index]; vm.ID == vmID {
+				vm.Kept = now.Kept
+				vm.NICs = append([]vmNIC{}, vm.NICs...)
+				for i := range vm.NICs {
+					if port := ports[guestMACKey(vm.NICs[i].MAC)]; port != nil {
+						vm.NICs[i].Kept = port
+					}
+				}
+				vm.NotCarried = hypervNotCarried(*vm)
+			}
+		}
+	}
+}
+
 func (v *vmConnFields) switchToIndex(i int) {
 	next := v.others[i]
 	v.others = append(v.others[:i:i], v.others[i+1:]...)

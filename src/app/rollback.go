@@ -90,6 +90,9 @@ type rbSource struct {
 	// KeepName is set when the operator chose to keep the old VM's name, so
 	// a finished fix-up does not rename it either.
 	KeepName bool `json:"keepName,omitempty"`
+	// StartHeld is set when the cutover stopped the old Hyper-V VM from
+	// starting with its host (rule 634); starting it puts that back.
+	StartHeld bool `json:"startHeld,omitempty"`
 	// Agent and Job name an agent replication job (kind agent).
 	Agent    string   `json:"agent,omitempty"`
 	Job      string   `json:"job,omitempty"`
@@ -525,6 +528,10 @@ func rbRun(ctx context.Context, rec rbRecord, options rbOptions, ops rbOps, log 
 		if index("network") < 0 && rec.Source.AdapterRecord != "" {
 			left += ", with its network adapters set not to connect"
 			todo = append(todo, "set its adapters to connect at power on")
+		}
+		if rec.Source.StartHeld {
+			left += ", and no longer starts with its host"
+			todo = append(todo, "set its automatic start action to Always")
 		}
 		before := ""
 		if len(todo) > 0 {

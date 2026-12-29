@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -54,5 +55,31 @@ func TestAnOlderPowerShellIsRecognizedWithoutAnExitCode(t *testing.T) {
 	}
 	if nativePowerShellTooOld("Access is denied.") {
 		t.Fatal("another error was taken for an old PowerShell")
+	}
+}
+
+// Rule 631: a new version that asks for WebView2 has started; one without a
+// window and without that question has not.
+func TestAnUpdateThatAsksForWebViewHasStarted(t *testing.T) {
+	a := &application{}
+	a.update.healthMarkerPath = filepath.Join(t.TempDir(), "health.json")
+	read := func() healthMarker {
+		a.writeHealthMarker("token", false)
+		data, err := os.ReadFile(a.update.healthMarkerPath)
+		var marker healthMarker
+		if err != nil || json.Unmarshal(data, &marker) != nil {
+			t.Fatal("no marker", err)
+		}
+		return marker
+	}
+	if read().started() {
+		t.Error("started without a window or the question")
+	}
+	a.setWebViewSetupRunning(true)
+	if marker := read(); !marker.started() || marker.HealthToken != "token" {
+		t.Errorf("asks for WebView2: %+v", marker)
+	}
+	if !(healthMarker{VisibleWindowConfirmed: true, UIReady: true}).started() || (healthMarker{VisibleWindowConfirmed: true}).started() {
+		t.Error("the window")
 	}
 }
