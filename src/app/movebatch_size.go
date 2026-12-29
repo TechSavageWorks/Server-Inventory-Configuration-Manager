@@ -229,7 +229,7 @@ func mbSizeWarnings(m vmMachine, s *mbSize) []string {
 		out = append(out, fmt.Sprintf("The old VM had %s; programs that used that memory will page to disk.", vmMemText(m.MemoryMB)))
 	}
 	if m.CPUs > 0 && sized.CPUs < m.CPUs {
-		out = append(out, fmt.Sprintf("The old VM had %d processors; busy times will be slower with %d.", m.CPUs, sized.CPUs))
+		out = append(out, fmt.Sprintf("The old VM had %s; busy times will be slower with %d.", vmPlural(m.CPUs, "processor", "processors"), sized.CPUs))
 	}
 	if dyn != nil && mbKeepsOwnMemory(m) {
 		out = append(out, "SQL Server and Exchange keep their own memory: give them a fixed amount rather than dynamic memory.")

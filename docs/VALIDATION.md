@@ -2,6 +2,14 @@
 
 This repository starts with 3.6.105. Links here and in the other notes to earlier releases, runs, commits, issues and pull requests lead to the repository before it and no longer open. Their numbers are kept as a record, and a number may now belong to something else.
 
+## 3.6.133 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.133](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.133) | [52615577467](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52615577467) | `6ebe81f148844e18cf58cf4d79e49405037cef8f15c0838a8a2832b89c1e0b78` |
+
+3.6.133 was published 2026-12-29 at 21:26 UTC from commit `7a046fb` (54,642,480 bytes), with the changes of 3.6.132. The update feed gave the version and the downloaded file had the checksum above. The Hyper-V lab passed the automatic start of the old VM, the kept settings, a leftover checkpoint with a record of its own and the VLAN note. It found that "Remove the checkpoint and copy again" did nothing when the application ran on another computer than the new host; 3.6.134 changes that.
+
 ## 3.6.131 published verification
 
 | Version | Release run | SHA-256 |

@@ -71,6 +71,16 @@ func vmLogLocalStamp(text string) string {
 	return uiLogStamp(t) + " " + rest
 }
 
+// vmLogBare is a line without the stamp an engine script put in front, for a
+// log that adds its own: else the line shows two times, one of them in
+// 24-hour format.
+func vmLogBare(text string) string {
+	if _, rest, ok := jlParseStamp(text, time.Local); ok && rest != "" {
+		return rest
+	}
+	return text
+}
+
 // vmBackgroundLine starts a log line of work the operator did not start on
 // the screen, and names what started it.
 func vmBackgroundLine(what, text string) string {

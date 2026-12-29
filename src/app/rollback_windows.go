@@ -229,7 +229,8 @@ func (a *application) handleRollback(response http.ResponseWriter, request *http
 			defer cancel()
 			file, _ := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
 			log := func(text string) {
-				a.vmwareLog("Roll back %s: %s", started.Name, text)
+				text = vmLogBare(text)
+				a.vmwareLogFor(started.Name, "Roll back %s: %s", started.Name, text)
 				if file != nil {
 					fmt.Fprintf(file, "%s %s\r\n", uiLogStamp(time.Now()), text)
 				}

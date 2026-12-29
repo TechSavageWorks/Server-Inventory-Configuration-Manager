@@ -287,7 +287,7 @@ func mbDecidePlacementOnly(vmName, pinned string, in mbPlaceInput, now time.Time
 	p.Nodes = nodes
 	need := vmMemText(in.NeedMB)
 	if in.NeedCPUs > 0 {
-		need += fmt.Sprintf(" of memory and %d processors", in.NeedCPUs)
+		need += " of memory and " + vmPlural(in.NeedCPUs, "processor", "processors")
 	} else {
 		need += " of memory"
 	}
