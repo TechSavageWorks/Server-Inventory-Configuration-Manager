@@ -48264,7 +48264,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     [d.lead, d.body].forEach(function (r) {
       Array.prototype.forEach.call(r.querySelectorAll('button'), function (b) {
         if (!ctxUsable(b) || b.hasAttribute('data-dp-skip') || b.closest('.dp-facts,summary,.log-copybar,.rd-command,.bw-host') || b.classList.contains('copy-btn') || b.getAttribute('aria-hidden') === 'true') { return; }
-        if (r === d.body && !b.closest('.dp-actions') && b.getClientRects().length) { return; }
+        // The Start problem box keeps its buttons, also when the pane is drawn before it shows.
+        if (r === d.body && !b.closest('.dp-actions') && (b.getClientRects().length || b.closest('.mp-diag'))) { return; }
         var l = ctxLabel(b).replace(/\s*\(\d+\)$/, ''), k = l.toLowerCase();
         if (!l || seen[k]) { return; }
         seen[k] = 1;
