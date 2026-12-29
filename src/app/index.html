@@ -24431,7 +24431,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var n=trimText(byId('vmGuestVmName').value).toLowerCase();if(!n){return {why:'Pick the VM from the list first.'};}
     var c=vmGuestVMs.list.filter(function(x){return String(x.name).toLowerCase()===n&&x.id;})[0];
     if(!c){return {why:'Pick the VM from the list, so its Hyper-V ID is known.'};}
-    return {vm:c.name,id:c.id,host:m==='hostdirect'?(c.host||byId('vmGuestHost').value||''):''};
+    var rb=rbOfNew(c.id);
+    return {why:rb&&rb.state==='running'?c.name+' is being rolled back, so it is not fixed up now.':'',vm:c.name,id:c.id,host:m==='hostdirect'?(c.host||byId('vmGuestHost').value||''):''};
   }
   function pfRenderOffline(m,linux){
     var box=byId('vmGuestOffline');if(!box){return;}
@@ -24439,7 +24440,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var c=on?pfOfflineChoice(m):{};pfRenderFixState(c.vm||'',c.id||'');if(!on){return;}
     var sig=JSON.stringify(c);if(box.getAttribute('data-sig')===sig){return;}box.setAttribute('data-sig',sig);
     var slot=byId('vmGuestOfflineSlot');slot.textContent='';
-    var b=c.id?fxOfflineButton(c.vm,c.id,c.host):el('button','secondary-button','Fix up without an account…');b.type='button';b.setAttribute('data-pf-offline','');if(!c.id){b.disabled=true;}
+    var b=c.id?fxOfflineButton(c.vm,c.id,c.host):el('button','secondary-button','Fix up without an account…');b.type='button';b.setAttribute('data-pf-offline','');if(!c.id||c.why){b.disabled=true;}
     slot.appendChild(b);byId('vmGuestOfflineWhy').textContent=c.why||'';
   }
   // The chosen VM's fix-up while it runs and its result, here where it was
@@ -40201,11 +40202,14 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     box.appendChild(el('p','vm-note','Scripts run here with your Windows account (PowerShell scripts with execution policy RemoteSigned), once per VM, and get SIMM_PHASE, SIMM_PLAN, SIMM_VM, SIMM_OLD_ADDRESS, SIMM_NEW_ADDRESS, SIMM_HYPERV_ID and SIMM_HOST. Their output goes to the VM\'s log.'));
   }
   // The cutover actions of one VM after its cutover, on its plan row.
+  // A skipped action is not a done one (rule 605).
+  function cxSkips(steps){return steps.filter(function(x){return x.state==='skipped';}).length;}
+  function cxEndText(steps){var n=cxSkips(steps);return n===steps.length?'Cutover actions skipped':'Cutover actions done'+(n?', '+n+' skipped':'');}
   function cxStatusBox(box,name,cutovers,quiet){
     var s=vmArr(cutovers).filter(function(x){return String(x.vm).toLowerCase()===String(name).toLowerCase();})[0];if(!s||!vmArr(s.steps).length){return null;}
     var wrap=el('div','cx-status');wrap.setAttribute('data-cx-status',s.vm);
     var bad=s.steps.some(function(x){return x.state==='failed';}),wait=s.steps.some(function(x){return x.state==='waiting';}),run=s.steps.some(function(x){return x.state==='running'||x.state==='pending';});
-    var head=el('div','vm-fixup-head');head.appendChild(vmChip(bad?'blocked':(wait||run?'review':'ready')));head.lastChild.textContent=bad?'Cutover action failed':(wait?'Waiting for you':(run?'Cutover actions running':'Cutover actions done'));wrap.appendChild(head);
+    var head=el('div','vm-fixup-head');head.appendChild(vmChip(bad?'blocked':(wait||run||cxSkips(s.steps)===s.steps.length?'review':'ready')));head.lastChild.textContent=bad?'Cutover action failed':(wait?'Waiting for you':(run?'Cutover actions running':cxEndText(s.steps)));wrap.appendChild(head);
     var ul=el('ul','cx-steps');s.steps.forEach(function(x){var li=el('li','cx-step '+x.state);li.appendChild(el('strong','',x.title+': '));li.appendChild(el('span','',{pending:'Not started',running:'Running',waiting:'Waiting for you',done:'Done',failed:'Failed',skipped:'Skipped'}[x.state]||x.state));if(x.message){li.appendChild(errLine(x.message,'vm-note','cxs:'+s.vm+':'+x.key));}ul.appendChild(li);});wrap.appendChild(ul);
     var dns=s.steps.filter(function(x){return x.key==='dns';})[0],refresh=function(){if(typeof mpLoad==='function'){mpLoad();}};
     var actions=el('div','mp-row-actions');
@@ -43211,8 +43215,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function acCxItem(c){
     var s=vmArr(c.cutovers).filter(function(x){return String(x.vm).toLowerCase()===String(c.name).toLowerCase();})[0];if(!s||!vmArr(s.steps).length){return null;}
     var it={key:'cx',label:'Cutover actions'},bad=s.steps.filter(function(x){return x.state==='failed';})[0],wait=s.steps.filter(function(x){return x.state==='waiting';})[0],run=s.steps.filter(function(x){return x.state==='running'||x.state==='pending';})[0],dns=s.steps.filter(function(x){return x.key==='dns';})[0],post=s.steps.filter(function(x){return x.key==='post';})[0];
-    var x=bad||wait||run;it.state=bad?'fail':(wait?'warn':(run?'run':'ok'));
-    it.text=x?x.title+': '+({pending:'not started yet',running:'running',waiting:'waiting for you',failed:'failed'}[x.state]||x.state)+'.':'All '+s.steps.length+' done.';
+    var x=bad||wait||run;it.state=bad?'fail':(wait?'warn':(run?'run':(cxSkips(s.steps)===s.steps.length?'skip':'ok')));
+    it.text=x?x.title+': '+({pending:'not started yet',running:'running',waiting:'waiting for you',failed:'failed'}[x.state]||x.state)+'.':(cxSkips(s.steps)?(s.steps.length-cxSkips(s.steps)?(s.steps.length-cxSkips(s.steps))+' done, ':'')+cxSkips(s.steps)+' skipped.':'All '+s.steps.length+' done.');
     if(dns&&(dns.state==='waiting'||dns.state==='failed')){it.action=acAct('Review DNS changes…','data-cx-dns',c.name,function(){cxReviewDNS(c.name,c.refresh);});}
     else if(post&&post.state==='failed'){it.action=acAct('Run the script again','data-cx-post',c.name,function(){cxRunPost(c.name,c.refresh);});}
     return it;

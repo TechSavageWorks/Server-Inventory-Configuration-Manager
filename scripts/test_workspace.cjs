@@ -6057,6 +6057,9 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(t=>document.body.innerText.includes(t),ended);
   const text=await f.page.evaluate(()=>document.body.innerText);assert(!/Start it in Hyper-V Manager|fix-up waiting/.test(text));
   assert.equal(await f.page.locator('[data-vm-fixup-run="DC02"]:visible').count(),0,'no fix-up again beside the ended one');
+  // While it runs, Fix up without an account is not offered.
+  const offline=f.page.locator('#vmGuestOffline [data-pf-offline]');assert(!await offline.isDisabled());
+  f.state.vmware.rollback.records[0].state='running';await f.page.waitForFunction(()=>document.querySelector('#vmGuestOffline [data-pf-offline]').disabled&&/is being rolled back/.test(document.querySelector('#vmGuestOfflineWhy').textContent));
   assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Prepare and fix up lists the Hyper-V VMs with cut-over VMs first, fills the account held for fix-ups, and works beside a plan copy',async()=>{const f=await fixture(browser);try{
@@ -8104,6 +8107,9 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert((await f.page.locator('#migrateDialogText').textContent()).includes('Add A app01.example.com'));await f.page.locator('#migrateConfirmTick').check();await f.page.locator('#migrateConfirmButton').click();
   for(let i=0;i<50&&!f.cxCalls.some(c=>c.body.action==='applyDNS');i++){await f.page.waitForTimeout(50);}
   const ap=f.cxCalls.find(c=>c.body.action==='applyDNS').body;assert.equal(ap.vm,'APP01');assert.equal(ap.hash,'h-now');assert.equal(ap.confirm,'APP01');
+  // Skipped is not done (rule 605).
+  f.plans.cutovers[0].steps[1].state='skipped';await f.page.waitForFunction(()=>/1 done, 1 skipped\./.test(document.querySelector('#asPane [data-ac-step="cx"]').textContent)&&/Cutover actions done, 1 skipped/.test(document.querySelector('#asPane [data-cx-status="APP01"]').textContent),null,{timeout:15000});
+  f.plans.cutovers[0].steps[0].state='skipped';await f.page.waitForFunction(()=>document.querySelector('#asPane [data-ac-step="cx"]').getAttribute('data-ac-state')==='skip'&&/Cutover actions skipped/.test(document.querySelector('#asPane [data-cx-status="APP01"]').textContent),null,{timeout:15000});
   await layoutAt(f,'cutover actions');
  }finally{await f.close();}});
  await check('Cutover actions for a Linux VM: services and a command say they are for Windows VMs only, a new address stays possible, and the scripts still apply',async()=>{const f=await fixture(browser);try{f.state.ui={schema:1,confirmStyle:'tick'};
