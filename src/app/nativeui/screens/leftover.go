@@ -228,31 +228,29 @@ func (j *Jobs) confirmTo(path, title, button string, paras []string, understand 
 		kids = append(kids, formHelp(p))
 	}
 	tick := typedAs(ui.NewConfirmTick(understand, nil), bodyExpected(body), "")
-	status := ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
-	status.Wrap = true
+	var closeFn, failed func()
+	status := newRefusalLine(j.ctx, j.api, j.onUI, func() { closeFn() })
 	kids = append(kids, tick, status)
 	run := ui.PrimaryButton(button, nil)
 	cancel := ui.SecondaryButton("Cancel", "", nil)
 	d := ui.NewDrawer(title, ui.VBox(12, kids...), run, cancel).Confirm(640)
-	var closeFn, failed func()
 	tick.OnChange = func(on bool) { run.Disabled = !on; j.relayout() }
 	cancel.OnClick = func() { closeFn() }
 	run.OnClick = func() {
 		if !tick.Checked {
 			return
 		}
-		run.Disabled = true
-		d.SetStatus("Working…")
+		ready := confirmSending(d, tick, run, cancel)
+		status.Clear()
 		api := j.api
 		go func() {
 			ctx, c := context.WithTimeout(context.Background(), 2*time.Minute)
 			defer c()
 			err := api.Post(ctx, path, body, nil)
 			j.onUI(func() {
-				d.SetStatus("")
+				ready()
 				if err != nil {
-					status.Text = err.Error()
-					run.Disabled = false
+					status.Show(err)
 					failed()
 					j.relayout()
 					return

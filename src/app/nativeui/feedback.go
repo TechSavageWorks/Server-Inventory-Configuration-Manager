@@ -260,7 +260,7 @@ func (t *ConfirmTick) Paint(x *Ctx, c Canvas) {
 	}
 	f := t.font(x)
 	r := t.Bounds
-	paintTick(x, c, Rect{r.X, r.Y + 2, 15, 15}, t.Checked)
+	PaintTickBox(x, c, Rect{r.X, r.Y + 2, 15, 15}, t.Checked, t.Disabled)
 	tx := r.X + 15 + 8*x.Sp()
 	lh := f.Size * 1.35
 	ink := x.Theme.Themed(Hex("#23334b"), TwinText)

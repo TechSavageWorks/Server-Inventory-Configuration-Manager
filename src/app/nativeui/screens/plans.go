@@ -1561,29 +1561,27 @@ func (s *PlanSettings) confirm(title, button, text, understand string, body map[
 	if exp := bodyExpected(body); exp != "" {
 		typedAs(tick, exp, "Type the plan's name to confirm: "+exp)
 	}
-	status := ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
-	status.Wrap = true
+	var closeFn, failed func()
+	status := newRefusalLine(s.ctx, s.api, s.post, func() { closeFn() })
 	run := ui.PrimaryButton(button, nil)
 	cancel := ui.SecondaryButton("Cancel", "", nil)
 	d := ui.NewDrawer(title, ui.VBox(12, formHelp(text), tick, status), run, cancel).Confirm(640)
-	var closeFn, failed func()
 	tick.OnChange = func(on bool) { run.Disabled = !on; s.relayout() }
 	cancel.OnClick = func() { closeFn() }
 	run.OnClick = func() {
 		if !tick.Checked {
 			return
 		}
-		run.Disabled = true
-		d.SetStatus("Working…")
+		ready := confirmSending(d, tick, run, cancel)
+		status.Clear()
 		go func() {
 			ctx, c := context.WithTimeout(context.Background(), 60*time.Second)
 			defer c()
 			err := s.api.Post(ctx, "/api/plans", body, nil)
 			s.post(func() {
-				d.SetStatus("")
+				ready()
 				if err != nil {
-					status.Text = err.Error()
-					run.Disabled = false
+					status.Show(err)
 					failed()
 					s.relayout()
 					return

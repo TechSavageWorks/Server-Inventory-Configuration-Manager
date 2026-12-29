@@ -1309,31 +1309,29 @@ func (m *NewMigration) prepareConfirm(title, button, alert string, paras, lines 
 		kids = append(kids, ui.Text("• "+l, 12.5, ui.WeightNormal, ui.ToneText))
 	}
 	tick := typedAs(ui.NewConfirmTick(understand, nil), bodyExpected(body), "")
-	status := ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
-	status.Wrap = true
+	var closeFn, failed func()
+	status := newRefusalLine(m.ctx, m.api, m.post, func() { closeFn() })
 	kids = append(kids, tick, status)
 	run := ui.PrimaryButton(button, nil)
 	cancel := ui.SecondaryButton("Cancel", "", nil)
 	d := ui.NewDrawer(title, ui.VBox(12, kids...), run, cancel).Confirm(640)
-	var closeFn, failed func()
 	tick.OnChange = func(on bool) { run.Disabled = !on; m.relayout() }
 	cancel.OnClick = func() { closeFn() }
 	run.OnClick = func() {
 		if !tick.Checked {
 			return
 		}
-		run.Disabled = true
-		d.SetStatus("Working…")
+		ready := confirmSending(d, tick, run, cancel)
+		status.Clear()
 		api := m.api
 		go func() {
 			ctx, c := context.WithTimeout(context.Background(), 2*time.Minute)
 			defer c()
 			err := api.Post(ctx, "/api/vmware/prepare", body, nil)
 			m.post(func() {
-				d.SetStatus("")
+				ready()
 				if err != nil {
-					status.Text = err.Error()
-					run.Disabled = false
+					status.Show(err)
 					failed()
 					m.relayout()
 					return

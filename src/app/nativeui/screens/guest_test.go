@@ -271,7 +271,7 @@ func TestGuestFixShowsHowTheFixUpGoes(t *testing.T) {
 	}
 	q.drain(func() bool { return g.fixSaid == "" })
 	api.mu.Lock()
-	api.state = with(`"state":"failed","message":"Windows did not start.","steps":[{"step":"IP settings","status":"failed","message":"Not written."}]`)
+	api.state = with(`"state":"failed","message":"Windows did not start within 15 minutes of the last restart, so the fix-up could not write the IP settings it had recorded before the move, and the VM was left as it was. Open its console to see what Windows is waiting for, sign in there if it asks, and then press Fix up without an account again to write the settings.","steps":[{"step":"IP settings","status":"failed","message":"Not written."}]`)
 	api.mu.Unlock()
 	go g.load()
 	q.drain(func() bool { return g.vm().Fixups[0].State == "failed" })

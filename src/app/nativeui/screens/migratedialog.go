@@ -105,8 +105,8 @@ func openMigrateDialog(x *ui.Ctx, api API, onUI func(func()), relayout func(), o
 	}
 	typedAs(tick, o.Expected, label)
 	tick.Hidden = style == "prompt"
-	status := ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
-	status.Wrap, status.Hidden = true, true
+	var closeFn func()
+	status := newRefusalLine(x, api, onUI, func() { closeFn() })
 	kids = append(kids, tick, status)
 	button := o.Button
 	if button == "" {
@@ -118,7 +118,6 @@ func openMigrateDialog(x *ui.Ctx, api API, onUI func(func()), relayout func(), o
 	}
 	cancel := ui.SecondaryButton("Cancel", "", nil)
 	d := ui.NewDrawer(o.Title, ui.VBox(12, kids...), run, cancel).Confirm(640)
-	var closeFn func()
 	ok := func() bool { return style == "prompt" || tick.Checked }
 	run.Disabled = !ok()
 	tick.OnChange = func(bool) { run.Disabled = !ok(); relayout() }
@@ -131,12 +130,12 @@ func openMigrateDialog(x *ui.Ctx, api API, onUI func(func()), relayout func(), o
 		if style == "typed" {
 			value = tick.TypedValue()
 		}
-		run.Disabled = true
-		d.SetStatus("Working…")
+		ready := confirmSending(d, tick, run, cancel)
+		status.Clear()
 		send(value, func(err error) {
-			d.SetStatus("")
+			ready()
 			if err != nil {
-				status.Text, status.Hidden = err.Error(), false
+				status.Show(err)
 				run.Disabled = !ok()
 				relayout()
 				return

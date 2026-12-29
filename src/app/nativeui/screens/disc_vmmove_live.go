@@ -584,8 +584,9 @@ func fixupFrame(f *FixupNow, now time.Time, openFold func(string, ui.Widget), as
 	}
 	msg := mvText(f.Message, "#334156", ui.WeightNormal)
 	msg.Wrap = true
-	head := ui.HBox(6, mvFixChip(status, word), grow(msg))
-	head.Align = ui.AlignStart
+	// .vm-fixup-head wraps: words that don't fit beside the state go under it.
+	head := ui.HBox(6, mvFixChip(status, word), msg)
+	head.Wrap = true
 	kids := []ui.Widget{head}
 	if f.State == "waiting" || f.State == "running" {
 		kids = append(kids, mvHelp("Through "+f.Via+". This can take several minutes while Windows sets up the new hardware."))
@@ -636,7 +637,7 @@ func fixupFrame(f *FixupNow, now time.Time, openFold func(string, ui.Widget), as
 		if notes > 0 {
 			sum += " · " + plural(notes, "note")
 		}
-		kids = append(kids, mvTop(6, &vmFoldRow{Title: sum, OnOpen: func() { openFold("Fix-up steps: "+f.VM, vmFindings(li...)) }}))
+		kids = append(kids, mvTop(4, ui.HBox(0, foldText(sum, 12, false, "#3d4f66", func() { openFold(sum, vmFindings(li...)) }), ui.Spacer())))
 	}
 	kids = append(kids, after...)
 	bg, line := "#fbfcfe", "#dbe3ed"

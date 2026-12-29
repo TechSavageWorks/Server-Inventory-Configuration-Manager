@@ -580,20 +580,19 @@ func (r *Replicate) ttEnd(x TtTest) {
 		rv = r.ttWin.review
 	}
 	tick := typedAs(ui.NewConfirmTick("I understand "+nm+" is turned off and deleted on "+srv, nil), nm, "Type the test VM's name: "+nm)
-	status := ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
-	status.Wrap = true
+	var closeFn, failed func()
+	status := newRefusalLine(r.ctx, r.api, r.onUI, func() { closeFn() })
 	run := ui.PrimaryButton("End test", nil)
 	cancel := ui.SecondaryButton("Cancel", "", nil)
 	d := ui.NewDrawer("End the test of "+nm, ui.VBox(12, formHelp("The test VM "+nm+" ("+x.VMID+") is turned off and deleted on "+srv+". The receiver VM "+x.SourceVM+" ("+x.SourceID+") is not changed."), tick, status), run, cancel).Confirm(640)
-	var closeFn, failed func()
 	tick.OnChange = func(on bool) { run.Disabled = !on; r.relayout() }
 	cancel.OnClick = func() { closeFn() }
 	run.OnClick = func() {
 		if !tick.Checked {
 			return
 		}
-		run.Disabled = true
-		d.SetStatus("Working…")
+		ready := confirmSending(d, tick, run, cancel)
+		status.Clear()
 		api := r.api
 		go func() {
 			ctx, c := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -603,10 +602,9 @@ func (r *Replicate) ttEnd(x TtTest) {
 			}
 			err := api.Post(ctx, "/api/repl/targettest", map[string]any{"action": "end", "id": x.ID, "reviewed": x.key(), "confirm": nm}, &reply)
 			r.onUI(func() {
-				d.SetStatus("")
+				ready()
 				if err != nil {
-					status.Text = err.Error()
-					run.Disabled = false
+					status.Show(err)
 					failed()
 					r.relayout()
 					return
