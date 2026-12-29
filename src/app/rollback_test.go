@@ -386,3 +386,27 @@ func TestRollbackWithoutStartSaysTheOldVMWasLeftOff(t *testing.T) {
 		t.Fatalf("a full rollback says the old one is back: %s", ended.Message)
 	}
 }
+
+// While the new VM is cleaned up after a finished roll back, everybody still
+// sees it running, with what it does now; the saved record stays done.
+func TestARollBackShowsItsCleanUpAsRunning(t *testing.T) {
+	list := []rbRecord{{ID: "a", State: rbStateDone, Source: rbSource{Kind: "vmware", Server: "vc01.example.com", VMID: "vm-1"}, Steps: []rbStep{{Key: "stop", State: rbStepOK}, {Key: "start", State: rbStepOK}}}, {ID: "b", State: rbStateDone}, {ID: "c", State: rbStateFailed}}
+	shown := rbShownList(list, "a")
+	if shown[0].State != rbStateRunning || len(shown[0].Steps) != 3 || shown[0].Steps[2].Title != "The old VM runs again; cleaning up the new one" || shown[1].State != rbStateDone {
+		t.Fatalf("shown: %+v", shown)
+	}
+	if list[0].State != rbStateDone || len(list[0].Steps) != 2 {
+		t.Fatalf("the saved record changed: %+v", list[0])
+	}
+	if rbShownList(list, "c")[2].State != rbStateFailed || rbShownList(list, "")[0].State != rbStateDone {
+		t.Fatal("only a finished roll back that still cleans up is shown as running")
+	}
+	rows, _ := asBuild(asInput{Inventory: &vmInventory{Server: "vc01.example.com", VMs: []vmMachine{{ID: "vm-1", Name: "APP01"}}}, Moved: asMovedVMs(shown), Now: time.Now()})
+	if len(rows) != 1 || rows[0].StateText != "Rolling back" || rows[0].Reason != "The old VM runs again; cleaning up the new one." {
+		t.Fatalf("the row in Jobs: %+v", rows)
+	}
+	list[0].Steps = list[0].Steps[:1]
+	if got := rbShownList(list, "a")[0].Steps[1].Title; got != "The old VM is ready; cleaning up the new one" {
+		t.Fatalf("not started: %s", got)
+	}
+}

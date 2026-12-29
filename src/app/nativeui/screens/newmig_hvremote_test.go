@@ -172,6 +172,16 @@ func TestNewMigrationRemoteHost(t *testing.T) {
 	if !taken || !ok {
 		t.Fatal("checks", m.checks())
 	}
+	// A VM moved after the setup was saved stops Review (rule 613).
+	first := m.pickedVMs()[0]
+	var moved RBRecord
+	moved.State, moved.Plan, moved.CutoverAt = "ready", "Wave 7", "2099-01-01T00:00:00Z"
+	moved.Source.Kind, moved.Source.Server, moved.Source.VMID = "vmware", m.inv.Inventory.Server, first.ID
+	m.st.VMware.Rollback.Records = []RBRecord{moved}
+	if s := nwCheckText(m.checks()); !strings.Contains(s, "block:"+first.Name+": Already cut over by the migration plan Wave 7. To move it again, choose Roll back first. Take it out in What.|what") {
+		t.Fatal(s)
+	}
+	m.st.VMware.Rollback.Records = nil
 	s := m.startSettings(m.pickedVMs())
 	if s["remoteHost"] != "hvclu01.example.com" || s["node"] != "HVN1" {
 		t.Fatal("settings", s["remoteHost"], s["node"])

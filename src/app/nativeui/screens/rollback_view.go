@@ -490,7 +490,7 @@ func (v *RollbackView) columns() []*ui.ListColumn {
 		if r.State == "running" {
 			done := 0
 			for _, s := range r.Steps {
-				if s.State == "done" || s.State == "skipped" {
+				if s.State == "ok" || s.State == "skipped" {
 					done++
 				}
 			}

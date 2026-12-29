@@ -864,7 +864,14 @@ func acHead(items []*acItem, where string, rc *RoleCheckNow, rb *RBRecord) (tone
 	}
 	switch {
 	case rb != nil && rb.State == "running":
-		return "warning", "Rolling back to the old VM: the new VM is turned off first.", "Rolling back"
+		head := "Rolling back to the old VM: the new VM is turned off first."
+		for _, s := range rb.Steps {
+			if s.Key == "cleanup" && s.State == "running" {
+				head = s.Title + "." // the old VM runs already (rule 613)
+				break
+			}
+		}
+		return "warning", head, "Rolling back"
 	case rcBad != nil:
 		return "danger", "Needs attention: role checks failed on " + where + ". The old VM is unchanged, so Roll back is ready.", "Role checks failed"
 	case rcUnr != nil:

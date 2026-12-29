@@ -5586,7 +5586,10 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   f.state.vmware.rollback={running:'r1',serial:9,records:[{id:'r1',name:'APP01',method:'plan',plan:'Wave 1',state:'running',cutoverAt:'2026-11-28T08:45:00Z',planned:[],steps:[],window:'',dataWarning:'',source:{kind:'vmware',server:'vc01.example.com',vmId:'vm-app01',name:'APP01'},new:{kind:'hyperv',id:'4f6c1d6e-2b1a-4c55-9d3e-0f1e2d3c4b5a',name:'APP01',host:'HV02'}}]};
   await f.page.waitForFunction(q=>{const p=document.querySelector('#asPane [data-ac="APP01"]');return p&&p.querySelectorAll(q).length===0;},offers,{timeout:15000});
   assert.equal(await takeOut(),0,'a VM is not taken out of its plan during its roll back (rule 603)');
-  f.state.vmware.rollback={running:'',serial:10,records:[]};f.state.vmware.fixups=[];
+  // The old VM runs already and only the new one is cleaned up: the headline says so (rule 613).
+  f.state.vmware.rollback=Object.assign({},f.state.vmware.rollback,{serial:10,records:[Object.assign({},f.state.vmware.rollback.records[0],{steps:[{key:'start',title:'Start the old VM',state:'ok'},{key:'cleanup',title:'The old VM runs again; cleaning up the new one',state:'running'}]})]});
+  await f.page.waitForFunction(()=>/The old VM runs again; cleaning up the new one\./.test((document.querySelector('#asPane [data-ac="APP01"] [data-ac-head]')||{}).textContent||''),null,{timeout:15000});
+  f.state.vmware.rollback={running:'',serial:11,records:[]};f.state.vmware.fixups=[];
   // A Hyper-V VM without a fix-up: the old VM is renamed only after Mark as fixed up, and the pane says so.
   const pv=f.plans.plans[0];pv.settings={fixUp:false,node:'HV02'};pv.vms[0].source='hyperv';delete pv.vms[0].oldVM;
   await f.page.waitForFunction(()=>/The old VM keeps its name until you mark the new VM as fixed up\./.test((document.querySelector('#asPane [data-ac-step="oldvm"]')||{}).innerText||''),null,{timeout:15000});
@@ -8530,6 +8533,12 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.match(report.text,/Error +APP01 is already/);assert.match(report.text,/Passed +Every network/);
   assert(!report.text.includes('Synthetic-Pass-1'));assert(!f.planCalls.some(c=>c.body.action==='create'));
   f.plans.plans.pop();
+  // A setup saved before that VM was moved is stopped here too (rule 613).
+  f.state.vmware.rollback={running:'',serial:90,records:[{id:'r9',name:'APP01',method:'move',plan:'Wave 7',state:'ready',cutoverAt:'2099-01-01T00:00:00Z',planned:[],steps:[],source:{kind:'vmware',server:'vc01.example.com',vmId:'vm-app01',name:'APP01'},new:{kind:'hyperv',id:'n1',name:'APP01'}}]};
+  await f.page.locator('#nwRecheck').click();await f.page.waitForSelector('#nwRecheck:enabled');
+  await f.page.waitForFunction(()=>/APP01: Already cut over by the migration plan Wave 7\. To move it again, choose Roll back first\. Take it out in What\./.test((document.querySelector('#nwChecks')||{}).textContent||''),null,{timeout:15000});
+  assert(await f.page.locator('#nwNext').isDisabled(),'a moved VM is not started again');
+  f.state.vmware.rollback={running:'',serial:91,records:[]};
   await f.page.route('**/api/plans?switches=1',route=>route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'List unavailable'})}),{times:1});
   await f.page.locator('#nwRecheck').click();await f.page.waitForSelector('#nwRecheck:enabled');
   assert.match(await f.page.locator('#nwChecks').textContent(),/Could not refresh/);

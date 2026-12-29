@@ -446,6 +446,18 @@ func (m *NewMigration) checks() []nwChk {
 	if n := len(dup); n > 0 {
 		add("block", nwNames(dup)+" "+nwIt(n, "is", "are")+" already in another migration. Take "+nwIt(n, "it", "them")+" out in What.", "what", nil)
 	}
+	// A setup saved earlier can still hold a VM that was moved since (rule 613).
+	var gone []string
+	for _, vm := range picked {
+		if _, ok := used[vm.ID]; !ok {
+			if by := m.cutOverBy(vm); by != "" {
+				gone = append(gone, vm.Name+": "+by)
+			}
+		}
+	}
+	if n := len(gone); n > 0 {
+		add("block", strings.Join(gone, " ")+" Take "+nwIt(n, "it", "them")+" out in What.", "what", nil)
+	}
 	if n := len(snaps); n > 0 {
 		add("block", plural(n, "VM")+" "+nwIt(n, "has", "have")+" VMware snapshots, and copies refuse a VM with snapshots: "+nwNames(snaps)+".", "snapshots", nil)
 	}

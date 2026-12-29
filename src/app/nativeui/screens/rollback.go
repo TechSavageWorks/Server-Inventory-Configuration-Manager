@@ -52,6 +52,8 @@ type RBRecord struct {
 
 // RBStep is rbStep: one step of a roll back as it ran.
 type RBStep struct {
+	// Key names it: cleanup follows the last one, once the old VM is back.
+	Key     string `json:"key"`
 	Title   string `json:"title"`
 	State   string `json:"state"`
 	Message string `json:"message"`
