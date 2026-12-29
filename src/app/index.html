@@ -16963,7 +16963,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       var tr=el('tr','rb-item '+r.state);tr.setAttribute('data-rb-item',r.id);tr.setAttribute('data-dp-id',r.id);tr.tabIndex=-1;
       var nm=el('td'),nms=el('strong','',r.name);nm.appendChild(nms);roleAfter(nms,rbRoles(r));tr.appendChild(nm);
       var st=el('td'),cell=el('div','dp-cell');cell.appendChild(el('span','mp-chip'+rbChipClass(r.state),rbStateText[r.state]||r.state));if(r.dc){cell.appendChild(el('span','mp-chip danger','Domain controller'));}
-      var h=rbRowHint(r);if(r.state==='running'){var rs=vmArr(r.steps),dn=rs.filter(function(x){return x.state==='done'||x.state==='skipped';}).length;dpWork(cell,dpWorkOf('Rolling back',h.text,rs.length?Math.round(dn*100/rs.length):0),r.name+' roll back');}else if(h.text){var hs=el('span','dp-hint'+(h.tone?' '+h.tone:''),h.text);hs.title=h.text;cell.appendChild(hs);}
+      var h=rbRowHint(r);if(r.state==='running'){var rs=vmArr(r.steps),dn=rs.filter(function(x){return x.state==='ok'||x.state==='skipped';}).length;dpWork(cell,dpWorkOf('Rolling back',h.text,rs.length?Math.round(dn*100/rs.length):0),r.name+' roll back');}else if(h.text){var hs=el('span','dp-hint'+(h.tone?' '+h.tone:''),h.text);hs.title=h.text;cell.appendChild(hs);}
       var fix=rbActionButton(r);if(fix){fix.classList.add('dp-fix');cell.appendChild(fix);}
       st.appendChild(cell);tr.appendChild(st);
       var how=el('td','',(rbMethodText[r.method]||r.method)+(r.plan?' ('+r.plan+')':''));how.title=how.textContent;tr.appendChild(how);
@@ -38725,6 +38725,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(!vol){add('unknown','Free space in '+(nw.copyRoot||'the host\'s default folder')+' is checked when each copy starts. The chosen VMs hold about '+formatBytesShort(nwUsedBytes())+'.');}
     else{add(vol.freeBytes<need?'block':'ok',(vol.freeBytes<need?'Not enough space: ':'Space: ')+'the chosen VMs hold about '+formatBytesShort(nwUsedBytes())+' and '+vol.path+' has '+formatBytesShort(vol.freeBytes)+' free.');}
     var dup=picked.filter(function(vm){return used[vm.id];});if(dup.length){add('block',dup.map(function(vm){return vm.name;}).join(', ')+' '+(dup.length===1?'is':'are')+' already in another migration. Take '+(dup.length===1?'it':'them')+' out in What.','what');}
+    // A setup saved earlier can still hold a VM that was moved since (rule 611).
+    var gone=picked.filter(function(vm){return !used[vm.id]&&vmCutOverBy(vm);});
+    if(gone.length){add('block',gone.map(function(vm){return vm.name+': '+vmCutOverBy(vm);}).join(' ')+' Take '+(gone.length===1?'it':'them')+' out in What.','what');}
     var snaps=picked.filter(function(vm){return vmIsVMwareVM(vm)&&vmArr(vm.snapshots).length>0;});
     if(snaps.length){add('block',vmPlural(snaps.length,'VM')+' '+(snaps.length===1?'has':'have')+' VMware snapshots, and copies refuse a VM with snapshots: '+snaps.map(function(vm){return vm.name;}).join(', ')+'.','snapshots');}
     var enc=picked.filter(nwDecryptable),unknown=picked.filter(function(vm){return vmDisksEncrypted(vm)&&!nwDecryptable(vm);}),home=picked.filter(function(vm){return vm.encrypted&&vmIsVMwareVM(vm)&&!vmDisksEncrypted(vm);});
@@ -43350,7 +43353,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var need=items.filter(function(i){return i.state==='fail'||i.state==='warn'||(i.state==='todo'&&i.action);}),running=items.some(function(i){return i.state==='run'&&!i.wait;});
     var where='Hyper-V'+(c.host?' ('+c.host+')':''),tone,head,short;
     var rcBad=items.filter(function(i){return i.key==='roles'&&i.state==='fail';})[0],rcUnr=items.filter(function(i){return i.key==='roles'&&i.unreached;})[0];
-    if(rb&&rb.state==='running'){tone='warning';head='Rolling back to the old VM: the new VM is turned off first.';short='Rolling back';}
+    if(rb&&rb.state==='running'){tone='warning';head=(vmArr(rb.steps).filter(function(x){return x.key==='cleanup'&&x.state==='running';})[0]||{title:'Rolling back to the old VM: the new VM is turned off first'}).title+'.';short='Rolling back';}
     else if(rcBad){tone='danger';head='Needs attention: role checks failed on '+where+'. The old VM is unchanged, so Roll back is ready.';short='Role checks failed';}
     else if(rcUnr){var others=need.length-1;tone=need.some(function(i){return i.state==='fail';})?'danger':'warning';head='Moved to '+where+". Couldn't check "+rcRolesText((rcStatusOf(c.name)||{}).roles)+': Windows in the VM did not answer'+(others?'; '+(others===1?'one other step needs you':others+' other steps need you')+'.':'. Nothing is known to be wrong.');short="Couldn't check";}
     else if(need.length){tone=need.some(function(i){return i.state==='fail';})?'danger':'warning';head='Moved to '+where+'. '+(need.length===1?'One step needs you':need.length+' steps need you')+(running?'; setup is still finishing.':'.');short=need.length===1?'One step needs you':need.length+' steps need you';}

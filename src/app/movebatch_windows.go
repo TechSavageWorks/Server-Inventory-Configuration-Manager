@@ -682,7 +682,7 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 		// Its new VM runs, but its plan doesn't have it any more (rule 611).
 		a.mu.Lock()
 		a.rbStoreLocked()
-		moved := asMovedVMs(a.rollback.list)
+		moved := asMovedVMs(rbShownList(a.rollback.list, a.rollback.running))
 		a.mu.Unlock()
 		for _, m := range chosen {
 			if rec, ok := moved[asMovedKey(inventory.Server, m.ID)]; ok && !asStartedAgain(rec, m, inventory.CollectedAt) {

@@ -1380,6 +1380,13 @@ func asBuild(in asInput) ([]asRow, asSummary) {
 				}
 				row.Reason += ". It isn't in a plan now."
 				row.Method = "Already moved"
+				if rec.State == rbStateRunning {
+					row.StateText = "Rolling back"
+					row.Reason = "This VM is being rolled back: the old VM takes over again."
+					if n := len(rec.Steps); n > 0 && rec.Steps[n-1].Key == rbStepCleanUp {
+						row.Reason = rec.Steps[n-1].Title + "."
+					}
+				}
 			} else if host != "" && strings.EqualFold(vm.PowerState, "poweredOn") {
 				row.Actions = append(row.Actions, asActInstall)
 			} else if host == "" {

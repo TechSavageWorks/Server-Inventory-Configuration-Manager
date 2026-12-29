@@ -76,7 +76,7 @@ func (a *application) rbStateLocked() *rbStateResponse {
 	now := time.Now()
 	state := &rbStateResponse{Running: a.rollback.running, Serial: a.rollback.serial, Error: a.rollback.loadErr, Records: []rbView{}}
 	defaults := rbOptions{TurnOff: true, Reconnect: true, Start: true}
-	for index, rec := range a.rollback.list {
+	for index, rec := range rbShownList(a.rollback.list, a.rollback.running) {
 		if index >= 200 {
 			break
 		}
@@ -264,7 +264,12 @@ func (a *application) handleRollback(response http.ResponseWriter, request *http
 			}
 			if ended.State == rbStateDone && ended.New.Kind == "hyperv" && ended.New.ID != "" {
 				// The new VM is off: its first-start checkpoint is applied,
-				// then removed, so nothing is left behind on it.
+				// then removed, so nothing is left behind on it. That takes
+				// minutes, so the finished roll back is saved first: closing
+				// the application now doesn't turn it into a failed one.
+				ended.LogPath = logPath
+				store.Update(ended.ID, func(r *rbRecord) error { *r = ended; return nil })
+				a.rbRefresh()
 				a.tcAfterRollback(ended.New.ID, log)
 			}
 			ended.LogPath = logPath

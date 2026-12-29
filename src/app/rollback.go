@@ -59,6 +59,8 @@ const (
 	rbStepFailed  = "failed"
 	rbStepSkipped = "skipped"
 	rbStepManual  = "manual"
+	// rbStepCleanUp is the shown step after the last one (rbShownList).
+	rbStepCleanUp = "cleanup"
 
 	// rbShutdownWait is how long the new VM gets to shut down before it is
 	// turned off (when the operator allowed that) or the rollback stops.
@@ -818,6 +820,27 @@ func (s *rbStore) Update(id string, fn func(*rbRecord) error) (rbRecord, error) 
 		}
 	}
 	return rbRecord{}, errors.New("that cutover is no longer in the list")
+}
+
+// rbShownList is the list as people see it: a roll back that is saved as
+// done while the new VM is still cleaned up is shown as running, with what
+// it does now (rule 613).
+func rbShownList(list []rbRecord, running string) []rbRecord {
+	out := append([]rbRecord{}, list...)
+	for i := range out {
+		if running == "" || out[i].ID != running || out[i].State != rbStateDone {
+			continue
+		}
+		title := "The old VM is ready; cleaning up the new one"
+		for _, step := range out[i].Steps {
+			if step.Key == "start" && step.State == rbStepOK {
+				title = "The old VM runs again; cleaning up the new one"
+			}
+		}
+		out[i].State = rbStateRunning
+		out[i].Steps = append(append([]rbStep{}, out[i].Steps...), rbStep{Key: rbStepCleanUp, Title: title, State: rbStateRunning})
+	}
+	return out
 }
 
 // RecoverInterrupted marks rollbacks a previous run left running as failed.
