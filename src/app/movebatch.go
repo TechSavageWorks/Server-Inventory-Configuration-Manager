@@ -223,7 +223,11 @@ type mbVM struct {
 	// CutoverMissed is a cutover time that passed while the application was
 	// closed; it waits for a person (rule 408).
 	CutoverMissed time.Time `json:"cutoverMissed,omitempty"`
-	Test          *mbTest   `json:"test,omitempty"`
+	// CutoverWhy is why a cutover stopped before the old server was shut
+	// down. After the next copy round CutoverMissed has that cutover's time,
+	// so the reason stays on the row (rule 605).
+	CutoverWhy string  `json:"cutoverWhy,omitempty"`
+	Test       *mbTest `json:"test,omitempty"`
 	// TestedAt is when the operator last ended a test VM of this VM, so the
 	// status track and the go/no-go check can say it was tested.
 	TestedAt time.Time `json:"testedAt,omitempty"`
@@ -2366,6 +2370,7 @@ func (r *mbRunner) run(ctx context.Context, item mbWork) {
 	case err == nil:
 		histStatus = "ok"
 		vm.State, vm.Seeded, vm.Failures, vm.LastSync = mbReady, true, 0, finished.UTC()
+		mbKeepStoppedCutover(vm)
 		vm.CutoverFailed = time.Time{}
 		vm.NeedsYou = nil
 		vm.Disks = result.Disks
@@ -2425,7 +2430,10 @@ func (r *mbRunner) run(ctx context.Context, item mbWork) {
 		vm.Failures++
 		if item.Cutover {
 			// Never retried by itself: someone must look at the source.
-			vm.CutoverAt, vm.CutoverFailed = time.Time{}, finished.UTC()
+			vm.CutoverAt, vm.CutoverFailed, vm.CutoverWhy = time.Time{}, finished.UTC(), ""
+			if result == nil || !result.ShutDown {
+				vm.CutoverWhy = err.Error()
+			}
 			vm.NeedsYou = mbCutoverNeedsYou(vm.Name, err, roundStart, roundEnd, createTried, result, finished)
 			if leftoverChecked {
 				vm.Leftover = leftover
