@@ -47,7 +47,7 @@ func TestPlanCount(t *testing.T) {
 	no := false
 	s.state.HyperVHere = &no
 	s.apply()
-	if s.blocked.Hidden || !strings.HasPrefix(s.blockedTxt.Text, "This computer is not a Hyper-V host.") || s.blockedTxt.Size != 12 {
+	if s.blocked.Hidden || !strings.HasPrefix(s.blockedTxt.Text, "This computer is not a Hyper-V host. Choose New migration, then Another Hyper-V host or cluster,") || s.blockedTxt.Size != 12 {
 		t.Fatal(s.blockedTxt.Text, s.blockedTxt.Size)
 	}
 	if e, ok := s.blocked.Children[0].(*ui.ErrLine); !ok || !e.Drawer {

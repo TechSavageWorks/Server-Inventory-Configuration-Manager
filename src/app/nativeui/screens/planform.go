@@ -92,7 +92,8 @@ type PlanFormPlan struct {
 
 // PlanFormState is GET /api/plans?switches=1 for the form.
 type PlanFormState struct {
-	Plans []PlanFormPlan `json:"plans"`
+	HyperVHere *bool          `json:"hyperVHere"`
+	Plans      []PlanFormPlan `json:"plans"`
 	// Shared says which plan settings a live server job follows, and
 	// LiveJobs names each plan's live server jobs (rule 371).
 	Shared   []PlanSharedSetting `json:"shared"`
@@ -726,6 +727,27 @@ func (f *PlanForm) Layout(x *ui.Ctx, r ui.Rect) {
 func (f *PlanForm) Paint(x *ui.Ctx, c ui.Canvas)  { ui.PaintChildren(x, c, &f.Node) }
 func (f *PlanForm) Event(*ui.Ctx, *ui.Event) bool { return false }
 
+// startNew is #mpNewButton and vmBulkToPlans: a new plan, with these VMs
+// ticked and this name. The form creates VMs on this computer only, so on a
+// computer that is no Hyper-V host New migration opens instead, where the
+// host is chosen (mpNotHere, rule 614).
+func (s *PlanSettings) startNew(ids []string, name string) {
+	if st := s.state; st != nil && st.HyperVHere != nil && !*st.HyperVHere && s.StartElsewhere != nil {
+		s.goElsewhere(ids)
+		return
+	}
+	s.openForm(false)
+	s.newIDs, s.newName = ids, name
+}
+
+func (s *PlanSettings) goElsewhere(ids []string) {
+	s.formSeq++
+	if s.Close != nil {
+		s.Close()
+	}
+	s.StartElsewhere(ids)
+}
+
 // openForm is #mpEdit (edit) and #mpNewButton: it reads the plans with
 // the host's switches and this computer's settings, then shows the form
 // in place of the plan's detail.
@@ -739,6 +761,7 @@ func (s *PlanSettings) openForm(edit bool) {
 		id = p.ID
 	}
 	s.formSeq++
+	s.newIDs, s.newName = nil, ""
 	seq := s.formSeq
 	down := 0.0
 	if edit {
@@ -774,6 +797,10 @@ func (s *PlanSettings) openForm(edit bool) {
 				s.relayout()
 				return
 			}
+			if !edit && st.HyperVHere != nil && !*st.HyperVHere && s.StartElsewhere != nil {
+				s.goElsewhere(s.newIDs)
+				return
+			}
 			var plan *PlanFormPlan
 			if edit {
 				for i := range st.Plans {
@@ -792,6 +819,12 @@ func (s *PlanSettings) openForm(edit bool) {
 				s.inv = inv
 			}
 			s.form = NewPlanForm(s, plan, st, g, nil)
+			if !edit && len(s.newIDs) > 0 {
+				for _, id := range s.newIDs {
+					s.form.pick.picks[id] = true // read with the inventory, those that can't move are left out
+				}
+				s.form.name.SetValue(s.newName)
+			}
 			s.formBox.Content = s.form
 			s.formBox.Children = []ui.Widget{s.form}
 			// The plan and its form share one scrolling body in the page, so

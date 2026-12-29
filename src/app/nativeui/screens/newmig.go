@@ -1128,6 +1128,17 @@ func (m *NewMigration) followSource() {
 	}
 }
 
+// StartWithSource is nwStartWith: New migration on its first step with this
+// source; what was filled in stays where it is the source already.
+func (m *NewMigration) StartWithSource(source string) {
+	if m.source != source {
+		m.source, m.target, m.method, m.filled, m.reached = source, "", "", "", 0
+	}
+	m.step = 0
+	m.render()
+	m.relayout()
+}
+
 // StartWithVMs is nwStartWithVMs: New migration from Discovery's VMs, the
 // source set to VMs and each id ticked that can be moved now. Ids that
 // arrive before the inventory is read are ticked once it is.

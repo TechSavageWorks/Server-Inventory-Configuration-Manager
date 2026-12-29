@@ -581,6 +581,12 @@ func (h *HistoryView) takeWant() string {
 	}
 	h.list.Selected = ""
 	for _, m := range h.state.Migrations {
+		if r.History != "" { // a file share move names its own history
+			if m.ID == r.History {
+				return m.ID
+			}
+			continue
+		}
 		if r.Kind == "plan" && m.PlanID == r.Plan && m.VMID == r.VM || r.Kind != "plan" && r.Job != "" && m.AgentID == r.Agent && m.JobID == r.Job {
 			return m.ID
 		}

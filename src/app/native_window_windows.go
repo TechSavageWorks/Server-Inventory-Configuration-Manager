@@ -410,12 +410,15 @@ func (app *application) openNativeWindow(address string) bool {
 		jobs.OpenFor(plan, planName, key)
 	}
 	disc.OpenVMLog = func(name string) { jobs.OpenVMLog(name) }
-	// Add to a migration plan: New migration's guided flow, as Plan and
-	// runbook's (Migration plans are the Jobs tool here).
-	disc.ToPlans = func(ids []string, _ string) {
-		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "wizard"
+	// Add to a migration plan: Plan settings over Jobs with a new plan, or
+	// New migration on a computer that is no Hyper-V host.
+	disc.ToPlans = func(ids []string, name string) {
+		if win == nil {
+			return
+		}
+		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "servers"
 		show()
-		wizard.StartWithVMs(ids)
+		jobs.NewPlan(&win.UI.Ctx, ids, name)
 	}
 	// Move VMs' VM page offers the same tasks, and its own steps.
 	mv.MigrateVMs, mv.ToPlans = disc.MigrateVMs, disc.ToPlans
@@ -561,11 +564,7 @@ func (app *application) openNativeWindow(address string) bool {
 		vp.OpenVM(id)
 	}
 	mv.SetWave = disc.SetWave
-	vp.AddToPlan = func(ids []string, _ string) {
-		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "wizard"
-		show()
-		wizard.StartWithVMs(ids)
-	}
+	vp.AddToPlan = disc.ToPlans
 	vp.BuildFromStages = func(cluster string) {
 		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "hvbuild"
 		show()
@@ -872,6 +871,16 @@ func (app *application) openNativeWindow(address string) bool {
 	upd.Ctx = ctxOf
 	// The page's short pop-up notices (#appNotice) as native toasts.
 	upd.Notice = toasts.Notice
+	jobs.StartElsewhere = func(ids []string) {
+		if len(ids) > 0 {
+			disc.MigrateVMs(ids)
+			return
+		}
+		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "wizard"
+		show()
+		wizard.StartWithSource("vms")
+		toasts.Notice("This computer is not a Hyper-V host, so the new plan starts here: choose the VMs, then the Hyper-V host in Where.", false)
+	}
 	jobs.Notice = func(text string) { toasts.Notice(text, true) }
 	upd.OpenSettings = openSettings
 	upd.OnUI = applyTheme

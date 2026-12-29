@@ -16825,6 +16825,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // The newest cutover of that name: a server moved again after a roll back
   // has a record for each cutover.
   function rbFor(name){var n=String(name||'').toLowerCase();return vmArr(rbStateNow().records).filter(function(r){return String(r.name).toLowerCase()===n||String(r.source&&r.source.name).toLowerCase()===n;}).sort(function(a,b){return (Date.parse(b.cutoverAt)||0)-(Date.parse(a.cutoverAt)||0);})[0]||null;}
+  function rbRunsNow(name){var r=rbFor(name);return !!r&&r.state==='running';}
   // The roll back of the new VM with this Hyper-V ID that runs or is done.
   function rbOfNew(id){id=String(id||'').toLowerCase();var r=id&&vmArr(rbStateNow().records).filter(function(x){return x['new']&&String(x['new'].id||'').toLowerCase()===id;}).sort(function(a,b){return (Date.parse(b.cutoverAt)||0)-(Date.parse(a.cutoverAt)||0);})[0];return r&&(r.state==='running'||r.state==='done')?r:null;}
   var rbStateText={ready:'Can be rolled back',running:'Rolling back',done:'Rolled back',partial:'Partly rolled back',failed:'Roll back failed'};
@@ -24181,6 +24182,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     panel.appendChild(ul);box.appendChild(panel);
   }
   function vmBulkToPlans(ids){
+    if(mpNotHere()){nwStartWithVMs(ids);return;}
     showTool('plans');mpEditing={};mpPicks={};mpListReset();ids.forEach(function(id){mpPicks[id]=true;});mpFillForm(null);
     var waves={};ids.forEach(function(id){var p=vmPlanEntry(id);if(p&&p.wave>0&&!p.hold&&!p.exclude){waves[p.wave]=1;}});var keys=Object.keys(waves);
     if(keys.length===1&&vmPlan){byId('mpName').value=vmWaveTitle(Number(keys[0])).slice(0,100);}
@@ -36916,7 +36918,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     }
     var mpx=r.kind==='plan'?asMpVm(r):null;
     var sig=JSON.stringify([r,fx,typeof rbFor==='function'?rbFor(r.name):null,tcSigFor(r.name),vaSig(),selKeys,jobPlan,jobAgErr,isJob?rpJournalSig(r.agent,r.job,rpShortJournals(r.jobStatus)):'',mpx?[mpx.v,mpx.p.paused,mpx.p.settings,rckSigFor(mpx.v),cxOf(mpx.v.name),rcStatusOf(mpx.v.name),mpBusy]:null]);
-    dpShow(d,r.name,dpChips(el('span','as-chip '+(asStateClass[r.state]||''),r.stateText),r),sig,function(f,lead){
+    dpShow(d,r.name,dpChips(r.state==='cutover'&&rbRunsNow(r.name)?el('span','mp-chip warning','Rolling back'):el('span','as-chip '+(asStateClass[r.state]||''),r.stateText),r),sig,function(f,lead){
       f.appendChild(asStagePath(r));
       // A plan VM shows the plan's own per-VM details and tools here (one home, James 2026-12-17), with the Jobs actions for it below.
       if(mpx){
@@ -42179,7 +42181,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(!mpState){return;}
     mpBadge();
     byId('mpError').textContent=mpState.error||'';byId('mpError').classList.toggle('hidden',!mpState.error);
-    var notes=[];if(mpState.hyperVHere===false&&!(mpPlan()&&mpPlan().settings&&mpPlan().settings.remoteHost)){notes.push('This computer is not a Hyper-V host. Run the application on the Hyper-V host that will run the VMs: plans copy the disks and create the VMs on the computer running them.');}
+    var notes=[];if(mpState.hyperVHere===false&&!(mpPlan()&&mpPlan().settings&&mpPlan().settings.remoteHost)){notes.push('This computer is not a Hyper-V host. Choose New migration, then Another Hyper-V host or cluster, to run the plan from here.');}
     var plan=mpViewPlan(),hvw=vmArr(((vmwareState()||{}).hvRemote||{}).waiting);if(plan&&!plan.all&&plan.blocked&&!(/the Hyper-V host \S+ (?:below|with|again)/.test(plan.blocked)&&hvw.length)){notes.push(plan.blocked);}else if(mpState.blocked){notes.push('Waiting: '+mpState.blocked);}
     shortInto('mpBlocked',notes.join(' '));byId('mpBlocked').classList.toggle('hidden',!notes.length);
     renderMpSignIn(mpEditing||mpIsAll()?null:plan);
@@ -43774,7 +43776,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(!v){dpShow(d,'No VM selected',null,'none',function(f){f.appendChild(el('p','dp-empty','Pick a VM in the list to see its messages, actions and settings here.'));});if(typeof dpApply==='function'&&!dpSaved('mp').h){dpApply(d);}return;}
     var fx=vmArr((vmwareState()||{}).fixups).filter(function(x){return String(x.vm).toLowerCase()===String(v.name).toLowerCase();})[0]||null;
     var sig=JSON.stringify([v,p.id,p.paused,p.blocked,p.settings,fx,rcStatusOf(v.name),typeof rbFor==='function'?rbFor(v.name):null,cxOf(v.name),tcSigFor(v.name),rckSigFor(v),chosenIds,mpBusy,mpIsAll()]);
-    var chip=el('span','mp-chip '+(mpRolledBack(v)||mpNotCopying(v)?'warning':({ready:'good',done:'good',failed:'danger',testing:mpTestOff(v)?'danger':'warning'}[v.state]||'')),mpRolledBack(v)?'Rolled back':mpStateText(v));
+    var back=v.state==='done'&&rbRunsNow(v.name),chip=el('span','mp-chip '+(back||mpRolledBack(v)||mpNotCopying(v)?'warning':({ready:'good',done:'good',failed:'danger',testing:mpTestOff(v)?'danger':'warning'}[v.state]||'')),back?'Rolling back':mpRolledBack(v)?'Rolled back':mpStateText(v));
     dpShow(d,v.name,dpChips(chip,v),sig,function(f,lead){mpVmBody(f,lead,p,v,chosenIds,{});
     });
     if(typeof dpApply==='function'&&!dpSaved('mp').h){dpApply(d);}
@@ -44080,7 +44082,11 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // The plan shown is remembered with the other places (ui-place.json), so it comes back after a restart.
   byId('mpRows').addEventListener('click',function(e){var g=e.target.closest('[data-mp-goplan]');if(g){e.stopPropagation();mpPickedByHand=true;mpChoosePlan(g.getAttribute('data-mp-goplan'),true);}},true);
   function mpChoosePlan(id,save){if(!id){return;}if(mpState&&id!==MP_ALL&&!vmArr(mpState.plans).some(function(x){return x.id===id;})){return;}mpSelected=id;mpEditing=null;mpRowsChosen={};mpFilter='';if(save){place.pick.plan=id;placeSave();}if(mpState){renderMp();}}
+  // This form creates VMs on this computer only. Elsewhere a plan starts in
+  // New migration, where the Hyper-V host is chosen (fault 232).
+  function mpNotHere(){var here=(vmwareState()||{}).hyperVHere;return here===false||(here===undefined&&!!mpState&&mpState.hyperVHere===false);}
   byId('mpNewButton').addEventListener('click',function(e){
+    if(mpNotHere()){nwStartWith('vms');notice('This computer is not a Hyper-V host, so the new plan starts here: choose the VMs, then the Hyper-V host in Where.');return;}
     {mpEditing={};mpPicks={};mpListReset();mpFillForm(null);if(!vmInventory&&!vmInvLoading){loadVmInventory(0);}renderMp();byId('mpName').focus();}
   });
   byId('mpStartMode').addEventListener('change',function(){byId('mpStartAtField').classList.toggle('hidden',byId('mpStartMode').value!=='at');});
@@ -50046,6 +50052,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       mhState.want = null;
       if (want) {
         hit = mhState.migrations.filter(function (m) {
+          // A file share move names its own history.
+          if (want.history) { return m.id === want.history; }
           return want.kind === 'plan' ? m.planId === want.plan && m.vmId === want.vm : !!want.job && m.agentId === want.agent && m.jobId === want.job;
         })[0];
         // A row without a history shows none, not the one looked at last.

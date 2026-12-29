@@ -1014,7 +1014,14 @@ type PlanSettings struct {
 	OpenRunbook func()
 	// OpenTool opens another tool of the window, such as New migration.
 	OpenTool func(id string)
-	runbook  *ui.Button
+	// StartElsewhere opens New migration for a new plan on a computer that
+	// is no Hyper-V host, with these VMs ticked; nil ids came from New plan.
+	StartElsewhere func(ids []string)
+	// newIDs and newName are the VMs and the name the next new plan starts
+	// with.
+	newIDs  []string
+	newName string
+	runbook *ui.Button
 
 	ui.Node
 	// profiles and profileKeeps are the Saved defaults list and what each
@@ -1113,7 +1120,7 @@ func NewPlanSettings(api API) *PlanSettings {
 	s.pick = &PlanPick{Name: "Choose a plan"}
 	s.pick.Focusable, s.pick.Cursor, s.pick.Label = true, ui.CursorHand, "Plan"
 	s.pick.OnOpen = func(x *ui.Ctx) { s.openPick(x) }
-	newPlan := ui.PrimaryButton("New plan", func() { s.openForm(false) })
+	newPlan := ui.PrimaryButton("New plan", func() { s.startNew(nil, "") })
 	s.newPlan = newPlan
 	plabel := inked(ui.Text("Plan", 10.5, ui.WeightBold, ui.ToneText), "#334156")
 	s.count = inked(ui.Text("", 12, ui.WeightNormal, ui.ToneMuted), "#52647c")
@@ -1361,7 +1368,7 @@ func (s *PlanSettings) apply() {
 	if st := s.state; st != nil {
 		s.mpErrTxt.Text, s.mpErr.Hidden = st.Error, st.Error == ""
 		if st.HyperVHere != nil && !*st.HyperVHere && !(p != nil && p.Settings.RemoteHost != "") {
-			notes = append(notes, "This computer is not a Hyper-V host. Run the application on the Hyper-V host that will run the VMs: plans copy the disks and create the VMs on the computer running them.")
+			notes = append(notes, "This computer is not a Hyper-V host. Choose New migration, then Another Hyper-V host or cluster, to run the plan from here.")
 		}
 		if p != nil && p.Blocked != "" && !(mpHvBlockedRe.MatchString(p.Blocked) && len(s.hvw.list) > 0) {
 			notes = append(notes, p.Blocked)

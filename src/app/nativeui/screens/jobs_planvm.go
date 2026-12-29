@@ -80,6 +80,8 @@ func (j *Jobs) planMain(r JobRow) []ui.Widget {
 			}
 			tone := map[string]ui.ChipTone{"ready": ui.ChipGood, "done": ui.ChipGood, "failed": ui.ChipDanger, "testing": ui.ChipWarning}[v.State]
 			switch {
+			case v.State == "done" && j.after.runsNow(v.Name):
+				text, tone = "Rolling back", ui.ChipWarning
 			case rolled:
 				text, tone = "Rolled back", ui.ChipWarning
 			case v.Method == "offline" && (v.State == "waiting" || v.State == "ready"):

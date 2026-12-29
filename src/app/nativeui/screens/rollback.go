@@ -77,6 +77,12 @@ func (a *AfterCutover) rbFor(name string) *RBRecord {
 	return newest
 }
 
+// runsNow is rbRunsNow: a roll back of this VM runs.
+func (a *AfterCutover) runsNow(name string) bool {
+	r := a.rbFor(name)
+	return r != nil && r.State == "running"
+}
+
 // RBOptions is rbOptions.
 type RBOptions struct{ TurnOff, Reconnect, Start, DCConfirmed bool }
 

@@ -83,8 +83,10 @@ type Jobs struct {
 	// & Move tool, and Elevate restarts the app as administrator: what an
 	// explained error's button may need (vmErrorFixes).
 	MigrateVMs func(ids []string)
-	OpenTool   func(id string)
-	Elevate    func()
+	// StartElsewhere is PlanSettings'.
+	StartElsewhere func(ids []string)
+	OpenTool       func(id string)
+	Elevate        func()
 	// OpenRollback shows a cutover in Roll back (vaOpenRollback).
 	OpenRollback func(id string)
 	// OpenSettings opens Help > Settings at a tab (production, vddk).
@@ -1076,6 +1078,9 @@ func (j *Jobs) showPane() {
 		return
 	}
 	chips := []ui.Widget{ui.NewChip(r.StateText, stateTone[r.State])}
+	if r.State == "cutover" && j.after.runsNow(r.Name) {
+		chips[0] = ui.NewChip("Rolling back", ui.ChipWarning)
+	}
 	chips = append(chips, headRoles(rolesOfRow(r))...)
 	j.pane.SetHead(r.Name, HowText(r), chips...)
 	j.pane.SetWhere(whereLabel(WaveText(r, j.state)))
@@ -1601,6 +1606,18 @@ func (j *Jobs) OpenPlanAt(id string) {
 	}
 }
 
+// NewPlan is vmBulkToPlans (Add to a migration plan): Plan settings on a new
+// plan with these VMs ticked and this name, or New migration on a computer
+// that is no Hyper-V host.
+func (j *Jobs) NewPlan(x *ui.Ctx, ids []string, name string) {
+	if x != nil {
+		j.ctx = x
+	}
+	if s := j.openPlanSettings(); s != nil {
+		s.startNew(ids, name)
+	}
+}
+
 // hasMigrationPlan says whether Plan settings has something to show: the
 // replication plans that SQL and server jobs are in have no settings.
 func hasMigrationPlan(pm *PlansMore, groups []JobsPlan) bool {
@@ -1654,6 +1671,7 @@ func (j *Jobs) openPlanSettings() *PlanSettings {
 	}
 	s := OpenPlanSettings(j.ctx, j.api, j.onUI, j.ShowPick)
 	s.OpenRunbook, s.OpenTool, s.Places = j.OpenRunbook, j.openTool, j.Places
+	s.StartElsewhere = j.StartElsewhere
 	// Cut over wave: the wave's VMs show in the list and the Cut over
 	// form opens for them (mpCutOpenForm).
 	s.CutOver = func(keys map[string]bool) {
