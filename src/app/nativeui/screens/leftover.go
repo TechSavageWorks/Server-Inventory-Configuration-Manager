@@ -121,16 +121,19 @@ func (b *progressBar) Paint(x *ui.Ctx, c ui.Canvas) {
 		track, rad = barTrack, 5
 	}
 	c.FillRoundRect(r, rad, x.Theme.Themed(track, ui.TwinFill))
-	w, at := r.W*float64(b.Pct)/100, r.X
-	if b.Pct <= 0 && !b.Known {
-		w, at = r.W*0.35, r.X+r.W*0.3
+	w, waits := r.W*float64(b.Pct)/100, b.Pct <= 0 && !b.Known
+	if waits {
+		w = r.W
 	}
 	if w > 0 {
 		col := x.Theme.Accent
 		if t, ok := toneBar[b.Tone]; ok {
 			col = t
 		}
-		c.FillRoundRect(ui.Rect{X: at, Y: r.Y, W: w, H: r.H}, rad, col)
+		if waits {
+			col = col.WithAlpha(0.55) // as paintStack
+		}
+		c.FillRoundRect(ui.Rect{X: r.X, Y: r.Y, W: w, H: r.H}, rad, col)
 	}
 }
 

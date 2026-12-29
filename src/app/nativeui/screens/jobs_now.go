@@ -497,7 +497,8 @@ func paintStack(x *ui.Ctx, c ui.Canvas, n NowCell, failed bool, cell ui.Rect) {
 		fill = barBad
 	}
 	if n.Busy {
-		c.FillRoundRect(ui.Rect{X: bar.X, Y: bar.Y, W: bar.W * 0.3, H: 4}, 2, fill)
+		// The page's bar without animation: a piece of it would read as 30%.
+		c.FillRoundRect(bar, 2, fill.WithAlpha(0.55))
 	} else if n.Pct > 0 {
 		c.FillRoundRect(ui.Rect{X: bar.X, Y: bar.Y, W: bar.W * float64(n.Pct) / 100, H: 4}, 2, fill)
 	}

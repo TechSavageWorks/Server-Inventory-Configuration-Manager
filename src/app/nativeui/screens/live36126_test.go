@@ -124,3 +124,23 @@ func TestEveryWayToAServerChoosesIt(t *testing.T) {
 		t.Error("Open in Jobs", j.handPlan, j.handRow)
 	}
 }
+
+// A bar whose step has no percent is full and pale, as the page's is without
+// animation: a third of it read as 30% done.
+func TestABarWithoutAPercentShowsNone(t *testing.T) {
+	size := ui.Size{W: 300, H: 60}
+	for _, w := range []ui.Widget{&progressBar{}, &busyBar{}, &stackView{N: workStack("Rolling back", "", 0)}} {
+		u := ui.NewUI(ui.Light, nativeuitest.NewHost(), w)
+		u.Resize(size)
+		svg := nativeuitest.SVG(u, size)
+		var bars []string
+		for _, el := range strings.Split(svg, "<rect")[1:] {
+			if strings.Contains(el, " rx=") {
+				bars = append(bars, el[:strings.Index(el, " fill")])
+			}
+		}
+		if len(bars) != 2 || bars[0] != bars[1] || !strings.Contains(svg, ",0.549)") {
+			t.Error(svg)
+		}
+	}
+}

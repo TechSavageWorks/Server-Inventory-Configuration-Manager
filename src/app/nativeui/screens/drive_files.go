@@ -594,7 +594,7 @@ func (b *busyBar) Event(*ui.Ctx, *ui.Event) bool            { return false }
 func (b *busyBar) Paint(x *ui.Ctx, c ui.Canvas) {
 	r := b.Bounds
 	c.FillRoundRect(r, 2, x.Theme.Themed(ui.Hex("#e8edf4"), ui.TwinFill))
-	c.FillRoundRect(ui.Rect{X: r.X + r.W*0.3, Y: r.Y, W: r.W * 0.35, H: r.H}, 2, x.Theme.Accent)
+	c.FillRoundRect(r, 2, x.Theme.Accent.WithAlpha(0.55)) // as paintStack
 }
 
 // seedLine is vsSeedInto in the diagnosis box: a restored copy's compare.
