@@ -56,7 +56,17 @@ func sizeTextWas(s *VMSize, wasDynamic bool) string {
 	return t
 }
 
-// SizeText is szText.
+// chosenSizeText is szText without what the old VM had: fixed memory is
+// called so.
+func chosenSizeText(s *VMSize) string {
+	t := SizeText(s)
+	if s != nil && s.MemoryMB > 0 && !s.Dynamic {
+		t = strings.Replace(t, " of memory", " of fixed memory", 1)
+	}
+	return t
+}
+
+// SizeText is szText for a VM without Dynamic Memory.
 func SizeText(s *VMSize) string {
 	if s == nil {
 		return "the same as the old VM"

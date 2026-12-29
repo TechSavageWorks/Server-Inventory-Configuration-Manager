@@ -178,8 +178,8 @@ func wholeText(plans []offPlan, ids []string) string {
 	var names []string
 	for _, p := range plans {
 		for _, v := range p.VMs {
-			if containsStr(ids, v.ID) && !containsStr(names, v.Name) && v.Source == "hyperv" && v.LastMode == "full" &&
-				(v.Rounds >= 2 || strings.Contains(v.LastWhy, "configuration version")) {
+			if containsStr(ids, v.ID) && !containsStr(names, v.Name) && v.Source == "hyperv" &&
+				(strings.Contains(v.LastWhy, "configuration version") || v.LastMode == "full" && v.Rounds >= 2) {
 				names = append(names, v.Name)
 			}
 		}

@@ -140,7 +140,7 @@ func (j *Jobs) placeLine(r JobRow, p *PlanMore, v *PlanVMMore) ui.Widget {
 		}
 	}
 	if v.Size != nil {
-		kids = append(kids, paneInk("Size on Hyper-V: "+SizeText(v.Size)+".", 12, ui.WeightNormal, "#1f6a3a"))
+		kids = append(kids, paneInk("Size on Hyper-V: "+chosenSizeText(v.Size)+".", 12, ui.WeightNormal, "#1f6a3a"))
 	}
 	if v.State != "cutting" {
 		word := "Size on Hyper-V…"

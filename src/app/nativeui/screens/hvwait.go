@@ -36,6 +36,8 @@ type hvWaits struct {
 	sig     string
 	parts   map[string]*hvWaitPart
 	list    []HvWaitNow
+	// trying is on from Connect and sync until its try has ended.
+	trying bool
 }
 
 type hvWaitPart struct {
@@ -80,6 +82,7 @@ func (w *hvWaits) refresh(post func(func())) {
 		var st struct {
 			SignInState
 			VMware struct {
+				Status   string `json:"status"`
 				HvRemote struct {
 					Waiting []HvWaitNow `json:"waiting"`
 				} `json:"hvRemote"`
@@ -88,7 +91,10 @@ func (w *hvWaits) refresh(post func(func())) {
 		if err := w.api.Get(ctx, "/api/state", &st); err != nil {
 			return
 		}
-		post(func() { w.set(st.VMware.HvRemote.Waiting, st.SignInState) })
+		post(func() {
+			w.set(st.VMware.HvRemote.Waiting, st.SignInState)
+			w.follow(st.VMware.Status == "hvconnecting")
+		})
 	}()
 }
 
@@ -114,6 +120,28 @@ func (w *hvWaits) set(list []HvWaitNow, si SignInState) {
 		w.changed()
 	}
 }
+
+// follow reads again every 2 seconds while a try from this box runs, as the
+// page does. Once the try has ended the box no longer says that it connects.
+func (w *hvWaits) follow(running bool) {
+	if !w.trying {
+		return
+	}
+	if running {
+		post := w.onUI
+		time.AfterFunc(hvWaitEvery, func() { post(func() { w.refresh(post) }) })
+		return
+	}
+	w.trying = false
+	for _, p := range w.parts {
+		if p.status != nil && p.status.Tone != ui.ToneBad {
+			p.status.Text, p.status.Hidden = "", true
+		}
+	}
+	w.relayout()
+}
+
+var hvWaitEvery = 2 * time.Second
 
 func (w *hvWaits) apply(si SignInState) {
 	list := w.shown()
@@ -231,6 +259,8 @@ func (w *hvWaits) build(h HvWaitNow, si SignInState) *hvWaitPart {
 						say(err.Error(), true)
 					} else {
 						say("Connecting. The plans copy as soon as "+host+" answers.", false)
+						w.trying = true
+						w.refresh(w.onUI)
 					}
 					w.relayout()
 				})

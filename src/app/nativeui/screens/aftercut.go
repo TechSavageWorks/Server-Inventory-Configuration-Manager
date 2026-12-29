@@ -146,8 +146,11 @@ type acItem struct {
 type acAction struct {
 	label, title, busy string
 	key                string
-	fn                 func()
-	disabled           bool
+	// working is busy for an action that asks first: its words show once
+	// the question is answered (asked).
+	working  string
+	fn       func()
+	disabled bool
 }
 
 var acStateText = map[string]string{"ok": "Done", "run": "In progress", "warn": "Check this", "fail": "Needs you", "todo": "Not done yet", "skip": "Not part of this move"}
@@ -324,13 +327,31 @@ func (c *acCtx) post(body map[string]any) {
 	c.j.postThen("/api/plans", body)
 }
 
+// working is acWorking: it posts after a question was answered, and the button
+// with key shows that until the answer comes. Shutting an old VM down can take
+// the 20 minutes its Windows is given.
+func (c *acCtx) working(key string, body map[string]any) {
+	j := c.j
+	if j.acBusy == nil {
+		j.acBusy = map[string]bool{}
+	}
+	j.acBusy[key] = true
+	j.refresh()
+	body["id"], body["vmIds"] = c.p.ID, []string{c.v.ID}
+	j.postWithin(25*time.Minute, "/api/plans", body)
+}
+
 // postThen posts and reads the list again; an error or the answer's
 // message shows in the list's note. Only a plan's stays there: the rest is
 // news, which goes away by itself (notice).
 func (j *Jobs) postThen(path string, body map[string]any) {
+	j.postWithin(2*time.Minute, path, body)
+}
+
+func (j *Jobs) postWithin(limit time.Duration, path string, body map[string]any) {
 	api := j.api
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		ctx, cancel := context.WithTimeout(context.Background(), limit)
 		defer cancel()
 		var out struct {
 			Message string `json:"message"`
@@ -338,7 +359,10 @@ func (j *Jobs) postThen(path string, body map[string]any) {
 		err := api.Post(ctx, path, body, &out)
 		j.onUI(func() {
 			for k := range j.acBusy {
-				delete(j.acBusy, k)
+				// An old VM that is still being shut down stays shown so.
+				if limit > 2*time.Minute || !strings.HasPrefix(k, "oldvm|") {
+					delete(j.acBusy, k)
+				}
 			}
 			if err != nil {
 				j.actErr = err.Error()
@@ -536,9 +560,9 @@ func (c *acCtx) oldItem() *acItem {
 				it.state, tip, ask = "fail", "Asks the old VM to shut down and keeps it from starting with its host", cfmAskAlways
 			}
 			fix, text := o.Fix, oldHvAsk(o, c.name)
-			it.action = &acAction{label: fix, key: "oldvm|" + c.name, title: tip,
+			it.action = &acAction{label: fix, key: "oldvm|" + c.name, title: tip, working: "Working on the old VM…",
 				fn: func() {
-					ask(c.j.ctx, fix+"?", text, fix, func() { c.post(map[string]any{"action": "oldvm"}) })
+					ask(c.j.ctx, fix+"?", text, fix, func() { c.working("oldvm|"+c.name, map[string]any{"action": "oldvm"}) })
 				}}
 		case o.PowerState == "poweredOn":
 			it.state, it.text, it.action = "fail", "The old VM is powered on again. Turn it off "+onWhere+" so the two never run together.", check("Check the old VM again")
@@ -1103,9 +1127,11 @@ func (c *acCtx) elapsed(started string) string {
 // list is read again.
 func (j *Jobs) acButton(a *acAction, primary bool) *ui.Button {
 	label := a.label
-	busy := a.busy != "" && j.acBusy[a.key]
+	busy := (a.busy != "" || a.working != "") && j.acBusy[a.key]
 	if busy {
-		label = a.busy
+		if label = a.busy; label == "" {
+			label = a.working
+		}
 	}
 	var b *ui.Button
 	click := func() {

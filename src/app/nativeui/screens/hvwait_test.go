@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	ui "serverinventory/src/app/nativeui"
 	"serverinventory/src/app/nativeui/nativeuitest"
@@ -108,5 +110,41 @@ func TestHvWaitAfterAFailedTry(t *testing.T) {
 	w.set([]HvWaitNow{{Host: "HV02", Text: "Waiting."}}, si)
 	if w.parts["HV02"] != p || p.user.Value != "x" {
 		t.Error("the box was made again")
+	}
+}
+
+type hvTryAPI struct {
+	fakeAPI
+	reads int32
+}
+
+func (a *hvTryAPI) Get(_ context.Context, path string, out any) error {
+	if path != "/api/state" {
+		return readJSON([]byte(`{}`), out)
+	}
+	if atomic.AddInt32(&a.reads, 1) < 3 {
+		return readJSON([]byte(`{"vmware":{"status":"hvconnecting","hvRemote":{"waiting":[{"host":"HV02","text":"Not connected."}]}}}`), out)
+	}
+	return readJSON([]byte(`{"vmware":{"status":"connectfailed","hvRemote":{"waiting":[{"host":"HV02","text":"Connecting failed."}]}}}`), out)
+}
+
+func (a *hvTryAPI) Post(context.Context, string, any, any) error { return nil }
+
+// A failed Connect and sync shows within seconds, and the box stops saying
+// that it connects (lab of native 3.6.133).
+func TestHvWaitFollowsItsTry(t *testing.T) {
+	was := hvWaitEvery
+	hvWaitEvery = time.Millisecond
+	defer func() { hvWaitEvery = was }()
+	q := make(uiThread, 64)
+	api := &hvTryAPI{}
+	w := newHvWaits(api, q.post, func() {})
+	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), w)
+	u.Resize(ui.Size{W: 900, H: 400})
+	w.set([]HvWaitNow{{Host: "HV02", Text: "Not connected."}}, SignInState{SignedInAccount: `APP01\admin`})
+	w.parts["HV02"].go_.OnClick()
+	q.drain(func() bool { return strings.Contains(hbTexts(w), "Connecting failed.") && !w.trying })
+	if got := hbTexts(w); strings.Contains(got, "answers.") || !strings.Contains(got, "Connecting failed.") || !strings.Contains(got, "Connect and sync") {
+		t.Fatal(got)
 	}
 }
