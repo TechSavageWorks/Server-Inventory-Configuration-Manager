@@ -10247,7 +10247,13 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   // One that stopped by itself keeps its reason after the next copy (rule 605).
   f.plans.plans[0].vms.find(v=>v.id==='vm-a').cutoverWhy='a disk of the old VM is larger now.';
   await f.page.waitForFunction(()=>/stopped before the old server was shut down: a disk of the old VM is larger now\. Copies carry on/.test(document.querySelector('#asPane').textContent),null,{timeout:15000});
-  assert.match(await row.innerText(),/Cutover stopped/);delete f.plans.plans[0].vms.find(v=>v.id==='vm-a').cutoverWhy;
+  assert.match(await row.innerText(),/Cutover stopped/);assert.equal(await f.page.locator('#asPane [data-mp-missclear="vm-a"]').textContent(),'Clear this message');
+  // Until that next copy it isn't a failed copy either: a sync is all it needs.
+  Object.assign(f.plans.plans[0].vms.find(v=>v.id==='vm-a'),{state:'failed',error:'The cutover did not go on: a disk of the old VM is larger now.',cutoverMissed:'0001-01-01T00:00:00Z'});
+  await f.page.waitForFunction(()=>(document.querySelector('#asPane [data-mp-retry="vm-a"]')||{}).textContent==='Sync now',null,{timeout:15000});
+  assert.match(await row.innerText(),/Cutover stopped/);assert(!/Cutover failed/.test(await row.innerText()));
+  delete f.plans.plans[0].vms.find(v=>v.id==='vm-a').cutoverWhy;await f.page.waitForFunction(()=>(document.querySelector('#asPane [data-mp-retry="vm-a"]')||{}).textContent==='Copy again',null,{timeout:15000});
+  Object.assign(f.plans.plans[0].vms.find(v=>v.id==='vm-a'),{state:'ready',error:''});
   // A plan that can't copy says so in the details too, not In sync (rule 501).
   f.plans.plans[0].vms.find(v=>v.id==='vm-a').cutoverMissed='0001-01-01T00:00:00Z';f.plans.plans[0].blocked='Read HV-OLD in Discovery to let this plan copy.';
   await f.page.waitForFunction(()=>/Not copying now, and it can't cut over: Read HV-OLD/.test(document.querySelector('#asPane').textContent),null,{timeout:20000});
