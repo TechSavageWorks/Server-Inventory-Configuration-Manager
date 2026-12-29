@@ -226,7 +226,7 @@ func TestHyperVCheckpointIsRemovedWhenTheCopyFails(t *testing.T) {
 	if _, err := hypervMoveRound(context.Background(), f.host, f.request(false), func(s string) { logs = append(logs, s) }); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(strings.Join(logs, "\n"), "Delete \""+hypervCheckpointName+"\" in Hyper-V Manager") {
+	if !strings.Contains(strings.Join(logs, "\n"), "The checkpoint could not be removed: busy. The next copy tries again.") {
 		t.Fatalf("logs %v", logs)
 	}
 }

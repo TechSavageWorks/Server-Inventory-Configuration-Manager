@@ -369,8 +369,17 @@ func (a *application) afterCutover(ctx context.Context, vm vmMachine, hyperVID, 
 	notes := []string{}
 	// Migrated again after a roll back: this cutover's fix-up counts.
 	a.fixups.Release(hyperVID, false)
-	adapterRecord, nameRecord := "", ""
-	defer func() { a.recordVMCutover(vm, hyperVID, host, plan, adapterRecord, nameRecord, keepName) }()
+	adapterRecord, nameRecord, startHeld := "", "", false
+	defer func() { a.recordVMCutover(vm, hyperVID, host, plan, adapterRecord, nameRecord, keepName, startHeld) }()
+	if vm.Source == vmSourceHyperV {
+		held, err := a.hypervHoldStart(ctx, vm, log)
+		startHeld = held
+		if err != nil {
+			notes = append(notes, "The automatic start of the old VM was not checked: "+strings.TrimRight(err.Error(), ". ")+". If it is set to Always, set it to Nothing in Hyper-V Manager, or the old VM starts beside the new one when its host restarts.")
+		} else if held {
+			notes = append(notes, "The old VM no longer starts with its host, so it can't start beside the new one. Roll back undoes this.")
+		}
+	}
 	isKVM := kvmAgentless(vm.Source)
 	var kvmSession *kvmSession
 	var kvmHost *kvmSSHHost

@@ -370,7 +370,7 @@ func (a *application) handleHVRemoteMove(response http.ResponseWriter, request *
 			localDisks[index] = strings.TrimRight(copyLocal, `\`) + `\` + vmReplicaFileName(vm.Name, index)
 		}
 	}
-	options := vmHyperVOptions{Folder: vmLocal, Disks: localDisks, Switches: switches, KeepMAC: input.KeepMAC, Start: input.Start, ClusterRole: input.Cluster, KeepIdentity: input.KeepIdentity && !input.NewIdentity, KeepTimeSync: input.KeepTimeSync, Checkpoint: a.checkpointNewVMs()}
+	options := vmHyperVOptions{Folder: vmLocal, Disks: localDisks, Switches: switches, KeepMAC: input.KeepMAC, Start: input.Start, ClusterRole: input.Cluster, KeepSettings: true, KeepIdentity: input.KeepIdentity && !input.NewIdentity, KeepTimeSync: input.KeepTimeSync, Checkpoint: a.checkpointNewVMs()}
 	draft, err := vmHyperVPlanFor(vm, networks, options)
 	if err != nil {
 		fail(http.StatusBadRequest, err.Error())

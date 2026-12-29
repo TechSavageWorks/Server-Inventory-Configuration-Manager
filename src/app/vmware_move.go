@@ -36,6 +36,8 @@ type vmMoveRequest struct {
 	Stage func(stage, detail string)
 	// EjectMedia: see vmReplicaOptions.EjectMedia.
 	EjectMedia bool
+	// RemoveLeftover: see hypervMoveRequest.RemoveLeftover.
+	RemoveLeftover bool
 	// LeavePhysicalRDM: see vmReplicaOptions.LeavePhysicalRDM.
 	LeavePhysicalRDM bool
 	// Space checks and watches free space for copy rounds (never for the

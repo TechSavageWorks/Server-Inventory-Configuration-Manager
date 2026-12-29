@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -143,5 +144,26 @@ func TestAnAdapterWithoutAnAddressGetsItsOwn(t *testing.T) {
 		if note, step := strings.Index(script, "Set-VM -VM $vm -Notes"), strings.Index(script, "Set-VMProcessor"); note < 0 || note > step {
 			t.Fatalf("a VM made part way is not known as this application's:\n%s", script)
 		}
+	}
+}
+
+// Plans whose VMs were all taken out don't use up the limit (rule 632).
+func TestEmptyPlansDoNotCountTowardTheLimit(t *testing.T) {
+	runner, _ := mbTestRunner(t, &mbFakeTarget{})
+	for i := 0; i < mbMaxPlans; i++ {
+		vm := mbVM{ID: fmt.Sprintf("vm-%d", i), Name: fmt.Sprintf("app%d", i), Source: vmSourceHyperV}
+		if _, err := runner.Create(fmt.Sprintf("Plan %d", i), "hv-old", mbSettings{}, []mbVM{vm}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	extra := []mbVM{{ID: "vm-extra", Name: "extra", Source: vmSourceHyperV}}
+	if _, err := runner.Create("Extra", "hv-old", mbSettings{}, extra); err == nil {
+		t.Fatal("a plan above the limit is accepted")
+	}
+	runner.mu.Lock()
+	runner.plans[3].VMs = nil
+	runner.mu.Unlock()
+	if _, err := runner.Create("Extra", "hv-old", mbSettings{}, extra); err != nil {
+		t.Fatalf("an empty plan counts: %v", err)
 	}
 }

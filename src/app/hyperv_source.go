@@ -148,6 +148,7 @@ type hypervVMReport struct {
 	MemoryBuffer       int                    `json:"memoryBuffer"`
 	MemoryWeight       int                    `json:"memoryWeight"`
 	Notes              string                 `json:"notes"`
+	Kept               *hypervKeptReport      `json:"kept"`
 	ConfigurationRoot  string                 `json:"configurationRoot"`
 	BIOSGUID           string                 `json:"biosGuid"`
 	BIOSSerial         string                 `json:"biosSerial"`
@@ -203,7 +204,8 @@ type hypervNICReport struct {
 	DHCP       bool     `json:"dhcp"`
 	GuestKnown bool     `json:"guestKnown"`
 	// Port is the first of the port's VirtualSystemIdentifiers (vmNIC.HostPort).
-	Port string `json:"port,omitempty"`
+	Port string          `json:"port,omitempty"`
+	Kept *hypervKeptPort `json:"kept,omitempty"`
 }
 
 // hypervPowerState maps Msvm_ComputerSystem.EnabledState to the vSphere
@@ -472,7 +474,7 @@ func hypervInventoryFromReport(report hypervReport, local bool, now time.Time, v
 				Source: vmSourceHyperV, Generation: source.Generation, ConfigVersion: source.Version,
 				IntegrationServices: source.Heartbeat, IntegrationVersion: source.IntegrationVersion, DynamicMemory: source.DynamicMemory,
 				MemoryMinMB: source.MemoryMinMB, MemoryMaxMB: source.MemoryLimitMB,
-				MemoryBuffer: source.MemoryBuffer, MemoryWeight: source.MemoryWeight,
+				MemoryBuffer: source.MemoryBuffer, MemoryWeight: source.MemoryWeight, Kept: source.Kept.kept(),
 			}
 			if source.Generation >= 2 {
 				vm.Firmware = "efi"
@@ -570,6 +572,7 @@ func hypervInventoryFromReport(report hypervReport, local bool, now time.Time, v
 				vm.Snapshots[index].Depth = index + 1
 			}
 			vm.ConnectedMedia = append(vm.ConnectedMedia, source.Media...)
+			vm.NotCarried = hypervNotCarried(vm)
 			inventory.VMs = append(inventory.VMs, vm)
 		}
 	}
@@ -650,7 +653,7 @@ func hypervNICFrom(nic hypervNICReport, index int) vmNIC {
 		kind = "Legacy (emulated)"
 	}
 	entry := vmNIC{Label: vmNonEmpty(nic.Name, fmt.Sprintf("Network adapter %d", index+1)), AdapterType: kind, MAC: hypervMAC(nic.MAC), ManualMAC: nic.StaticMAC, Connected: nic.Connected && nic.Switch != "", NotConnecting: !nic.Connected || nic.Switch == "",
-		IPAddresses: hypervAddressList(nic), Static: nic.GuestKnown && !nic.DHCP, GuestKnown: nic.GuestKnown}
+		IPAddresses: hypervAddressList(nic), Static: nic.GuestKnown && !nic.DHCP, GuestKnown: nic.GuestKnown, Kept: nic.Kept}
 	if port := strings.Trim(strings.TrimSpace(nic.Port), "{}"); vmHyperVIDPattern.MatchString(port) {
 		entry.HostPort = strings.ToUpper(port)
 	}
