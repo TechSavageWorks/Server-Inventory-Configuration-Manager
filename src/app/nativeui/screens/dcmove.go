@@ -1117,16 +1117,6 @@ func (d *DomainControllers) render() {
 		d.tagsRender(f)
 		joined := f.tgt != nil && f.tgt.DomainJoined || f.kind == "forest"
 		d.joinBox.Hidden = joined
-		n := "6"
-		switch {
-		case f.kind == "forest":
-			n = "4"
-		case f.kind == "add" && joined:
-			n = "4"
-		case f.kind == "add" || joined:
-			n = "5"
-		}
-		d.reviewTitle.Text = n + ". Review and save"
 		d.joinWhy.Text = ""
 		if !joined {
 			name := "The new server"

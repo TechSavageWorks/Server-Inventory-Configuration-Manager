@@ -166,6 +166,14 @@ func TestTheWayBackStaysWhileAFixUpRuns(t *testing.T) {
 	}
 	c.fx.State = "warning"
 	list := j.after.Checkpoints
+	// It is not merging yet while the app still checks (rule 601).
+	busy := list[0].Busy
+	for b, want := range map[string]string{"removing": "Checking whether it can be removed.", "merging": "Hyper-V is merging it into the disks."} {
+		if list[0].Busy = b; c.cpItem().text != want {
+			t.Fatal(b, c.cpItem().text)
+		}
+	}
+	list[0].Busy = busy
 	if it := c.cpItem(); it.plain || it.action == nil {
 		t.Fatal("an old checkpoint keeps its main button", it)
 	}

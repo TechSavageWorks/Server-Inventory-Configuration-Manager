@@ -248,7 +248,16 @@ func ffHint(j FfJob, this string) string {
 		return "Failed"
 	case "undofailed":
 		return "Undo failed"
+	case "seeding":
+		if j.Activity == nil {
+			return "Goes on by itself in a minute"
+		}
 	case "new":
+		for _, i := range j.Items {
+			if cut, _ := i.Extra["unfinished"].(bool); cut {
+				return "First copy stopped part way"
+			}
+		}
 		return "Not copied yet"
 	case "paused":
 		if j.CopyHeld {

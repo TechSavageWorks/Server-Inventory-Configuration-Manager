@@ -149,11 +149,12 @@ type PlanMore struct {
 		Failed  int `json:"failed"`
 	} `json:"summary"`
 	Settings struct {
-		FixUp      *bool  `json:"fixUp"`
-		Cluster    bool   `json:"cluster"`
-		Node       string `json:"node"`
-		RemoteHost string `json:"remoteHost"`
-		TestSwitch string `json:"testSwitch"`
+		FixUp          *bool  `json:"fixUp"`
+		KeepSourceName bool   `json:"keepSourceName"`
+		Cluster        bool   `json:"cluster"`
+		Node           string `json:"node"`
+		RemoteHost     string `json:"remoteHost"`
+		TestSwitch     string `json:"testSwitch"`
 		// TrustRoleCBT lets a SQL Server or domain controller cut over on
 		// changed blocks alone.
 		TrustRoleCBT bool `json:"trustRoleCBT"`

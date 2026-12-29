@@ -99,6 +99,8 @@ func (c *acCtx) cpItem() *acItem {
 		it.state = "run"
 		if cp.Busy == "going back" {
 			it.text = "Going back to it…"
+		} else if cp.Busy == "removing" {
+			it.text = "Checking whether it can be removed." // the merge hasn't started (rule 601)
 		} else if cp.Percent > 0 {
 			it.text = "Hyper-V is merging it into the disks: " + itoa(cp.Percent) + "%."
 		} else {

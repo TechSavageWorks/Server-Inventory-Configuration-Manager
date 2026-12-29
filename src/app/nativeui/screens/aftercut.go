@@ -519,6 +519,11 @@ func (c *acCtx) oldItem() *acItem {
 		}
 	}
 	if c.noVCenter() {
+		// No fix-up runs, so nothing but the person's word renames it (rule 601).
+		if c.move == nil && c.fixOff && c.fx == nil && !c.p.Settings.KeepSourceName {
+			it.state, it.wait, it.text = "run", true, "The old VM keeps its name until you mark the new VM as fixed up."
+			return it
+		}
 		return nil
 	}
 	it.state, it.text, it.action = "todo", "Not checked "+onWhere+" yet.", check("Check the old VM")
