@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -101,6 +102,53 @@ func TestPlanCutoverALittleLateStillStarts(t *testing.T) {
 	mbWaitIdle(runner)
 	if len(target.created) != 1 {
 		t.Fatalf("a cutover 10 minutes late should start: %v", target.created)
+	}
+}
+
+// A cutover that stops before the old server is shut down keeps its reason on
+// the row after the next copy round, which works again (rule 605).
+func TestAStoppedCutoverKeepsItsReasonAfterTheNextRound(t *testing.T) {
+	target := &mbFakeTarget{refuse: map[string]error{}}
+	runner, now := mbTestRunner(t, target)
+	plan, err := runner.Create("P", "vc", mbSettings{Concurrency: 2}, mbVMs("app01"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner.Sweep()
+	mbWaitIdle(runner)
+	target.refuse["app01"] = errors.New("a disk of the old VM is larger now")
+	if err := runner.ScheduleCutover(plan.ID, []string{"vm-app01"}, *now); err != nil {
+		t.Fatal(err)
+	}
+	runner.Sweep()
+	mbWaitIdle(runner)
+	vm := mbFindVM(runner.plans[0], "vm-app01")
+	if vm.State != mbFailed || !vm.CutoverMissed.IsZero() {
+		t.Fatalf("the refused cutover: %+v", vm)
+	}
+	delete(target.refuse, "app01")
+	*now = now.Add(24 * time.Hour)
+	runner.Sweep()
+	mbWaitIdle(runner)
+	if vm.State != mbReady || vm.CutoverMissed.IsZero() {
+		t.Fatalf("after the next round the reason is gone: %+v", vm)
+	}
+	views, _, _ := runner.View()
+	row := asPlanRow(views[0], views[0].VMs[0], *now)
+	if !strings.Contains(row.CutoverMissed, "stopped before the old server was shut down: a disk of the old VM is larger now. ") || !strings.Contains(strings.Join(row.Actions, " "), asActResumeCut) {
+		t.Errorf("the row: %q %v", row.CutoverMissed, row.Actions)
+	}
+	if err := runner.ScheduleCutover(plan.ID, []string{"vm-app01"}, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if !vm.CutoverMissed.IsZero() {
+		t.Error("the reason can't be cleared")
+	}
+	*now = now.Add(24 * time.Hour)
+	runner.Sweep()
+	mbWaitIdle(runner)
+	if !vm.CutoverMissed.IsZero() {
+		t.Error("the cleared reason came back")
 	}
 }
 
