@@ -94,9 +94,11 @@ func (a *application) asRows() ([]asRow, asSummary, *replConsole, *mbRunner) {
 	}
 	board := a.transfers
 	tasks := a.rememberTasksLocked()
+	a.rbStoreLocked()
+	moved := asMovedVMs(a.rollback.list)
 	a.mu.Unlock()
 	tasks = append(tasks, a.asPlanTasks()...)
-	in := asInput{Inventory: inventory, JobWaves: waves.All(), VMWaves: vmWaves, Customers: a.customerStore().Snapshot(), Now: time.Now()}
+	in := asInput{Inventory: inventory, JobWaves: waves.All(), VMWaves: vmWaves, Customers: a.customerStore().Snapshot(), Moved: moved, Now: time.Now()}
 	if console != nil {
 		in.Agents, _ = console.Rows()
 		snap := groups.Snapshot()

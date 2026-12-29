@@ -10258,6 +10258,16 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   Object.assign(f.plans.plans[0].vms.find(v=>v.id==='vm-a'),{state:'failed',error:'The cutover did not go on: a disk of the old VM is larger now.',cutoverMissed:'0001-01-01T00:00:00Z'});
   await f.page.waitForFunction(()=>(document.querySelector('#asPane [data-mp-retry="vm-a"]')||{}).textContent==='Sync now',null,{timeout:15000});
   assert.match(await row.innerText(),/Cutover stopped/);assert(!/Cutover failed/.test(await row.innerText()));
+  // With the real reason in both places nothing calls it Failed or says it copies by itself (rule 611).
+  f.plans.plans[0].vms.find(v=>v.id==='vm-a').cutoverWhy='The cutover did not go on: a disk of the old VM is larger now.';
+  await f.page.waitForFunction(()=>/sync now, then cut over again/.test(document.querySelector('#asPane').textContent),null,{timeout:15000});
+  assert(!/it copies again by itself/.test(await f.page.locator('#asPane').innerText()));
+  // Taking a VM out of its plan asks first.
+  await f.page.evaluate(()=>{[...document.querySelectorAll('#asPane button')].find(b=>/^Take out of the plan/.test(b.textContent)).click();});await dialog.waitFor({state:'visible'});
+  assert(!f.planCalls.some(c=>c.body.action==='remove'),'one click takes nothing out');assert.match(await dialog.innerText(),/stops copying APP01/);
+  await f.page.locator('#migrateConfirmInput').fill('APP01');await f.page.locator('#migrateConfirmButton').click();
+  for(let i=0;i<50&&!f.planCalls.some(c=>c.body.action==='remove');i++){await f.page.waitForTimeout(100);}
+  assert(f.planCalls.some(c=>c.body.action==='remove'&&c.body.vmIds.join()==='vm-a'),'then it does');
   delete f.plans.plans[0].vms.find(v=>v.id==='vm-a').cutoverWhy;await f.page.waitForFunction(()=>(document.querySelector('#asPane [data-mp-retry="vm-a"]')||{}).textContent==='Copy again',null,{timeout:15000});
   Object.assign(f.plans.plans[0].vms.find(v=>v.id==='vm-a'),{state:'ready',error:''});
   // A plan that can't copy says so in the details too, not In sync (rule 501).
@@ -15436,11 +15446,11 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   assert.deepEqual(await selectionStrips(f.page),[],'Plans keeps zero bottom selection button strips');
   assert.deepEqual(await paneActionsInBody(f.page),[],'Plans keeps zero pane body actions');
   assert(await f.page.evaluate(()=>!!document.querySelector('#mpDock > .dock-row > #mpBwBox')),'mpBwBox lives inline inside #mpDock > .dock-row');
-  for(const lbl of ['Cut over\u2026','Test','Sync now','Pause','Settings\u2026','Take out of the plan']){
+  for(const lbl of ['Cut over\u2026','Test','Sync now','Pause','Settings\u2026','Take out of the plan\u2026']){
    assert(await f.page.locator('#asPane .dp-tasks .dp-task[data-label="'+lbl+'"]').isVisible(),'Plans 0-ticked Tasks includes '+lbl);
   }
   assert(await f.page.locator('#asPane .dp-tasks .dp-task-primary[data-label="Cut over\u2026"]').isVisible(),'Cut over is promoted primary CTA');
-  assert(await f.page.locator('#asPane .dp-tasks .dp-task-danger-group .dp-task-danger[data-label="Take out of the plan"]').isVisible(),'Take out of the plan sits in bottom danger group');
+  assert(await f.page.locator('#asPane .dp-tasks .dp-task-danger-group .dp-task-danger[data-label="Take out of the plan\u2026"]').isVisible(),'Take out of the plan sits in bottom danger group');
   assert((await contrast('#asPane .dp-tasks .dp-task-primary'))>=4.5,'Light mode primary task contrast');
   await viaTask(f,'#asPane [data-mp-single-acts] button[data-dp-order="45"]');
   await f.page.waitForSelector('#ovDialog[open]');

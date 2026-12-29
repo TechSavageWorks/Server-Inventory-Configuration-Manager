@@ -790,3 +790,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [608](rules/601-610.md#rule-608) | A cutover says "shutting down" only when it shuts the old server down |
 | [609](rules/601-610.md#rule-609) | Scripts use only what the oldest supported PowerShell has |
 | [610](rules/601-610.md#rule-610) | A row says "Shutting down" only once the shutdown is asked for |
+| [611](rules/611-620.md#rule-611) | Taking a VM out of its plan asks first, and a moved VM stays moved |

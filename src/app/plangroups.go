@@ -293,7 +293,7 @@ func asApplyGroups(rows []asRow, plans []mbPlanView, groups planGroupFile) []asP
 		index[g.ID] = len(out)
 		out = append(out, asPlanGroup{ID: g.ID, Name: g.Name, Kind: asGroupReplication})
 	}
-	otherFailed := map[string]bool{}
+	failedText := map[string]string{}
 	for i := range rows {
 		id := ""
 		switch rows[i].Kind {
@@ -333,15 +333,24 @@ func asApplyGroups(rows []asRow, plans []mbPlanView, groups planGroupFile) []asP
 			g.Worst = rows[i].State
 		}
 		if rows[i].State == asFailed {
-			otherFailed[id] = otherFailed[id] || !mbCutoverNotStarted(rows[i].Reason)
+			text := "-"
+			if mbCutoverNotStarted(rows[i].Reason) {
+				text = "Cutover did not start"
+			} else if rows[i].StateText == asCutoverStopped {
+				text = asCutoverStopped
+			}
+			if was, ok := failedText[id]; ok && was != text {
+				text = "-"
+			}
+			failedText[id] = text
 		}
 		if g.Customer == "" {
 			g.Customer = rows[i].Customer
 		}
 	}
 	for i := range out {
-		if other, failed := otherFailed[out[i].ID]; failed && !other && out[i].Worst == asFailed {
-			out[i].WorstText = "Cutover did not start"
+		if text := failedText[out[i].ID]; text != "" && text != "-" && out[i].Worst == asFailed {
+			out[i].WorstText = text
 		}
 	}
 	return out

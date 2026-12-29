@@ -293,7 +293,10 @@ type asInput struct {
 	// Readiness is each agent job's shared cutover readiness
 	// (readiness.go), keyed agent/job.
 	Readiness map[string]rdyResult
-	Now       time.Time
+	// Moved are the inventory VMs with a cutover on record that was not
+	// rolled back, keyed by lower-case VM ID (rule 611).
+	Moved map[string]rbRecord
+	Now   time.Time
 }
 
 // asReadiness is the part of a job's shared readiness its row shows, so
@@ -1065,6 +1068,8 @@ func asPlanRow(plan mbPlanView, vm mbVMView, now time.Time) asRow {
 	row.StateText = asStateText[row.State]
 	if row.State == asFailed && mbCutoverNotStarted(row.Reason) {
 		row.StateText = "Cutover did not start"
+	} else if row.State == asFailed && vm.CutoverWhy != "" && vm.CutoverWhy == vm.Error {
+		row.StateText = asCutoverStopped
 	}
 	if row.State == asBehind && plan.Blocked != "" {
 		row.StateText = "Not copying"
@@ -1157,6 +1162,31 @@ func asKnownAddress(known map[string]bool, vm vmMachine) bool {
 		}
 	}
 	return false
+}
+
+// asCutoverStopped names a cutover that stopped before the old server was
+// shut down: nothing was lost, and a sync is all it needs (rules 605, 611).
+const asCutoverStopped = "Cutover stopped"
+
+// asMovedVMs are the source VMs of the cutovers on record that weren't
+// rolled back. The newest record of a VM decides.
+func asMovedVMs(records []rbRecord) map[string]rbRecord {
+	newest := map[string]rbRecord{}
+	for _, rec := range records {
+		id := strings.ToLower(rec.Source.VMID)
+		if id == "" || rec.Source.Kind == "agent" {
+			continue
+		}
+		if old, ok := newest[id]; !ok || rec.CutoverAt.After(old.CutoverAt) {
+			newest[id] = rec
+		}
+	}
+	for id, rec := range newest {
+		if rec.State == rbStateDone || rec.State == rbStatePartial {
+			delete(newest, id)
+		}
+	}
+	return newest
 }
 
 // asBuild makes the list and its summary.
@@ -1321,7 +1351,19 @@ func asBuild(in asInput) ([]asRow, asSummary) {
 				row.Found = vmRoleBadges(vm, "")
 			}
 			row.Reason = "Nothing moves this VM yet. Add it to a Migration plan (nothing installed in it), or install the agent to replicate it."
-			if host != "" && strings.EqualFold(vm.PowerState, "poweredOn") {
+			if rec, ok := in.Moved[strings.ToLower(vm.ID)]; ok {
+				// Taken out of its plan after the cutover, or the plan was
+				// deleted: it is still moved (rule 611).
+				row.State, row.StateText, row.CutoverAt = asCutOver, asStateText[asCutOver], rec.CutoverAt
+				row.Reason = "This VM is already moved"
+				if rec.Plan != "" {
+					row.Reason += " by the migration plan " + rec.Plan
+				}
+				if rec.New.Host != "" {
+					row.Reason += ". The new VM was created on " + rec.New.Host
+				}
+				row.Reason += ". It isn't in a plan now."
+			} else if host != "" && strings.EqualFold(vm.PowerState, "poweredOn") {
 				row.Actions = append(row.Actions, asActInstall)
 			} else if host == "" {
 				row.Reason += " Its name in the guest is unknown (VMware Tools not running), so type it when installing the agent."
