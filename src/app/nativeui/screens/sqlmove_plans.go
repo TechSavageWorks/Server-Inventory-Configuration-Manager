@@ -213,14 +213,29 @@ type sqChosen struct {
 	d SqDB
 }
 
-// allChosen is sqAllChosen.
+func (c sqChosen) key() string { return c.p.ID + "|" + c.d.Name }
+
+// tickShow is sqTickShow: a tick change shows what is ticked.
+func (s *SqlMove) tickShow() {
+	s.paneOne = false
+	if ch := s.allChosen(); len(ch) == 1 {
+		s.paneKey = ch[0].key()
+	}
+}
+
+// ticked is sqTicked: the ticked databases the details are about.
+func (s *SqlMove) ticked() []sqChosen {
+	return tickedHere(s.allChosen(), sqChosen.key, s.paneKey, s.paneOne)
+}
+
 // clearChosen is the pane head's Clear.
 func (s *SqlMove) clearChosen() {
-	s.planPick = map[string]map[string]bool{}
+	s.planPick, s.paneOne = map[string]map[string]bool{}, false
 	s.renderPlans()
 	s.relayout()
 }
 
+// allChosen is sqAllChosen.
 func (s *SqlMove) allChosen() []sqChosen {
 	var out []sqChosen
 	if s.state == nil {
@@ -396,15 +411,13 @@ func (s *SqlMove) planCard(p *SqPlan, keep map[string]*ui.List) ui.Widget {
 	l.Checked = s.planPick[p.ID]
 	id := p.ID
 	l.OnChecked = func() {
-		if ch := s.allChosen(); len(ch) == 1 {
-			s.paneKey = ch[0].p.ID + "|" + ch[0].d.Name
-		}
+		s.tickShow()
 		s.plansSig = ""
 		s.renderPlans()
 		s.relayout()
 	}
 	l.OnSelect = func(k string) {
-		s.paneKey = id + "|" + k
+		s.paneKey, s.paneOne = id+"|"+k, true
 		s.paneRender()
 		s.relayout()
 	}
@@ -670,7 +683,8 @@ func (s *SqlMove) paneRender() {
 			want = rows[0].key
 		}
 	}
-	chosen := s.allChosen()
+	s.paneKey = want
+	chosen := s.ticked()
 	plans := map[string]*SqPlan{}
 	for _, c := range chosen {
 		plans[c.p.ID] = c.p
@@ -714,7 +728,6 @@ func (s *SqlMove) paneRender() {
 		dpTasks(s.tasks, nil, sel, len(chosen))
 		return
 	}
-	s.paneKey = want
 	for id, l := range s.lists {
 		l.Selected = ""
 		if strings.HasPrefix(want, id+"|") {
@@ -778,6 +791,13 @@ func (s *SqlMove) paneRender() {
 	var lead []dpBtn
 	if len(chosen) == 0 {
 		lead = s.dbActions(p, []SqDB{db}, false, false)
+		if n := len(s.allChosen()); n > 1 {
+			lead = append(lead, backToTicked(n, "databases", func() {
+				s.paneOne = false
+				s.paneRender()
+				s.relayout()
+			}))
+		}
 	}
 	dpTasks(s.tasks, lead, sel, len(chosen))
 }

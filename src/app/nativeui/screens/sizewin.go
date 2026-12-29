@@ -153,6 +153,7 @@ func OpenSizeWindow(x *ui.Ctx, api API, post func(func()), o SizeOpen) *SizeWind
 	w.dlg.UseCloseText("Close")
 	w.fill(o.Size)
 	w.dlg.Show(x)
+	x.Focus(w.mem)
 	w.check(true)
 	return w
 }

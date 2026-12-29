@@ -67,6 +67,9 @@ type rowMenus struct {
 	// those that can't be used now (data-dp-skip).
 	barStrong *regexp.Regexp
 	barOn     bool
+	// bar reads the ticked rows' actions where the details can be about the
+	// clicked row alone while others are ticked; nil reads the details.
+	bar func() []rowAct
 	// shared names a row of a list whose details are about all ticked rows
 	// once there are several (Jobs), so a row's own actions aren't there.
 	shared func(key string) string
@@ -407,7 +410,10 @@ func (m rowMenus) open(key string, at ui.Point) {
 		if m.tickFirst && m.list.Checked[key] && count() == 1 {
 			// The row's actions hold the ticked row's own.
 		} else if m.list.Checked[key] {
-			find := func() []rowAct { return paneActs(m.pane, true) }
+			find := m.bar
+			if find == nil {
+				find = func() []rowAct { return paneActs(m.pane, true) }
+			}
 			for _, a := range find() {
 				if held[strings.ToLower(a.label)] || m.barOn && a.off {
 					continue

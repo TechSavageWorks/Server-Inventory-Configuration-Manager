@@ -558,7 +558,7 @@ func (m *NewMigration) renderDrafts() {
 		if d.Step >= 0 && d.Step < len(NwStepNames) {
 			bits = append(bits, "at "+NwStepNames[d.Step])
 		}
-		txt := ui.Text(name, 12.5, ui.WeightSemibold, ui.ToneText)
+		txt := ui.Text(name, 12.5, ui.WeightBold, ui.ToneText)
 		more := ui.Text("", 12.5, ui.WeightNormal, ui.ToneMuted)
 		if len(bits) > 0 {
 			more.Text = "· " + strings.Join(bits, " · ")

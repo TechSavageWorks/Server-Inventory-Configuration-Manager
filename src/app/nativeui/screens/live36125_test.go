@@ -22,6 +22,9 @@ func TestSizeWindowFillsWhatIsEmpty(t *testing.T) {
 	u.Resize(ui.Size{W: 1366, H: 768})
 	q := make(uiThread, 8)
 	w := OpenSizeWindow(&u.Ctx, &sizeAPI{}, q.post, SizeOpen{Plan: "p1", VM: "v1", Name: "APP01", Size: &VMSize{MemoryMB: 12288}})
+	if u.Focus() != ui.Widget(w.mem) {
+		t.Fatal("the cursor is not in Memory")
+	}
 	if w.src.Text != "Reading what the old VM APP01 has…" || w.cpus.Value != "" {
 		t.Fatal(w.src.Text, w.cpus.Value)
 	}

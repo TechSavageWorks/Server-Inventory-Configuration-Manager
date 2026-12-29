@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -55,6 +56,8 @@ type ServerList struct {
 	keys    []string
 	filter  string
 	paneKey string
+	// paneOne has a clicked row shown while others are ticked (rdPaneOne).
+	paneOne bool
 	loading bool
 	signed  bool
 
@@ -171,12 +174,17 @@ func NewServerList(api API) *ServerList {
 	s.list.Checked = map[string]bool{}
 	s.list.Empty = "No server matches."
 	s.list.OnSelect = func(k string) { s.show(k, true); s.relayout() }
-	s.list.OnChecked = func() { s.bar(); s.relayout() }
+	s.list.OnChecked = func() {
+		s.tickShow()
+		s.bar()
+		s.show(s.paneKey, false)
+		s.relayout()
+	}
 	s.body = ui.VBox(8)
 	s.tasks = &ui.TaskList{}
 	s.pane = ui.NewDetailsPane(s.body, s.tasks)
 	pagePane(s.pane, "rd", func() *Places { return s.Places }, s.relayout)
-	rowMenus{ctx: func() *ui.Ctx { return s.ctx }, list: s.list, pane: s.pane, named: true, std: stdServers, arrange: s.menuOrder, barStrong: regexp.MustCompile(`^Read`), barOn: true, def: regexp.MustCompile(`^Open in Report Viewer$`)}.attach()
+	rowMenus{ctx: func() *ui.Ctx { return s.ctx }, list: s.list, pane: s.pane, named: true, std: stdServers, arrange: s.menuOrder, barStrong: regexp.MustCompile(`^Read`), barOn: true, bar: s.barActs, def: regexp.MustCompile(`^Open in Report Viewer$`)}.attach()
 
 	s.selN = inked(ui.Text("No servers selected.", 12.5, ui.WeightSemibold, ui.ToneText), "#1f2d3d")
 	s.checkB = ui.SecondaryButton("Check", "", func() { s.queue(s.pickedRemote(false), "check") })
@@ -396,7 +404,7 @@ func (s *ServerList) load() {
 
 // Pick selects the server with key (Open in Servers).
 func (s *ServerList) Pick(key string) {
-	s.paneKey = key
+	s.paneKey, s.paneOne = key, true
 	if s.Places != nil {
 		s.Places.SetPick("rd", key)
 	}
@@ -497,6 +505,31 @@ func (s *ServerList) picked() []RdServer {
 		}
 	}
 	return out
+}
+
+// tickShow is rdTickShow: a tick change shows what is ticked.
+func (s *ServerList) tickShow() {
+	s.paneOne = false
+	if p := s.picked(); len(p) == 1 {
+		s.paneKey = rdK(p[0])
+	}
+}
+
+// ticked is rdTicked: the ticked servers the details are about.
+func (s *ServerList) ticked() []RdServer {
+	return tickedHere(s.picked(), rdK, s.paneKey, s.paneOne)
+}
+
+// back adds the way back to the ticked servers (rdBackButton).
+func (s *ServerList) back(lead []dpBtn) []dpBtn {
+	if n := len(s.picked()); n > 1 && s.paneOne {
+		lead = append(lead, backToTicked(n, "servers", func() {
+			s.paneOne = false
+			s.render()
+			s.relayout()
+		}))
+	}
+	return lead
 }
 
 // pickedRemote is the ticked other servers; busy keeps the busy ones.
@@ -789,10 +822,24 @@ const rdEmpty = "Pick a server in the list to see its checks, progress and log h
 
 // show is rdShow: the picked server's details in the pinned pane.
 func (s *ServerList) show(key string, byHand bool) {
+	if byHand {
+		s.paneOne = true
+	}
 	s.paneKey = key
 	s.list.Selected = key
 	if byHand && key != "" && s.Places != nil {
 		s.Places.SetPick("rd", key)
+	}
+	if many := s.picked(); len(many) > 1 && !s.paneOne {
+		var names []string
+		for _, m := range many {
+			names = append(names, m.Name)
+		}
+		s.list.Selected = ""
+		s.pane.SetHead(strconv.Itoa(len(many))+" servers selected", "")
+		s.body.Children = []ui.Widget{discFacts([][2]string{{"Servers", strings.Join(names, ", ")}}), dpEmpty("Choose an action in Tasks. It is for all the ticked servers.")}
+		s.setTasks(nil)
+		return
 	}
 	r := s.byKey[key]
 	if r == nil {
@@ -886,7 +933,7 @@ func (s *ServerList) show(key string, byHand bool) {
 	if !busy {
 		lead = append(lead, dpBtn{Label: "Remove from the list", OnClick: func() { s.remove([]string{name}) }})
 	}
-	s.setTasks(lead)
+	s.setTasks(s.back(lead))
 }
 
 // menuOrder has the row's menu in the order of the pane's own buttons,
@@ -916,19 +963,35 @@ func (s *ServerList) menuOrder(_ string, acts []rowAct) []rowAct {
 // buttons, sel of dpPane).
 func (s *ServerList) setTasks(lead []dpBtn) {
 	s.lead = lead
+	n := len(s.ticked())
+	dpTasks(s.tasks, lead, s.barBtns(), n)
+	s.pane.SetSelected(n, s.clearPicked)
+}
+
+// barActs is the ticked servers' part of a row's menu.
+func (s *ServerList) barActs() []rowAct {
+	var out []rowAct
+	for _, b := range s.barBtns() {
+		out = append(out, rowAct{label: b.Label, tip: b.Tooltip, off: b.Disabled, run: b.OnClick})
+	}
+	return out
+}
+
+func (s *ServerList) barBtns() []dpBtn {
 	var sel []dpBtn
 	for _, b := range []*ui.Button{s.checkB, s.readB, s.stopB, s.removeB} {
 		b := b
 		sel = append(sel, dpBtn{Label: b.Text, Primary: b == s.readB, Disabled: b.Disabled, Tooltip: b.Tooltip, OnClick: func() { b.OnClick() }})
 	}
-	dpTasks(s.tasks, lead, sel, len(s.picked()))
-	s.pane.SetSelected(len(s.picked()), s.clearPicked)
+	return sel
 }
 
 // clearPicked is the pane head's Clear.
 func (s *ServerList) clearPicked() {
 	s.list.Checked = map[string]bool{}
+	s.tickShow()
 	s.bar()
+	s.show(s.paneKey, false)
 	s.relayout()
 }
 
@@ -1072,7 +1135,7 @@ func (s *ServerList) showLocal(r RdServer) {
 			}()
 		}})
 	}
-	s.setTasks(lead)
+	s.setTasks(s.back(lead))
 }
 
 func (s *ServerList) view2(id string) {
@@ -1199,6 +1262,7 @@ func (s *ServerList) add(list []map[string]any, then func()) {
 					}
 				}
 			}
+			s.tickShow()
 		}
 		if then != nil {
 			then()
@@ -1325,6 +1389,12 @@ func (s *ServerList) ReadNames(names []string) {
 		list = append(list, map[string]any{"name": n, "source": "vm"})
 	}
 	s.add(list, func() {
+		// Only these are ticked and read (rdReadVMs).
+		s.list.Checked = map[string]bool{}
+		for _, n := range names {
+			s.list.Checked[rdKeyOf(n)] = true
+		}
+		s.tickShow()
 		var rows []RdServer
 		for _, n := range names {
 			rows = append(rows, RdServer{Name: n})

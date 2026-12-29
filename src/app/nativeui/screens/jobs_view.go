@@ -137,9 +137,7 @@ type Jobs struct {
 	handPlan string
 	// handRow is that row; one the filter hides no longer counts.
 	handRow string
-	// wasTicked is the rows ticked before the last tick.
-	wasTicked map[string]bool
-	busy      bool
+	busy    bool
 	// dock is the row under the details pane: how many servers are ticked
 	// and the last action on many servers (#asBar, #asBulkLine).
 	dock jobsDock
@@ -206,8 +204,9 @@ type Jobs struct {
 	// Settings' confirmation style (none hides the tick box).
 	rbWin *RBWindow
 	// cpb is .cp-banner: kept checkpoints that need the user.
-	cpb *cpBanner
-	hvw *hvWaits
+	cpb    *cpBanner
+	hvw    *hvWaits
+	hvLine *hvWaitLine
 	// svcWin is the open service picker (tests).
 	svcWin *SvcPicker
 	// logWin is the open VM log (tests).
@@ -289,17 +288,11 @@ func NewJobs(api API) *Jobs {
 	}
 	j.list.OnChecked = func() {
 		t := j.ticked()
-		shown := j.list.Selected
-		if len(t) == 1 && (!j.wasTicked[t[0].Key] || j.wasTicked[shown] && shown != t[0].Key) {
-			// The one row just ticked, or the one left ticked when the row shown
-			// was unticked, is the one shown, so the details' buttons are never
-			// another server's (the page's asPaneKey=k).
+		if len(t) == 1 {
+			// A tick change that leaves one row ticked shows that row, so the
+			// details' buttons are never another server's (rule 627).
 			j.list.Selected = t[0].Key
 			j.hand(t[0].Key)
-		}
-		j.wasTicked = map[string]bool{}
-		for _, r := range t {
-			j.wasTicked[r.Key] = true
 		}
 		j.showPane()
 		j.relayout()
@@ -333,6 +326,7 @@ func NewJobs(api API) *Jobs {
 	j.cpb.wrap, cpWrap.Hidden = cpWrap, true
 	// #asHvConnect: the Hyper-V hosts the plans wait to connect to.
 	j.hvw = newHvWaits(j.api, j.onUI, j.relayout)
+	j.hvLine = newHvWaitLine(j.hvw, func() *ui.Ctx { return j.ctx })
 	// #asEmpty stands under the bare header while no row shows.
 	j.noneCard = emptyModern("Nothing to show yet", "Start a migration, or read VMware, Hyper-V, Nutanix, Proxmox, Scale HyperCore or KVM in Discovery to list its VMs here.",
 		emptyAction{Label: "Start in New migration", Primary: true, Run: func() { j.openTool("wizard") }},
@@ -342,7 +336,7 @@ func NewJobs(api API) *Jobs {
 	j.none = ui.VBox(0, gap(16), j.noneBox)
 	j.noneGap = ui.Spacer()
 	j.none.Hidden, j.noneGap.Base().Hidden = true, true
-	root := ui.VBox(0, j.hvw, cpWrap, j.tiles, gap(16), bar, gap(8), j.fbar, gap(16), j.list, j.none, j.noneGap, j.srv, gap(8), j.pane, j.newDock())
+	root := ui.VBox(0, j.hvLine.wrap, cpWrap, j.tiles, gap(16), bar, gap(8), j.fbar, gap(16), j.list, j.none, j.noneGap, j.srv, gap(8), j.pane, j.newDock())
 	root.Style.Padding = ui.Insets{Top: 8, Right: 8, Bottom: 7, Left: 7}
 	j.Children = []ui.Widget{root}
 	j.Grow = 1

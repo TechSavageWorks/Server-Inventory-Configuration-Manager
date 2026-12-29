@@ -237,8 +237,10 @@ func (m *NewMigration) openFold(title string, body func() ui.Widget) {
 	d := ui.NewDrawer(title, body())
 	d.Kind = ui.DrawerFold
 	close := d.Open(m.ctx)
+	m.fold = d
 	d.OnClose = func() {
 		close()
+		m.fold = nil
 		m.render()
 		m.relayout()
 	}
@@ -379,17 +381,7 @@ func (m *NewMigration) renderPlanOptions() {
 			m.add(ga)
 		}
 	}
-	changed := 0
-	for _, vm := range m.pickedVMs() {
-		if m.sizes[vm.ID] != nil {
-			changed++
-		}
-	}
-	sizeTitle := "Size on Hyper-V: memory and processors"
-	if changed > 0 {
-		sizeTitle += " (" + strconv.Itoa(changed) + " changed)"
-	}
-	m.add(m.drawerButton(sizeTitle, m.sizesBody))
+	m.add(m.drawerButton(m.sizeTitle(), m.sizesBody))
 	m.add(m.drawerButton("Advanced: sync interval, VMs at once, bandwidth, test network", m.advancedBody))
 	m.add(m.drawerButton("Cutover actions: new addresses, DNS records, services, a command and scripts", m.cutoverBody))
 }
@@ -399,6 +391,21 @@ func mediaShort(p string) string {
 		return strings.TrimSpace(p[i+1:])
 	}
 	return p
+}
+
+// sizeTitle is the fold's name with how many sizes were changed.
+func (m *NewMigration) sizeTitle() string {
+	changed := 0
+	for _, vm := range m.pickedVMs() {
+		if m.sizes[vm.ID] != nil {
+			changed++
+		}
+	}
+	t := "Size on Hyper-V: memory and processors"
+	if changed > 0 {
+		t += " (" + strconv.Itoa(changed) + " changed)"
+	}
+	return t
 }
 
 // sizesBody is nwSizesFold's table.
@@ -418,7 +425,8 @@ func (m *NewMigration) sizesBody() ui.Widget {
 		}
 		var curL *ui.Label
 		curL = sizeCell(cur)
-		btn := ui.SecondaryButton(label, "", func() {
+		var btn *ui.Button
+		btn = ui.SecondaryButton(label, "", func() {
 			server := ""
 			if m.inv != nil {
 				server = m.inv.Inventory.Server
@@ -426,10 +434,15 @@ func (m *NewMigration) sizesBody() ui.Widget {
 			OpenSizeWindow(m.ctx, m.api, m.Post, SizeOpen{VM: vm.ID, Name: vm.Name, Server: server, Size: m.sizes[vm.ID], Source: &SizeSource{MemoryMB: vm.MemoryMB, CPUs: cpus}, OnSave: func(s *VMSize) {
 				if s != nil {
 					m.sizes[vm.ID] = s
-					curL.Text = SizeText(s)
+					curL.Text, btn.Text = SizeText(s), "Change…"
 				} else {
 					delete(m.sizes, vm.ID)
-					curL.Text = "Same as now"
+					curL.Text, btn.Text = "Same as now", "Change size…"
+				}
+				// The panel stays open, and says what is so now.
+				m.render()
+				if m.fold != nil {
+					m.fold.SetTitle(m.sizeTitle())
 				}
 				m.relayout()
 			}})

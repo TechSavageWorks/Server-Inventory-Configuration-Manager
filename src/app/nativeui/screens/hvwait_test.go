@@ -30,7 +30,17 @@ func TestHvWaits(t *testing.T) {
 	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), j)
 	u.Resize(ui.Size{W: 1366, H: 768})
 	j.load()
-	q.drain(func() bool { return !j.hvw.Hidden })
+	q.drain(func() bool { return !j.hvLine.wrap.Hidden })
+	// Jobs shows one line only; the account is asked for in a window.
+	u.Layout()
+	if got := j.hvLine.text.Text; got != "Not connected to HV02, so the plans that use it can’t copy." || j.hvLine.open.Text != "Connect…" || j.hvLine.Bounds.H > 52 {
+		t.Fatal(got, j.hvLine.Bounds)
+	}
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "jobs-hv-line")
+	j.hvLine.open.OnClick()
+	if j.hvLine.dlg == nil || len(u.Overlays()) != 1 {
+		t.Fatal("no window")
+	}
 	got := hbTexts(j.hvw)
 	for _, want := range []string{"Connect to the Hyper-V host HV02 so the plans that use it can copy", "2 plans copy to HV02.", "Connect as", "Connect and sync"} {
 		if !strings.Contains(got, want) {
@@ -54,4 +64,17 @@ func TestHvWaits(t *testing.T) {
 		t.Fatal(b)
 	}
 	q.drain(func() bool { return strings.HasPrefix(p.status.Text, "Connecting. The plans copy") })
+	// While it connects the line says so, and the window closes once no host waits.
+	j.hvw.set([]HvWaitNow{{Host: "HV02", Connecting: true}}, SignInState{})
+	if j.hvLine.text.Text != "Connecting to HV02…" || !j.hvLine.open.Hidden || j.hvLine.dlg == nil {
+		t.Fatal(j.hvLine.text.Text, j.hvLine.open.Hidden)
+	}
+	j.hvw.set([]HvWaitNow{{Host: "HV01"}, {Host: "HV02"}, {Host: "HV03"}}, SignInState{})
+	if got := j.hvLine.text.Text; got != "Not connected to HV01, HV02 and 1 more, so the plans that use them can’t copy." {
+		t.Fatal(got)
+	}
+	j.hvw.set(nil, SignInState{})
+	if !j.hvLine.wrap.Hidden || j.hvLine.dlg != nil {
+		t.Fatal("still open")
+	}
 }

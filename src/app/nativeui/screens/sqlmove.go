@@ -332,6 +332,8 @@ type SqlMove struct {
 	plansSig string
 	planPick map[string]map[string]bool
 	paneKey  string
+	// paneOne has a clicked row shown while others are ticked (sqPaneOne).
+	paneOne  bool
 	scroll   *ui.Scroll
 	openPlan planPick
 	cards    map[string]ui.Widget

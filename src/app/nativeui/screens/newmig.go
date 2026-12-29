@@ -423,6 +423,8 @@ type NewMigration struct {
 
 	card    *ui.ToolCard
 	stepper *ui.Stepper
+	// fold is the open side panel of How (openFold).
+	fold    *ui.Drawer
 	body    *ui.Box
 	scroll  *ui.Scroll
 	foot    *ui.WizardFooter

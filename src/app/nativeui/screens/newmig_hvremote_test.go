@@ -146,6 +146,37 @@ func TestNewMigrationRemoteHost(t *testing.T) {
 	if m.step != 1 || sel == nil || !strings.HasPrefix(sel.Label, "Switch for ") || sel.Bounds.Y < m.scroll.Bounds.Y || sel.Bounds.Bottom() > m.scroll.Bounds.Bottom() {
 		t.Fatal("not at the networks", m.step, sel)
 	}
+	// A size chosen in the side panel: the panel stays, with the new count.
+	m.openFold(m.sizeTitle(), m.sizesBody)
+	fold := m.fold
+	press := func(w ui.Widget, text string) bool {
+		var hit *ui.Button
+		ui.Walk(w, func(w ui.Widget) bool {
+			if b, ok := w.(*ui.Button); ok && hit == nil && b.Text == text {
+				hit = b
+			}
+			return true
+		})
+		if hit != nil {
+			hit.OnClick()
+		}
+		return hit != nil
+	}
+	if !press(fold, "Change size…") {
+		t.Fatal("no size button")
+	}
+	u.Focus().(*ui.TextField).SetValue("3")
+	if !press(u.Overlays()[len(u.Overlays())-1].Widget, "Use this size") {
+		t.Fatal("no Use this size")
+	}
+	if m.fold != fold || !strings.HasSuffix(fold.Title, "(1 changed)") || !press(fold, "Change…") {
+		t.Fatal(m.fold == fold, fold.Title)
+	}
+	for len(u.Overlays()) > 0 {
+		o := u.Overlays()
+		o[len(o)-1].Dismiss()
+	}
+	m.sizes = map[string]*VMSize{}
 	m.node, m.copyRoot = "HVN1", `C:\ClusterStorage\Volume1\Migrations`
 	m.net["VM Network"] = &nwNet{Set: true}
 	m.net["VM Network"].Kept = true
