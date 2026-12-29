@@ -1050,7 +1050,7 @@ func TestAllServersTellsARefusedCutoverApart(t *testing.T) {
 	if got := asPlanRow(mbPlanView{}, view, now); got.StateText != "Cutover did not start" || !strings.HasPrefix(got.Reason, "TINY1 cannot start") {
 		t.Errorf("got %q, %q", got.StateText, got.Reason)
 	}
-	if s := mbSummarize(&mbPlan{VMs: []*mbVM{&view.mbVM, {State: mbFailed, Error: "no answer"}}}); s.Failed != 2 || s.NotStarted != 1 {
+	if s := mbSummarize(&mbPlan{VMs: []*mbVM{&view.mbVM, {State: mbFailed, Error: "no answer"}, {State: mbFailed, Error: "a disk is larger now", CutoverWhy: "a disk is larger now"}}}); s.Failed != 3 || s.NotStarted != 1 || s.Stopped != 1 {
 		t.Errorf("summary %+v", s)
 	}
 	if got := mbRollbackText(&mbRollback{At: now, NewName: "TINY1", Message: "The old VM TINY1" + rbLeftOff + "."}); !strings.Contains(got, "the old VM was left off, as chosen and the new VM TINY1 is off") {

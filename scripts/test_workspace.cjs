@@ -8120,6 +8120,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   // Skipped is not done (rule 605).
   f.plans.cutovers[0].steps[1].state='skipped';await f.page.waitForFunction(()=>/1 done, 1 skipped\./.test(document.querySelector('#asPane [data-ac-step="cx"]').textContent)&&/Cutover actions done, 1 skipped/.test(document.querySelector('#asPane [data-cx-status="APP01"]').textContent),null,{timeout:15000});
   assert.equal(await f.page.locator('#asPane [data-cx-status="APP01"] .vm-fixup-head').first().evaluate(e=>e.firstChild.classList.contains('run-attention')),true);
+  assert.equal(await f.page.locator('#asPane [data-ac-step="cx"]').getAttribute('data-ac-state'),'skip','no green mark when a step was skipped');
   f.plans.cutovers[0].steps[0].state='skipped';await f.page.waitForFunction(()=>document.querySelector('#asPane [data-ac-step="cx"]').getAttribute('data-ac-state')==='skip'&&/Cutover actions skipped/.test(document.querySelector('#asPane [data-cx-status="APP01"]').textContent),null,{timeout:15000});
   await layoutAt(f,'cutover actions');
  }finally{await f.close();}});
@@ -10025,6 +10026,10 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(reads[1].startsWith('Full read')&&!reads[1].includes('changed,'),reads[1]);
   assert((await f.page.locator('#asPane .mp-why').textContent()).includes('reset tracking'),'a full read says why');
   assert((await f.page.locator('#mpAdvice').textContent()).startsWith('1 VM(s) failed'));
+  // A cutover that stopped before the shutdown isn't a failed VM here either (fault 231).
+  {const p0=f.plans.plans.find(p=>p.summary.failed);p0.summary.stopped=1;
+   await f.page.waitForFunction(()=>document.querySelector('#mpAdvice').textContent.startsWith('A cutover stopped before the old VM was shut down, so the old VM keeps running.')&&/Cutover stopped/.test(document.querySelector('#mpPlanList').textContent)&&!/failed/i.test(document.querySelector('#mpPlanList').textContent),null,{timeout:15000});
+   delete p0.summary.stopped;await f.page.waitForFunction(()=>document.querySelector('#mpAdvice').textContent.startsWith('1 VM(s) failed'),null,{timeout:15000});}
   await mpPick(f,'APP01');await mpCutForm(f);assert.deepEqual(await inlineActionForms(f.page),[],'cutover options open in their own window');assert((await f.page.locator('#mpCutWhy').textContent()).startsWith('Type the plan name'));
   await f.page.locator('#mpConfirm').fill('wave 1');assert(!await f.page.locator('#mpCutNow').isDisabled());assert(await f.page.locator('#mpCutSchedule').isDisabled(),'schedule needs a time');
   assert(await f.page.locator('#mpCutNow').evaluate(b=>b.classList.contains('primary-button')));
