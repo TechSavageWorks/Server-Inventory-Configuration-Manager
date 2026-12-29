@@ -107,3 +107,48 @@ func TestRolledBackVMHasNoRenameWindow(t *testing.T) {
 		t.Fatal("a second roll back is not recorded")
 	}
 }
+
+// The plan's present choice for the old VM's name counts, not the one of the
+// cutover, because the plan's page shows the present one (rule 603).
+func TestTheOldVMsNameFollowsThePlan(t *testing.T) {
+	runner, _ := mbTestRunner(t, &mbFakeTarget{})
+	plan, err := runner.Create("Wave 1", "vc.example.com", mbSettings{SyncMinutes: 30, Concurrency: 1, KeepSourceName: true}, mbVMs("SQL01", "APP01"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const id = "4F6C1D6E-2B1A-4C55-9D3E-0F1E2D3C4B5A"
+	runner.mu.Lock()
+	plan.VMs[0].State, plan.VMs[0].HyperVID = mbDone, id
+	runner.mu.Unlock()
+	record := func(keep bool, planName, newID string) rbRecord {
+		return rbRecord{ID: "r1", Name: "SQL01", Plan: planName, State: rbStateReady, Source: rbSource{Kind: "hyperv", VMID: "vm-1", Name: "SQL01", KeepName: keep}, New: rbNew{Kind: "hyperv", ID: newID}}
+	}
+	list := []rbRecord{record(true, "Wave 1", strings.ToLower(id))}
+	if got := runner.NamesWanted(list); !got[0].Source.KeepName {
+		t.Fatal("the plan keeps the name")
+	}
+	runner.mu.Lock()
+	plan.Settings.KeepSourceName = false
+	runner.mu.Unlock()
+	if got, _ := fxRenameCandidate(runner.NamesWanted(list), "SQL01"); got == nil {
+		t.Error("the plan was changed to renaming, but the old VM keeps its name")
+	}
+	if !list[0].Source.KeepName {
+		t.Error("the caller's records were changed")
+	}
+	for _, other := range []rbRecord{record(true, "", id), record(true, "Wave 1", "11111111-2222-3333-4444-555555555555")} {
+		if got := runner.NamesWanted([]rbRecord{other}); !got[0].Source.KeepName {
+			t.Errorf("a cutover without a plan VM keeps its own choice: %+v", other)
+		}
+	}
+	var none *mbRunner
+	if got := none.NamesWanted(list); len(got) != 1 || !got[0].Source.KeepName {
+		t.Error("without plans the records stay as they are")
+	}
+	if got := runner.NewVMs(plan.ID, nil); len(got) != 1 || got[0] != id {
+		t.Errorf("new VMs of the plan: %v", got)
+	}
+	if got := runner.NewVMs(plan.ID, []string{plan.VMs[1].ID}); len(got) != 0 {
+		t.Errorf("APP01 has no new VM yet: %v", got)
+	}
+}

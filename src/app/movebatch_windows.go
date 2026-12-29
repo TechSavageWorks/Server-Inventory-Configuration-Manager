@@ -1433,6 +1433,15 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 			fail(http.StatusBadRequest, "Choose the VMs to take out of the plan.")
 			return
 		}
+		// The roll back still writes its result to the plan (rule 603).
+		for _, newVM := range runner.NewVMs(input.ID, input.VMIDs) {
+			if err = a.rollingBack(newVM); err != nil {
+				break
+			}
+		}
+		if err != nil {
+			break
+		}
 		if err = runner.Remove(input.ID, input.VMIDs); err == nil {
 			a.forgetMoveTransfers(input.VMIDs)
 		}
@@ -1449,6 +1458,14 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 					ids = append(ids, vm.ID)
 				}
 			}
+		}
+		for _, newVM := range runner.NewVMs(input.ID, nil) {
+			if err = a.rollingBack(newVM); err != nil {
+				break
+			}
+		}
+		if err != nil {
+			break
 		}
 		if err = runner.Remove(input.ID, nil); err == nil {
 			a.forgetMoveTransfers(ids)

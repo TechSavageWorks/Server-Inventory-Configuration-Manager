@@ -12651,6 +12651,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function sdPlanMode(m){var pane=byId('tabPlans');if(pane){pane.setAttribute('data-pd-mode',m);}}
   // The plan of the row last chosen by hand: the toolbar's Plan settings opens it once, a later choice in the drawer wins (rule 596).
   var sdHandPlan='';
+  // Without such a choice: the plan all rows on the screen belong to, or '' (rule 603).
+  function sdShownPlan(){var l=asShown(),id=l.length&&l[0].kind==='plan'?l[0].plan||'':'';return id&&l.every(function(r){return r.kind==='plan'&&r.plan===id;})?id:'';}
   function sdPaneDrawer(id,own){var t=tools[id];if(!t){return;}var pane=byId(t.pane);if(!pane){return;}
     if(sdPd.id===id){return;}sdPaneDrawerClose();if(id==='plans'){sdPlanMode('settings');}
     if(activeTop!=='migration'||activeTool.migration!=='servers'){showTool('servers');}
@@ -12658,7 +12660,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var m=document.createComment('drawer');pane.parentNode.insertBefore(m,pane);sdPd.home=m;sdPd.id=id;
     sdPdTop();document.body.appendChild(pane);pane.classList.add('active','sd-pane-drawer');document.body.classList.add('sd-pd-open');
     Array.prototype.forEach.call(document.querySelectorAll('[data-sd-drawer]'),function(b){b.setAttribute('aria-pressed',b.getAttribute('data-sd-drawer')===id?'true':'false');});
-    activeTool.migration=id;activeTab=t.legacy||id;if(id==='plans'&&own){if(sdHandPlan&&(!mpState||vmArr(mpState.plans).some(function(p){return p.id===sdHandPlan;}))){mpSelected=sdHandPlan;}sdHandPlan='';}if(id==='plans'&&mpState&&mpIsAll()&&vmArr(mpState.plans).length){mpSelected=mpState.plans[0].id;}renderToolWorks(id);renderActivity();if(typeof placeSave==='function'){placeSave();}if(id==='plans'){mpOpen();}if(id==='history'&&typeof mhOpen==='function'){mhOpen();}
+    activeTool.migration=id;activeTab=t.legacy||id;if(id==='plans'&&own){var hp=sdHandPlan||sdShownPlan();if(hp&&(!mpState||vmArr(mpState.plans).some(function(p){return p.id===hp;}))){mpSelected=hp;}sdHandPlan='';}if(id==='plans'&&mpState&&mpIsAll()&&vmArr(mpState.plans).length){mpSelected=mpState.plans[0].id;}renderToolWorks(id);renderActivity();if(typeof placeSave==='function'){placeSave();}if(id==='plans'){mpOpen();}if(id==='history'&&typeof mhOpen==='function'){mhOpen();}
     var c=pane.querySelector('.sd-pd-close');if(c){try{c.focus({preventScroll:true});}catch(e){}}}
   (function(){var o=showTool;showTool=function(id){if(id==='plans'||id==='history'){sdPaneDrawer(id);return;}sdPaneDrawerClose();return o.apply(this,arguments);};
     var p=showToolPane;showToolPane=function(id){if(id==='plans'||id==='history'){activeTool.migration='servers';sdPaneDrawerClose();p.call(this,'servers');sdPaneDrawer(id);return;}sdPaneDrawerClose();return p.call(this,id);};
@@ -43726,7 +43728,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
           ccB.addEventListener('click',function(){cutAtForget('mpCutAt');mpPost({action:'cancelCutover',id:p.id,vmIds:[v.id]},st);});
           sa.appendChild(ccB);
         }
-        if(!mpIsAll()||o.jobs){
+        var rbV=rbFor(v.name);
+        if((!mpIsAll()||o.jobs)&&!(v.state==='done'&&rbV&&rbV.state==='running')){
           var rmB=el('button','secondary-button danger-button','Take out of the plan');rmB.type='button';rmB.disabled=mpBusy;rmB.setAttribute('data-dp-order','90');
           rmB.addEventListener('click',function(){mpPost({action:'remove',id:p.id,vmIds:[v.id]},st,function(err){if(!err){delete mpRowsChosen[mpKey(v)];}});});
           sa.appendChild(rmB);
@@ -43756,10 +43759,11 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function mpCxVMs(p){return vmArr(p.vms).filter(function(v){return v.state!=='done';}).map(function(v){return mpInvVM(v.id)||{id:v.id,name:v.name,nics:[]};});}
   function mpRenderCutover(p){
     var saved=(p.settings||{}).cutoverActions||null,sig=JSON.stringify(saved)+'|'+vmArr(p.vms).filter(function(v){return v.state!=='done';}).map(function(v){return v.id;}).join(',');
+    var vms=mpCxVMs(p);byId('mpCutoverButton').classList.toggle('hidden',!vms.length);
     if(mpCx.id===p.id&&mpCx.sig===sig){return;}
     mpCx={id:p.id,sig:sig,c:cxFromSettings(saved)};
-    var body=byId('mpCutoverBody');body.textContent='';var vms=mpCxVMs(p);
-    byId('mpCutoverButton').classList.toggle('hidden',!vms.length);if(!vms.length&&byId('mpCutover').open){byId('mpCutover').close();}// Nothing left to set once every VM is cut over.
+    var body=byId('mpCutoverBody');body.textContent='';
+    if(!vms.length&&byId('mpCutover').open){byId('mpCutover').close();}// Nothing left to set once every VM is cut over.
     if(!vms.length){body.appendChild(el('p','vm-note','Every VM of this plan is cut over.'));byId('mpCutoverSave').disabled=true;return;}
     byId('mpCutoverSave').disabled=false;
     cxEditor(body,mpCx.c,{prefix:'mpCx',vms:vms,server:p.server});

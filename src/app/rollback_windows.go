@@ -672,7 +672,8 @@ func (a *application) markSourceAfterFixup(name string) {
 	if err != nil {
 		return
 	}
-	rec, why := fxRenameCandidate(list, name)
+	runner, _ := a.mbRunner()
+	rec, why := fxRenameCandidate(runner.NamesWanted(list), name)
 	// The sign-in of the old VM's own server, whichever tab holds it.
 	server, user, password, thumbprint := "", "", "", ""
 	var kvmSession *kvmSession
@@ -715,7 +716,7 @@ func (a *application) markSourceAfterFixup(name string) {
 	if list, err = store.List(); err != nil {
 		return
 	}
-	if now, _ := fxRenameCandidate(list, name); now == nil || now.ID != rec.ID {
+	if now, _ := fxRenameCandidate(runner.NamesWanted(list), name); now == nil || now.ID != rec.ID {
 		return
 	}
 	target := rec.New.Host

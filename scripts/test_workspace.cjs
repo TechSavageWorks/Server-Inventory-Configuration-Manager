@@ -5582,8 +5582,10 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   f.state.targetCheckpoints[0].busy='';f.state.vmware.fixups=[{vm:'APP01',hyperVId:'4f6c1d6e-2b1a-4c55-9d3e-0f1e2d3c4b5a',host:'HV02',via:'the VM',state:'failed',message:'APP01 was not fixed up.',started:new Date().toISOString()}];
   const offers='[data-vm-fixup-run],[data-vm-fixup-offline],[data-vm-fixup-mark],[data-tc-remove],[data-tc-restore]';
   await f.page.waitForFunction(q=>document.querySelectorAll('#asPane [data-ac="APP01"] :is('+q+')').length>=4,offers,{timeout:15000});
+  const takeOut=()=>f.page.evaluate(()=>[...document.querySelectorAll('#asPane button')].filter(b=>/^Take out of the plan/.test(b.textContent)).length);assert(await takeOut()>0,'Take out of the plan is offered');
   f.state.vmware.rollback={running:'r1',serial:9,records:[{id:'r1',name:'APP01',method:'plan',plan:'Wave 1',state:'running',cutoverAt:'2026-11-28T08:45:00Z',planned:[],steps:[],window:'',dataWarning:'',source:{kind:'vmware',server:'vc01.example.com',vmId:'vm-app01',name:'APP01'},new:{kind:'hyperv',id:'4f6c1d6e-2b1a-4c55-9d3e-0f1e2d3c4b5a',name:'APP01',host:'HV02'}}]};
   await f.page.waitForFunction(q=>{const p=document.querySelector('#asPane [data-ac="APP01"]');return p&&p.querySelectorAll(q).length===0;},offers,{timeout:15000});
+  assert.equal(await takeOut(),0,'a VM is not taken out of its plan during its roll back (rule 603)');
   f.state.vmware.rollback={running:'',serial:10,records:[]};f.state.vmware.fixups=[];
   // A Hyper-V VM without a fix-up: the old VM is renamed only after Mark as fixed up, and the pane says so.
   const pv=f.plans.plans[0];pv.settings={fixUp:false,node:'HV02'};pv.vms[0].source='hyperv';delete pv.vms[0].oldVM;
@@ -15638,6 +15640,10 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
    await f.page.waitForFunction(id=>{const b=document.querySelector('#mpPlanList [aria-pressed="true"]');return b&&b.getAttribute('data-mp-plan')===id;},p);
    await f.page.keyboard.press('Escape');await f.page.waitForSelector('#tabPlans.sd-pane-drawer',{state:'detached'});
   }
+  // Without a choice by hand it opens the plan of the only rows shown (rule 603).
+  await f.page.locator('#asSearch').fill('APP-p2');await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr[data-dp-id]').length===1);
+  await f.page.locator('#asToolbar [data-sd-drawer="plans"]').click();await f.page.waitForSelector('#tabPlans.sd-pane-drawer.active');
+  await f.page.waitForFunction(()=>{const b=document.querySelector('#mpPlanList [aria-pressed="true"]');return b&&b.getAttribute('data-mp-plan')==='p2';});
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Plan settings count tiles filter the Jobs list',async()=>{const f=await fixture(browser);try{
@@ -15658,6 +15664,11 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await f.page.setViewportSize({width:1024,height:768});
   const cut=await f.page.locator('#mpSummary .mp-stat').evaluateAll(l=>l.filter(x=>{const s=x.querySelector('span'),r=s.getBoundingClientRect(),b=x.getBoundingClientRect(),g=document.createRange();g.selectNodeContents(s);const t=g.getBoundingClientRect();return t.right>b.right+0.5||t.bottom>b.bottom+0.5||(getComputedStyle(s).overflow!=='visible'&&s.scrollWidth>s.clientWidth);}).map(x=>x.textContent));
   assert.deepEqual(cut,[],'every count tile shows its whole label at 1024x768');
+  // Nothing is left to set once every VM is cut over, also after the next drawings (rule 603).
+  await f.page.locator('#mpPlanPick').click();await f.page.locator('#mpPlanList [data-mp-plan="p2"]').click();await f.page.waitForFunction(()=>/^Wave 2/.test(document.querySelector('#mpDetailTitle').textContent));
+  assert.equal(await f.page.evaluate(async()=>{let seen=0;for(let i=0;i<40;i++){if(!document.querySelector('#mpCutoverButton').classList.contains('hidden')){seen++;}await new Promise(r=>setTimeout(r,100));}return seen;}),0,'Cutover actions stays away');
+  await f.page.locator('#mpPlanPick').click();await f.page.locator('#mpPlanList [data-mp-plan="p1"]').click();await f.page.waitForFunction(()=>/^Wave 1/.test(document.querySelector('#mpDetailTitle').textContent));
+  assert(!(await f.page.locator('#mpCutoverButton').getAttribute('class')).split(' ').includes('hidden'),'and is there for a plan with work left');
   if(process.env.SIMM_LM_SHOT){await f.page.screenshot({path:process.env.SIMM_LM_SHOT+'/plan-tiles.png'});}
   await f.page.setViewportSize({width:1440,height:900});
   assert(/No VM of this plan is failed/.test(await tile('failed').getAttribute('title')||''),'a count of 0 says why');
