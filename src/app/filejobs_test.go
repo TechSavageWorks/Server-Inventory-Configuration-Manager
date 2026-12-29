@@ -1838,3 +1838,29 @@ func ffDNSJob(t *testing.T, fake *ffFake) (*ffRunner, string) {
 	_ = r.RunSync(saved.ID)
 	return r, saved.ID
 }
+
+// Rule 601: a first copy cut off by closing the application goes on by itself,
+// so it is no new job; one a person stopped waits for them.
+func TestFolderJobFirstCopyCutOffIsNotNew(t *testing.T) {
+	job := func(status string, unfinished bool) ffJob {
+		return ffJob{Items: []ffItem{{Status: "done"}, {Status: status, Unfinished: unfinished}}}
+	}
+	for _, c := range []struct {
+		j    ffJob
+		want string
+	}{{job("waiting", true), "seeding"}, {job("canceled", true), "new"}, {job("", false), "new"}} {
+		if got := ffStateOf(c.j, nil, false); got != c.want {
+			t.Errorf("%+v: %s, want %s", c.j.Items[1], got, c.want)
+		}
+	}
+	paused := job("waiting", true)
+	paused.Paused = true
+	if got := ffStateOf(paused, nil, false); got != "paused" {
+		t.Errorf("a paused job: %s", got)
+	}
+	done := job("waiting", true)
+	done.LastSync = time.Now()
+	if got := ffStateOf(done, nil, false); got != "insync" {
+		t.Errorf("a later copy: %s", got)
+	}
+}

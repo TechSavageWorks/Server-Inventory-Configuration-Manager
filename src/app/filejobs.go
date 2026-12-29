@@ -1175,6 +1175,21 @@ type ffJobView struct {
 	TotalFiles uint64 `json:"totalFiles"`
 }
 
+// ffFirstCopyCut says whether the first copy stopped with the application and
+// goes on by itself (rule 601). A copy a person stopped leaves its folders
+// canceled, not waiting.
+func ffFirstCopyCut(j ffJob) bool {
+	if !j.LastSync.IsZero() {
+		return false
+	}
+	for _, it := range j.Items {
+		if it.Unfinished && it.Status == "waiting" {
+			return true
+		}
+	}
+	return false
+}
+
 // ffStateOf is a job's one state.
 func ffStateOf(j ffJob, a *ffActivity, needsPass bool) string {
 	switch {
@@ -1204,6 +1219,8 @@ func ffStateOf(j ffJob, a *ffActivity, needsPass bool) string {
 		return "paused"
 	case j.LastError != "":
 		return "failed"
+	case ffFirstCopyCut(j):
+		return "seeding"
 	case j.LastSync.IsZero():
 		return "new"
 	}
