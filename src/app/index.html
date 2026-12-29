@@ -42908,6 +42908,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function szClose(){clearTimeout(sz.timer);var d=byId('szDialog');if(d.close){d.close();}else{d.removeAttribute('open');}}
   function szCheck(now){
     clearTimeout(sz.timer);var size=szRead(),warn=byId('szWarn');
+    // What it says about the size is about the last one that was allowed.
+    warn.style.visibility=size.error?'hidden':'';
     if(size.error){byId('szWhy').textContent=size.error;byId('szSave').disabled=true;return;}
     byId('szWhy').textContent='';byId('szSave').disabled=false;var seq=++sz.seq;
     sz.timer=setTimeout(function(){

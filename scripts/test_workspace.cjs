@@ -8017,7 +8017,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    // The size comes with an answer after the dialog has opened.
    await f.page.waitForFunction(()=>document.querySelector('#szSource').textContent.includes('Now'),null,{timeout:10000});
    // A size Start would refuse can't be saved (fault 241).
-   for(const [mem,ok] of [['0.25',false],['0.5',true],['12289',false]]){await f.page.locator('#szMemory').fill(mem);assert.equal(await f.page.locator('#szSave').isDisabled(),!ok,mem+' GB');if(!ok){assert(/between 0\.5 GB and 12,288 GB/.test(await f.page.locator('#szWhy').innerText()));assert.equal(await f.page.locator('#szWhy').evaluate(e=>getComputedStyle(e).color),'rgb(155, 44, 34)','in red');}}
+   for(const [mem,ok] of [['0.25',false],['0.5',true],['12289',false]]){await f.page.locator('#szMemory').fill(mem);assert.equal(await f.page.locator('#szSave').isDisabled(),!ok,mem+' GB');if(!ok){assert(/between 0\.5 GB and 12,288 GB/.test(await f.page.locator('#szWhy').innerText()));assert.equal(await f.page.locator('#szWarn').evaluate(e=>getComputedStyle(e).visibility),'hidden','nothing about an earlier size');assert.equal(await f.page.locator('#szWhy').evaluate(e=>getComputedStyle(e).color),'rgb(155, 44, 34)','in red');}}
    await f.page.locator('#szMemory').fill('8');await f.page.locator('#szCpus').fill('2');await f.page.locator('#szSave').click();await f.page.locator('#szDialog').waitFor({state:'hidden'});
    assert((await f.page.locator('[data-nw-size-row="vm-sql01"]').innerText()).includes('8.0 GB of memory, 2 processors'),'the chosen size shows in the list');
    assert((await f.page.locator('#nwSizes summary').innerText()).includes('1 changed'));}
