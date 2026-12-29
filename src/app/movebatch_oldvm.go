@@ -171,9 +171,9 @@ type mbOldVMCheck struct {
 }
 
 // mbOldVMDue says whether a cut-over VM's old VM should be read now.
-func mbOldVMDue(plan *mbPlan, vm *mbVM, now time.Time) bool {
+func mbOldVMDue(plan *mbPlan, vm *mbVM, now time.Time, hypervWait time.Duration) bool {
 	if vm.Source == vmSourceHyperV {
-		return hypervOldVMDue(vm, now)
+		return hypervOldVMDue(vm, now, hypervWait)
 	}
 	if vm.State != mbDone || vm.CutOver.IsZero() || now.Sub(vm.CutOver) > mbOldVMCheckFor {
 		return false
@@ -201,12 +201,20 @@ func (r *mbRunner) OldVMsDue(server string, force bool) []mbOldVMCheck {
 	defer r.mu.Unlock()
 	now := r.now()
 	out := []mbOldVMCheck{}
+	watched := 0
+	for _, plan := range r.plans {
+		for _, vm := range plan.VMs {
+			if vm.Source == vmSourceHyperV && hypervOldVMDue(vm, now, 0) {
+				watched++
+			}
+		}
+	}
 	for _, plan := range r.plans {
 		if server != "" && !strings.EqualFold(plan.Server, server) {
 			continue
 		}
 		for _, vm := range plan.VMs {
-			if vm.State != mbDone || vm.Source == vmSourceHyperV && mbRolledBackHeld(vm) || !(force || mbOldVMDue(plan, vm, now)) {
+			if vm.State != mbDone || vm.Source == vmSourceHyperV && mbRolledBackHeld(vm) || !(force || mbOldVMDue(plan, vm, now, hypervOldVMWait(watched))) {
 				continue
 			}
 			out = append(out, mbOldVMCheck{Plan: plan.ID, Server: plan.Server, Settings: mbSettingsFor(plan.Settings, vm), VMID: vm.ID, Name: vm.Name})

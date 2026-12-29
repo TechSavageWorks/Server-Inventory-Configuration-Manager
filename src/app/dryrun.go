@@ -178,10 +178,12 @@ func (vm drVM) finalBytes(syncMinutes int) int64 {
 }
 
 // readsWhole says that the last round had to read the whole disks for a reason
-// that stays, so the final copy does too. The page has the same test
-// (vmWholeText).
+// that stays, so the final copy does too: Hyper-V's version is named after
+// every such round, whatever its mode, because only a first copy is "full"
+// and a later one that reads everything is "delta". The page has the same
+// test (vmWholeText).
 func (vm *mbVM) readsWhole() bool {
-	return vm.Source == vmSourceHyperV && vm.LastMode == "full" && (vm.Rounds >= 2 || strings.Contains(vm.LastWhy, "configuration version"))
+	return vm.Source == vmSourceHyperV && (strings.Contains(vm.LastWhy, "configuration version") || vm.LastMode == "full" && vm.Rounds >= 2)
 }
 
 // hypervReadsWhole says that Hyper-V keeps no change tracking for the VM: it
