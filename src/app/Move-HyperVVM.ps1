@@ -1,5 +1,5 @@
 param(
-    [Parameter(Mandatory = $true)][ValidateSet('State', 'GuestNetwork', 'Checkpoint', 'TrackingCheckpoint', 'KeepReferencePoint', 'DiskChanges', 'RemoveReferencePoint', 'RemoveCheckpoint', 'Shutdown', 'Start', 'TurnOff', 'Rename', 'RestoreName')][string]$Mode,
+    [Parameter(Mandatory = $true)][ValidateSet('State', 'GuestNetwork', 'Checkpoint', 'TrackingCheckpoint', 'KeepReferencePoint', 'DiskChanges', 'RemoveReferencePoint', 'RemoveCheckpoint', 'Shutdown', 'Start', 'TurnOff', 'Rename', 'RestoreName', 'HoldStart')][string]$Mode,
     [Parameter(Mandatory = $true)][string]$VMId,
     [string]$ComputerName = '',
     [string]$CheckpointId = '',
@@ -11,6 +11,7 @@ param(
     [string]$NewName = '',
     [string]$NoteBase64 = '',
     [string]$ExpectNoteBase64 = '',
+    [switch]$PutStartBack,
     [Parameter(Mandatory = $true)][string]$ResultPath
 )
 
@@ -25,7 +26,9 @@ param(
 # old VM again (Start, only when its ID and -VMName still match). Once the
 # new VM is fixed up, Rename gives the old VM, powered off and still named
 # -VMName, the MIGRATED name and note (fixup_mark.go); RestoreName puts the
-# name back, and the note only while it is still the one Rename wrote. The
+# name back, and the note only while it is still the one Rename wrote.
+# HoldStart stops the old VM, powered off after its cutover, from starting
+# with its host, and Start -PutStartBack undoes that. The
 # notes travel as base64 because they hold line breaks. State, GuestNetwork
 # and DiskChanges only read. It uses WMI (root\virtualization\v2) with the
 # account running it, locally or on -ComputerName, and needs no Hyper-V
@@ -151,18 +154,82 @@ function Assert-NoOwnCheckpoint {
     }
 }
 
+# kept settings: begin
+# What a new VM takes over from the old one besides its size, disks and
+# networks (hyperv_kept.go). The same text is in Read-HyperVHost.ps1, which
+# reads with CIM, and in Move-HyperVVM.ps1, which reads with WMI.
+function Get-KeptSettings {
+    param($Setting, $Processor, $TimeSync, $Disks)
+    $kept = @{ startAction = 0; startDelay = 0; stopAction = 0; cpuReserve = 0; cpuLimit = 0; cpuWeight = 0; cpuCompatible = $false; cpuOlder = $false; nested = $false; timeSyncOff = $false; diskLimits = $false; notes = '' }
+    if ($Setting) {
+        $kept.startAction = [int]$Setting.AutomaticStartupAction
+        $kept.stopAction = [int]$Setting.AutomaticShutdownAction
+        $delay = $Setting.AutomaticStartupActionDelay
+        if ($delay -is [TimeSpan]) { $kept.startDelay = [int]$delay.TotalSeconds }
+        elseif ([string]$delay -match '^(\d{8})(\d{2})(\d{2})(\d{2})\.\d+:') { $kept.startDelay = [int]$Matches[1] * 86400 + [int]$Matches[2] * 3600 + [int]$Matches[3] * 60 + [int]$Matches[4] }
+        $kept.notes = (@($Setting.Notes) | Where-Object { $_ }) -join "`n"
+    }
+    if ($Processor) {
+        $kept.cpuReserve = [int]$Processor.Reservation
+        $kept.cpuLimit = [int]$Processor.Limit
+        $kept.cpuWeight = [int]$Processor.Weight
+        $kept.cpuCompatible = [bool]$Processor.LimitProcessorFeatures
+        $kept.cpuOlder = [bool]$Processor.LimitCPUID
+        $kept.nested = [bool]$Processor.ExposeVirtualizationExtensions
+    }
+    foreach ($item in @($TimeSync)) { if ($item -and [int]$item.EnabledState -eq 3) { $kept.timeSyncOff = $true } }
+    foreach ($item in @($Disks)) { if ($item -and ([int64]$item.IOPSLimit -gt 0 -or [int64]$item.IOPSReservation -gt 0)) { $kept.diskLimits = $true } }
+    return $kept
+}
+
+# The features of an adapter's port have IDs that start with the adapter's own.
+function Get-KeptPort {
+    param([string]$PortId, $Security, $Bandwidth, $Vlans)
+    $kept = @{ macSpoofing = $false; dhcpGuard = $false; routerGuard = $false; teaming = $false; priorityTag = $false; mirror = 0; maxBandwidth = 0; minBandwidth = $false; trunk = $false }
+    $prefix = $PortId + '\'
+    foreach ($item in @($Security)) {
+        if (-not $item -or -not ([string]$item.InstanceID).StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { continue }
+        $kept.macSpoofing = [bool]$item.AllowMacSpoofing
+        $kept.dhcpGuard = [bool]$item.EnableDhcpGuard
+        $kept.routerGuard = [bool]$item.EnableRouterGuard
+        $kept.teaming = [bool]$item.AllowTeaming
+        $kept.priorityTag = [bool]$item.AllowIeeePriorityTag
+        $kept.mirror = [int]$item.MonitorMode
+    }
+    foreach ($item in @($Bandwidth)) {
+        if (-not $item -or -not ([string]$item.InstanceID).StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { continue }
+        $kept.maxBandwidth = [int64]$item.Limit
+        $kept.minBandwidth = ([int64]$item.Reservation -gt 0 -or [int64]$item.Weight -gt 0)
+    }
+    foreach ($item in @($Vlans)) {
+        if (-not $item -or -not ([string]$item.InstanceID).StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { continue }
+        if ([int]$item.OperationMode -eq 2) { $kept.trunk = $true }
+    }
+    return $kept
+}
+# kept settings: end
+
+function Get-OptionalWmi {
+    param([string]$Class)
+    try { return Get-Wmi -Class $Class } catch { return @() }
+}
+
 # What the running VM reports about each adapter now, in the same form as
 # Read-HyperVHost.ps1.
 function Get-GuestNetwork {
     $vm = Get-VM
     $current = '^Microsoft:' + [regex]::Escape($VMId) + '\\'
     $configs = @(Get-Wmi -Class 'Msvm_GuestNetworkAdapterConfiguration')
+    $security = Get-OptionalWmi -Class 'Msvm_EthernetSwitchPortSecuritySettingData'
+    $bandwidth = Get-OptionalWmi -Class 'Msvm_EthernetSwitchPortBandwidthSettingData'
+    $vlans = Get-OptionalWmi -Class 'Msvm_EthernetSwitchPortVlanSettingData'
     $nics = @()
     foreach ($class in @('Msvm_SyntheticEthernetPortSettingData', 'Msvm_EmulatedEthernetPortSettingData')) {
         foreach ($port in @(Get-Wmi -Class $class | Where-Object { [string]$_.InstanceID -match $current })) {
             $nic = @{ name = [string]$port.ElementName; mac = [string]$port.Address; staticMac = [bool]$port.StaticMacAddress; legacy = ($class -like '*Emulated*'); addresses = @(); subnets = @(); gateways = @(); dns = @(); dhcp = $true; guestKnown = $false; port = '' }
             $portId = ([string]$port.InstanceID).Split('\')[-1]
             if (-not $nic.legacy) { $nic.port = [string]@($port.VirtualSystemIdentifiers)[0] }
+            $nic.kept = Get-KeptPort -PortId ([string]$port.InstanceID) -Security $security -Bandwidth $bandwidth -Vlans $vlans
             foreach ($config in @($configs | Where-Object { [string]$_.InstanceID -like ('*' + $portId) })) {
                 $nic.guestKnown = $true
                 $nic.dhcp = [bool]$config.DHCPEnabled
@@ -179,9 +246,39 @@ function Get-GuestNetwork {
         }
     }
     $report = @{ powerState = (Get-PowerState $vm); nics = $nics; cpus = 0; memoryMB = 0; dynamicMemory = $false; memoryMinMB = 0; memoryLimitMB = 0; memoryBuffer = 0; memoryWeight = 0 }
-    foreach ($item in @(Get-Wmi -Class 'Msvm_ProcessorSettingData' | Where-Object { [string]$_.InstanceID -match $current })) { $report.cpus = [int]$item.VirtualQuantity; break }
+    $ownProcessor = $null
+    foreach ($item in @(Get-Wmi -Class 'Msvm_ProcessorSettingData' | Where-Object { [string]$_.InstanceID -match $current })) { $report.cpus = [int]$item.VirtualQuantity; $ownProcessor = $item; break }
     foreach ($item in @(Get-Wmi -Class 'Msvm_MemorySettingData' | Where-Object { [string]$_.InstanceID -match $current })) { $report.memoryMB = [int64]$item.VirtualQuantity; $report.dynamicMemory = [bool]$item.DynamicMemoryEnabled; $report.memoryMinMB = [int64]$item.Reservation; $report.memoryLimitMB = [int64]$item.Limit; $report.memoryBuffer = [int]$item.TargetMemoryBuffer; $report.memoryWeight = [int]$item.Weight; break }
+    $report.kept = Get-KeptSettings -Setting (Get-RealizedSettings) -Processor $ownProcessor -TimeSync @(Get-OptionalWmi -Class 'Msvm_TimeSyncComponentSettingData' | Where-Object { [string]$_.InstanceID -match $current }) -Disks @(Get-OptionalWmi -Class 'Msvm_StorageAllocationSettingData' | Where-Object { [string]$_.InstanceID -match $current })
     return $report
+}
+
+function Get-RealizedSettings {
+    return (Get-Wmi -Class 'Msvm_VirtualSystemSettingData' | Where-Object { [string]$_.VirtualSystemIdentifier -ieq $VMId -and [string]$_.VirtualSystemType -eq 'Microsoft:Hyper-V:System:Realized' } | Select-Object -First 1)
+}
+
+function Set-StartAction {
+    param($Settings, [int]$Action)
+    $Settings.AutomaticStartupAction = [uint16]$Action
+    $service = Get-Wmi -Class 'Msvm_VirtualSystemManagementService' | Select-Object -First 1
+    Wait-HyperVJob ($service.ModifySystemSettings($Settings.GetText(1))) 'Changing the automatic start'
+}
+
+# After a cutover the old VM is off and the new one has its name and address.
+# With automatic start "Always" (4) a restart of the old host would start it
+# beside the new one, so it is set to nothing (2). Roll back undoes it.
+function Set-StartHeld {
+    if (-not $VMName) { throw 'No name was given.' }
+    $vm = Get-VM
+    if ([string]$vm.ElementName -ne $VMName) { throw ('The VM with this ID is now named ' + [string]$vm.ElementName + '; its automatic start was not changed.') }
+    $settings = Get-RealizedSettings
+    if (-not $settings) { throw 'The VM''s settings could not be read.' }
+    if ([int]$settings.AutomaticStartupAction -ne 4) { return @{ held = $false } }
+    if ([int]$vm.EnabledState -ne 3) { throw 'The VM is not powered off; its automatic start was not changed.' }
+    Write-Log ('The old VM ' + $VMName + ' no longer starts with its host.')
+    Set-StartAction $settings 2
+    if ([int](Get-RealizedSettings).AutomaticStartupAction -ne 2) { throw 'Hyper-V kept the automatic start.' }
+    return @{ held = $true }
 }
 
 function Get-SnapshotIds {
@@ -423,6 +520,12 @@ function Stop-Guest {
 function Start-Source {
     $vm = Get-VM
     if (-not $VMName -or [string]$vm.ElementName -ne $VMName) { throw ('The VM with this ID is now named ' + [string]$vm.ElementName + '; it was not started.') }
+    if ($PutStartBack) {
+        try {
+            $settings = Get-RealizedSettings
+            if ([int]$settings.AutomaticStartupAction -eq 2) { Set-StartAction $settings 4; Write-Log 'The old VM starts with its host again, as before the cutover.' }
+        } catch { Write-Log ('The automatic start of the old VM was not put back: ' + $_.Exception.Message + ' Set it in Hyper-V Manager.') }
+    }
     if ([int]$vm.EnabledState -eq 2) { Write-Log 'The old VM is already running.'; return @{ powerState = 'poweredOn' } }
     Write-Log ('Starting the old VM ' + $VMName + '.')
     Wait-HyperVJob ($vm.RequestStateChange(2)) 'Starting the VM'
@@ -503,6 +606,7 @@ try {
         'TurnOff' { $result = Stop-Source }
         'Rename' { $result = Rename-Source }
         'RestoreName' { $result = Restore-SourceName }
+        'HoldStart' { $result = Set-StartHeld }
     }
     Write-Result $true '' $result
 } catch {

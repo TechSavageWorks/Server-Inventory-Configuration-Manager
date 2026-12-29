@@ -38787,6 +38787,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       else{add('ok','Every network has a switch '+nwHostName()+' has. Adapters that are not connected now stay that way.');}
     }
     nwNetworks().forEach(function(n){nwMap(n);if(nwOldVlan(n)){add('warn',nwOldVlanText(n)+' With the wrong VLAN the new VMs have no network after the cutover.','vlan',n);}});
+    picked.forEach(function(vm){var left=vmArr(vm.notCarried);if(left.length&&vm.source==='hyperv'){add('warn',vm.name+': the new VM does not get '+left.join(', ')+', because that depends on the new host. Set it in Hyper-V Manager after the cutover.');}});
     if(nwPlansFull()){add('block','There are already 20 migrations, the most this application keeps. Delete one whose VMs are all cut over, then come back: this setup stays filled in.','plans');}
     if(nw.cluster){var onCsv=function(p){return /^[A-Za-z]:\\ClusterStorage\\[^\\]+/i.test(p);};add(onCsv(nw.copyRoot)&&onCsv(nw.vmFolder)?'ok':'block',onCsv(nw.copyRoot)&&onCsv(nw.vmFolder)?'The copied disks folder and the VM configuration folder are both on a Cluster Shared Volume, so the VMs can be highly available.':'High availability needs the copied disks folder and the VM configuration folder both on a Cluster Shared Volume (C:\\ClusterStorage\\...).');}
     if(nwRemote()&&(nwSystemFolder(nw.copyRoot)||nwSystemFolder(nw.vmFolder))){add('block','A folder chosen in Where is inside a system folder of '+nwHvrName()+', and no copy may go there. Choose another one.','where');}

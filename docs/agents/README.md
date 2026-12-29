@@ -812,3 +812,5 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [630](rules/621-630.md#rule-630) | A copy that was cut off never blocks the next one |
 | [631](rules/631-640.md#rule-631) | A new version that asks for WebView2 has started |
 | [632](rules/631-640.md#rule-632) | A network choice kept from an earlier plan is named |
+| [633](rules/631-640.md#rule-633) | A Hyper-V VM keeps its other settings on the new host |
+| [634](rules/631-640.md#rule-634) | The old VM never starts by itself after its cutover |

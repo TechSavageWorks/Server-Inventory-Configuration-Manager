@@ -8,7 +8,7 @@ This repository starts with 3.6.105. Links here and in the other notes to earlie
 | --- | --- | --- |
 | [3.6.130](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.130) | [52601238734](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52601238734) | `337757cabeaffcbbe478e786eb6cacfa70cce22513ba402e385ad9870816561c` |
 
-3.6.130 was published 2026-12-29 at 20:04 UTC from commit `aa8a629` (54,535,472 bytes). The update feed gave the version and the downloaded file had the checksum above. The lab passed the buttons of SQL plans and of Discovery, Servers on real servers, and the Windows PowerShell 5.1 message with a test program. An update on a computer without Edge, Chrome or WebView2 still ended with the previous version there; 3.6.132 changes that.
+3.6.130 was published 2026-12-29 at 20:04 UTC from commit `aa8a629` (54,535,472 bytes). The update feed gave the version and the downloaded file had the checksum above. The lab passed the buttons of SQL plans and of Discovery, Servers on real servers, and the Windows PowerShell 5.1 message with a test program. An update on a computer without Edge, Chrome or WebView2 still ended with the previous version there; 3.6.133 changes that.
 
 ## 3.6.129 published verification
 

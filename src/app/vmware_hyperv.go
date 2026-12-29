@@ -77,6 +77,11 @@ type vmHyperVPlan struct {
 	// MadeSize is the size the host gave the new VM, read back before its
 	// first start: memory, processors, dynamic (0 or 1), minimum, maximum.
 	MadeSize string `json:"madeSize,omitempty"`
+	// Kept are the old Hyper-V VM's settings the new one gets, KeptResults
+	// the script's reports and OwnerNotes its notes (hyperv_kept.go).
+	Kept        []hypervKeptItem `json:"kept,omitempty"`
+	KeptResults []string         `json:"keptResults,omitempty"`
+	OwnerNotes  string           `json:"-"`
 }
 
 type vmHyperVOptions struct {
@@ -99,6 +104,10 @@ type vmHyperVOptions struct {
 	// KeepTimeSync leaves Hyper-V's Time Synchronization service on even
 	// for a domain controller.
 	KeepTimeSync bool
+	// KeepSettings gives the new VM the old Hyper-V VM's other settings
+	// (hyperv_kept.go). Only for a production VM, never a test VM, which
+	// must not start with the host.
+	KeepSettings bool
 	// LeavePhysicalRDM: the copies leave physical-mode RDMs out, so Disks
 	// match the other disks; PassThrough maps such an RDM's label to the
 	// host disk number of its LUN (vmrdm.go).
@@ -253,6 +262,13 @@ func vmHyperVPlanFor(vm vmMachine, networks []vmNetwork, options vmHyperVOptions
 	if dc, why := rbDomainController(vm); dc && !options.KeepTimeSync {
 		plan.TimeSyncOff, plan.TimeSyncWhy = true, why
 	}
+	if options.KeepSettings {
+		plan.Kept = hypervKeptItems(vm, options.ClusterRole, plan.TimeSyncOff)
+		plan.OwnerNotes = hypervOwnerNotes(vm)
+		if left := hypervNotCarried(vm); len(left) > 0 {
+			plan.Warnings = append(plan.Warnings, "Not taken over from the old VM: "+strings.Join(left, ", ")+". Set it on the new VM in Hyper-V Manager.")
+		}
+	}
 	if options.KeepIdentity {
 		// Only a whole identity is kept (vmIdentityFitWhy): never a UUID
 		// alone and never a shortened serial number.
@@ -367,7 +383,7 @@ func (p *vmHyperVPlan) Script() string {
 	if notes == "" {
 		notes = "Moved here by Server Inventory and Migration Manager."
 	}
-	line("  Hyper-V\\Set-VM -VM $vm -Notes %s", vmPSQuote(notes))
+	line("  Hyper-V\\Set-VM -VM $vm -Notes %s", p.notesScript(notes))
 	line("  Hyper-V\\Set-VMProcessor -VM $vm -Count %d", p.CPUs)
 	if p.DynamicMinBytes > 0 {
 		line("  Hyper-V\\Set-VMMemory -VM $vm -DynamicMemoryEnabled $true -MinimumBytes %d -StartupBytes %d -MaximumBytes %d", p.DynamicMinBytes, p.MemoryBytes, p.DynamicMaxBytes)
@@ -410,7 +426,7 @@ func (p *vmHyperVPlan) Script() string {
 	}
 	s.WriteString(p.passThroughAddScript())
 	for index, adapter := range p.Adapters {
-		name := fmt.Sprintf("Network Adapter %d", index+1)
+		name := vmNewAdapterName(index)
 		if adapter.Switch != "" {
 			line("  $nic = Hyper-V\\Add-VMNetworkAdapter -VM $vm -Name %s -SwitchName %s -Passthru", vmPSQuote(name), vmPSQuote(adapter.Switch))
 		} else {
@@ -437,6 +453,7 @@ func (p *vmHyperVPlan) Script() string {
 	line("try { $made = Hyper-V\\Get-VM -Id $vm.Id; "+report+" } catch { }", "(('"+vmSizeMade+"', [long]$made.MemoryStartup, [int]$made.ProcessorCount, [int][bool]$made.DynamicMemoryEnabled, [long]$made.MemoryMinimum, [long]$made.MemoryMaximum) -join ' ')")
 	s.WriteString(p.identityScript(report))
 	s.WriteString(p.timeSyncScript(report))
+	s.WriteString(p.keptScript(report))
 	if p.ClusterRole {
 		line("try { Import-Module FailoverClusters; Add-ClusterVirtualMachineRole -VMName $name -ErrorAction Stop | Out-Null; "+report+" } catch { "+report+" }", "'"+vmClusterRoleAdded+"'", "'"+vmClusterRoleFailed+" ' + $_.Exception.Message")
 	}
@@ -444,7 +461,7 @@ func (p *vmHyperVPlan) Script() string {
 		if p.Checkpoint {
 			s.WriteString(tcCheckpointScript(report))
 		}
-		line("Hyper-V\\Start-VM -VM $vm")
+		s.WriteString(p.startScript(report))
 	}
 	line(final)
 	return s.String()
