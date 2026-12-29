@@ -12655,6 +12655,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // The plan of the row last chosen by hand: the toolbar's Plan settings opens it once, a later choice in the drawer wins (rule 596).
   var sdHandPlan='';
   // Without such a choice: the plan all rows on the screen belong to, or '' (rule 603).
+  // The row chosen by hand counts only while the list still shows its plan.
+  function sdHandShown(){return sdHandPlan&&asShown().some(function(r){return r.kind==='plan'&&r.plan===sdHandPlan;})?sdHandPlan:'';}
   function sdShownPlan(){var l=asShown(),id=l.length&&l[0].kind==='plan'?l[0].plan||'':'';return id&&l.every(function(r){return r.kind==='plan'&&r.plan===id;})?id:'';}
   function sdPaneDrawer(id,own){var t=tools[id];if(!t){return;}var pane=byId(t.pane);if(!pane){return;}
     if(sdPd.id===id){return;}sdPaneDrawerClose();if(id==='plans'){sdPlanMode('settings');}
@@ -12663,7 +12665,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var m=document.createComment('drawer');pane.parentNode.insertBefore(m,pane);sdPd.home=m;sdPd.id=id;
     sdPdTop();document.body.appendChild(pane);pane.classList.add('active','sd-pane-drawer');document.body.classList.add('sd-pd-open');
     Array.prototype.forEach.call(document.querySelectorAll('[data-sd-drawer]'),function(b){b.setAttribute('aria-pressed',b.getAttribute('data-sd-drawer')===id?'true':'false');});
-    activeTool.migration=id;activeTab=t.legacy||id;if(id==='plans'&&own){var hp=sdHandPlan||sdShownPlan();if(hp&&(!mpState||vmArr(mpState.plans).some(function(p){return p.id===hp;}))){mpSelected=hp;}sdHandPlan='';}if(id==='plans'&&mpState&&mpIsAll()&&vmArr(mpState.plans).length){mpSelected=mpState.plans[0].id;}renderToolWorks(id);renderActivity();if(typeof placeSave==='function'){placeSave();}if(id==='plans'){mpOpen();}if(id==='history'&&typeof mhOpen==='function'){mhOpen();}
+    activeTool.migration=id;activeTab=t.legacy||id;if(id==='plans'&&own){var hp=sdHandShown()||sdShownPlan();if(hp&&(!mpState||vmArr(mpState.plans).some(function(p){return p.id===hp;}))){mpSelected=hp;}sdHandPlan='';}if(id==='plans'&&mpState&&mpIsAll()&&vmArr(mpState.plans).length){mpSelected=mpState.plans[0].id;}renderToolWorks(id);renderActivity();if(typeof placeSave==='function'){placeSave();}if(id==='plans'){mpOpen();}if(id==='history'&&typeof mhOpen==='function'){mhOpen();}
     var c=pane.querySelector('.sd-pd-close');if(c){try{c.focus({preventScroll:true});}catch(e){}}}
   (function(){var o=showTool;showTool=function(id){if(id==='plans'||id==='history'){sdPaneDrawer(id);return;}sdPaneDrawerClose();return o.apply(this,arguments);};
     var p=showToolPane;showToolPane=function(id){if(id==='plans'||id==='history'){activeTool.migration='servers';sdPaneDrawerClose();p.call(this,'servers');sdPaneDrawer(id);return;}sdPaneDrawerClose();return p.call(this,id);};
@@ -43907,6 +43909,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var s=p.summary,start=mpTime(p.settings.startAt);
     if(p.paused){return '';}
     if(s.failed){return s.failed+' VM(s) failed. Read the message under each one: copies retry by themselves, but a failed cutover waits for you (start the old VM again to go back, or fix the cause and cut over again).';}
+    var back=vmArr(p.vms).filter(mpRolledBack);
+    if(back.length&&vmArr(p.vms).every(function(v){return v.state==='done'||mpRolledBack(v);})){return (back.length===1?back[0].name+' was':back.length+' VMs were')+' rolled back, so nothing is copied. Choose Migrate again in the row when you are ready.';}
     if(s.done===s.total){return 'Every VM is cut over. Prepare and fix up each new VM (VMware Tools removal, drivers, activation), then delete the plan. Copied disks are the VMs\' disks: keep them.';}
     if(s.waiting&&start&&new Date(p.settings.startAt)>new Date()){return 'The first copies start at '+start+'. Choose Sync all now to start sooner.';}
     if(s.copying){return 'Copying. Each VM syncs again '+mpDuration(p.settings.syncMinutes*60)+' after its last round. Test a VM once it is in sync.';}

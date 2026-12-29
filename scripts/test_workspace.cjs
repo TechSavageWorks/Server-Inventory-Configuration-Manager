@@ -15688,6 +15688,13 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await f.page.locator('#asSearch').fill('APP-p2');await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr[data-dp-id]').length===1);
   await f.page.locator('#asToolbar [data-sd-drawer="plans"]').click();await f.page.waitForSelector('#tabPlans.sd-pane-drawer.active');
   await f.page.waitForFunction(()=>{const b=document.querySelector('#mpPlanList [aria-pressed="true"]');return b&&b.getAttribute('data-mp-plan')==='p2';});
+  // A row chosen by hand that the filter hides doesn't count (rule 605).
+  await f.page.keyboard.press('Escape');await f.page.waitForSelector('#tabPlans.sd-pane-drawer',{state:'detached'});await f.page.locator('#asSearch').fill('');
+  await f.page.locator('#asRows tr[data-dp-id="plan:p1|vm-1"]').click();await f.page.locator('#asSearch').fill('APP-p2');await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr[data-dp-id]').length===1);
+  f.plans.plans[1].vms=[{id:'vm-1',name:'APP-p2',state:'ready',wave:1,seeded:true,failures:0,rolledBack:{at:new Date().toISOString(),newId:'id-1',newName:'APP-p2',message:'Rolled back.'}}];f.plans.plans[1].summary=Object.assign({},f.plans.plans[1].summary,{total:1,ready:1});
+  await f.page.locator('#asToolbar [data-sd-drawer="plans"]').click();await f.page.waitForSelector('#tabPlans.sd-pane-drawer.active');
+  await f.page.waitForFunction(()=>{const b=document.querySelector('#mpPlanList [aria-pressed="true"]');return b&&b.getAttribute('data-mp-plan')==='p2';});
+  await f.page.waitForFunction(()=>/APP-p2 was rolled back, so nothing is copied/.test(document.querySelector('#mpAdvice').textContent));
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Plan settings count tiles filter the Jobs list',async()=>{const f=await fixture(browser);try{
