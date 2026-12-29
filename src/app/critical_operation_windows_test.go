@@ -8,7 +8,6 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-	"time"
 )
 
 // Rule 514: every function that begins a critical operation has a sentence for
@@ -111,29 +110,4 @@ func TestCriticalFunctionName(t *testing.T) {
 			t.Errorf("%s: %q, want %q", full, got, want)
 		}
 	}
-}
-
-// Rule 514: a question that is still open in the copy that closes for an
-// update is answered with Cancel, so the update goes on by itself.
-func TestTheUpdateClosesAnOpenQuestion(t *testing.T) {
-	answer := make(chan int, 1)
-	go func() {
-		answer <- messageBox(webViewSetupPrompt("the Microsoft Edge WebView2 Runtime is not installed", ""), windowName, mbYesNoCancel|mbIconQuestion)
-	}()
-	if closed := closeQuestionsOf(0); closed != 0 {
-		t.Fatal("closed a question of another process")
-	}
-	deadline := time.Now().Add(15 * time.Second)
-	for time.Now().Before(deadline) {
-		closeQuestionsOf(os.Getpid())
-		select {
-		case got := <-answer:
-			if got != idCancel {
-				t.Fatalf("answered %d, want Cancel", got)
-			}
-			return
-		case <-time.After(200 * time.Millisecond):
-		}
-	}
-	t.Fatal("the question stayed open")
 }

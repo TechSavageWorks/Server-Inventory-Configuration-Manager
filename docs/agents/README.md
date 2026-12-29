@@ -805,3 +805,5 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [623](rules/621-630.md#rule-623) | A new plan keeps everything chosen for its VMs |
 | [624](rules/621-630.md#rule-624) | The new VM is created from the plan that was checked, and its size is read back |
 | [625](rules/621-630.md#rule-625) | What the new host can't give a VM is said in Review, by name |
+| [626](rules/621-630.md#rule-626) | An open question doesn't stop an update, and an exit code doesn't prove a script ran |
+| [627](rules/621-630.md#rule-627) | The buttons in the details act on what the details name |

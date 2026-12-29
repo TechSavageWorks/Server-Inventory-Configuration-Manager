@@ -9813,7 +9813,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
         <div class="card-body as-body dock-list">
           <div class="as-help migrate-help tool-intro"><strong>How it works.</strong> Each row shows how it is moved and one state from the same set for every method. <strong>Initial copy</strong> means the first full copy is running; <strong>In sync</strong> means a whole copy exists and stays current, so it can be tested and cut over. Actions run one server after another through each method's own rules, and one server failing never stops the others. Migration plans and test failovers from replication copies show only when this runs on the Hyper-V host that holds them.</div>
           <div class="restore-alert danger hidden" id="asError" role="alert"></div>
-          <div class="mp-signin hidden" id="asHvConnect" data-hv-wait="as"></div>
+          <div class="cp-banner hidden" id="asHvLine" role="status"><strong id="asHvLineText"></strong><button class="primary-button" id="asHvOpen" type="button" aria-haspopup="dialog">Connect&hellip;</button></div>
           <div class="cp-banner hidden" data-cp-banner="as" role="status"></div>
           <div class="dock-top" id="asDock" aria-label="Summary and filters">
             <div class="as-summary kpi-strip" id="asSummary" aria-label="Server summary"></div>
@@ -10808,6 +10808,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     <div class="about-actions"><button class="primary-button" id="bhPermStart" type="button" disabled>Prepare permanent move</button><button class="secondary-button" id="bhPermRecheck" type="button">Check again</button><button class="secondary-button" id="bhPermCancel" type="button">Cancel</button></div>
   </div>
 </dialog>
+<dialog class="shortcuts-dialog act-dialog hidden" id="asHvDialog" aria-labelledby="asHvDialogTitle"><div class="shortcuts-head"><h2 id="asHvDialogTitle">Connect to the Hyper-V host</h2><button class="secondary-button" id="asHvClose" type="button">Close</button></div><div class="about-body"><div class="mp-signin hidden" id="asHvConnect" data-hv-wait="as"></div></div></dialog>
 <dialog class="shortcuts-dialog act-dialog cp-dialog hidden" id="cpDialog" aria-labelledby="cpDialogTitle">
   <div class="shortcuts-head"><h2 id="cpDialogTitle">Checkpoints of new VMs</h2><button class="secondary-button" id="cpClose" type="button">Close</button></div>
   <div class="about-body">
@@ -13847,7 +13848,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // Other servers (remotediscovery.go, rule 172): reads other Windows servers
   // through PowerShell remoting, the same inventory as This server, one or
   // many at once; each package lands in the output folder.
-  var rdView=null,rdSel={},rdFilter='',rdPaneKey=null,rdPaneShown=null,rdTimer=0,rdLoading=false,rdSign=null,rdPickFrom='vm',rdPickRows=[],rdPickTicked={},rdDirectory=null,rdPickWait=0,rdPickMode=null;
+  var rdView=null,rdSel={},rdFilter='',rdPaneKey=null,rdPaneOne=false,rdTimer=0,rdLoading=false,rdSign=null,rdPickFrom='vm',rdPickRows=[],rdPickTicked={},rdDirectory=null,rdPickWait=0,rdPickMode=null;
   var rdStateText={idle:'Not checked',checking:'Checking',ready:'Ready',problem:'Needs a fix',queued:'Waiting',reading:'Reading',done:'Read',failed:'Failed',stopped:'Stopped'};
   var rdStateCls={ready:' good',done:' good',problem:' danger',failed:' danger',stopped:' warning'};
   var rdSourceText={local:'This computer',typed:'Typed',vm:'VM in Discovery',host:'Recorded host',ad:'Active Directory'};
@@ -13917,6 +13918,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   }
   function rdAllRows(){var l=rdLocalRow();return (l?[l]:[]).concat(rdRows());}
   function rdPicked(){return rdAllRows().filter(function(r){return rdSel[rdK(r)];});}
+  function rdTicked(){return dpTickedHere(rdPicked(),rdK,rdPaneKey,rdPaneOne);}
+  function rdTickShow(){rdPaneOne=false;var one=rdPicked();if(one.length===1){rdPaneKey=rdK(one[0]);}}
   function rdRender(){
     var tiles=byId('rdTiles'),body=byId('rdBody');if(!tiles||!body){return;}
     var list=rdAllRows(),count=function(f){return list.filter(f).length;};
@@ -13932,7 +13935,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(!shown.length){var tr2=el('tr',''),td2=el('td','','No server matches.');td2.colSpan=6;tr2.appendChild(td2);body.appendChild(tr2);}
     shown.forEach(function(r){
       var k=rdK(r),tr=el('tr','');tr.setAttribute('data-rd-row',r.local?'':r.name);if(r.local){tr.setAttribute('data-rd-local','');}tr.setAttribute('data-dp-id',k);
-      var c=el('td',''),cb=document.createElement('input');cb.type='checkbox';cb.checked=!!rdSel[k];cb.setAttribute('aria-label','Select '+r.name);cb.addEventListener('change',function(){if(cb.checked){rdSel[k]=true;}else{delete rdSel[k];}rdBar();});c.appendChild(cb);tr.appendChild(c);
+      var c=el('td',''),cb=document.createElement('input');cb.type='checkbox';cb.checked=!!rdSel[k];cb.setAttribute('aria-label','Select '+r.name);cb.addEventListener('change',function(){if(cb.checked){rdSel[k]=true;}else{delete rdSel[k];}rdTickShow();rdBar();rdShow(rdPaneKey,false);var rdD=rdPaneEl();if(!rdD.dragging){dpApply(rdD);}});c.appendChild(cb);tr.appendChild(c);
       var n=el('td',''),nb=el('button','link-button',r.name);nb.type='button';nb.addEventListener('click',function(){rdShow(k,true);});n.appendChild(nb);if(r.local){n.appendChild(el('span','vm-count-sub','This server'));}else if(r.facts&&r.facts.computer&&rdKeyOf(r.facts.computer)!==k.split('.')[0]){n.appendChild(el('span','vm-count-sub',r.facts.computer));}tr.appendChild(n);
       var st=el('td','');st.setAttribute('data-sort',r.state);var w=rdWork(r);
       if(w){dpWork(st,w,'Progress of '+r.name);}else{st.appendChild(rdChip(r));var h=rdHint(r);if(h){st.appendChild(el('span','dp-hint',h));}}
@@ -13948,7 +13951,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var keys=shown.map(rdK),want=rdPaneKey||place.pick.rd||'';if(keys.indexOf(want)<0){var w0=shown.filter(function(r){return r.state==='problem'||r.state==='failed';})[0]||shown[0];want=w0?rdK(w0):'';}
     rdShow(want,false);rdBar();d.keepRow=true;if(!d.dragging){dpApply(d);}if(rdSign){rdSign.refresh();}
   }
-  function rdPaneEl(){return dpPane('rd',{id:'rdPane',label:'Details of the selected server',bar:byId('rdBar'),sel:{src:byId('rdActions'),count:function(){return rdPicked().length;}}});}
+  function rdPaneEl(){return dpPane('rd',{id:'rdPane',label:'Details of the selected server',bar:byId('rdBar'),sel:{src:byId('rdActions'),count:function(){return rdTicked().length;}}});}
   function rdBar(){
     var p=rdPicked(),n=p.length,busy=p.filter(rdBusy).length,idle=n-busy,ri=p.filter(function(r){return !r.local&&!rdBusy(r);}).length;
     byId('rdSelCount').textContent=n?(n===1?'1 server selected':n+' servers selected'):'No servers selected.';
@@ -13968,12 +13971,19 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     rdPost(body,function(err,data){if(err){byId('rdWhy').textContent='';rdShowError(err);if(done){done(err);}return;}var sk=vmArr(data&&data.skipped);byId('rdWhy').textContent=sk.length?sk.join(' '):'';if(done){done(null);}});
   }
   function rdShow(key,byHand){
-    var d=rdPaneEl();rdPaneKey=key;dpMark(byId('rdBody'),key);
+    if(byHand){rdPaneOne=true;}
+    var d=rdPaneEl(),many=rdPicked();rdPaneKey=key;if(rdPaneOne){many=[];}dpMark(byId('rdBody'),many.length>1?'':key);
     if(byHand&&key){place.pick.rd=key;placeSave();}
+    if(many.length>1){
+      dpShow(d,many.length+' servers selected',null,'rd:sel:'+JSON.stringify(many.map(function(x){return [rdK(x),x.state];})),function(f){
+        f.appendChild(dpFacts([['Servers',many.map(function(x){return x.name;}).join(', ')]]));
+        f.appendChild(el('p','dp-empty','Choose an action in Tasks. It is for all the ticked servers.'));
+      });return;
+    }
     var r=rdAllRows().filter(function(x){return rdK(x)===key;})[0];
     if(!r){dpShow(d,'Nothing selected',null,'none',function(f){f.appendChild(el('p','dp-empty','Pick a server in the list to see its checks, progress and log here.'));});return;}
     if(r.local){rdShowLocal(d,r);return;}
-    var sig=JSON.stringify([r.state,r.step,r.percent,r.current,r.message,r.checks,r.facts,r.package,r.readAt,r.log&&r.log.length,r.copyDone,rdView&&rdView.account]);
+    var sig=JSON.stringify([r.state,r.step,r.percent,r.current,r.message,r.checks,r.facts,r.package,r.readAt,r.log&&r.log.length,r.copyDone,rdView&&rdView.account,rdPicked().length]);
     dpShow(d,r.name,rdChip(r),'rd:'+key+':'+sig,function(f,lead){
       var box=el('div','rd-detail');
       if(r.message){box.appendChild(el('div','restore-alert '+(r.state==='failed'||r.state==='problem'?'danger':'info'),r.message));}
@@ -13998,11 +14008,13 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
         act('Check','',function(){rdQueue([r.name],'check');},false,'').setAttribute('data-rd-checknow','');}
       if(busy){act('Stop','',function(){rdPost({action:'stop',names:[r.name]});}).setAttribute('data-rd-stop','');}
       if(!busy){act('Remove from the list','',function(){rdRemove([r.name]);},false,'').setAttribute('data-rd-remove','');}
+      rdBackButton(lead);
     });
   }
+  function rdBackButton(lead){var n=rdPicked().length;if(n>1){lead.appendChild(dpBackToTicked(n,'servers',function(){rdPaneOne=false;rdRender();}));}}
   function rdLocalRead(){if(latestState&&latestState.running){switchTab('collection');return;}startCollection();}
   function rdShowLocal(d,r){
-    var s=latestState||{},sig=JSON.stringify([r.state,r.percent,r.current,r.message,r.readAt,s.isAdministrator,s.loadedReportAvailable,byId('selectionSummary').textContent,byId('outputPath').value]);
+    var s=latestState||{},sig=JSON.stringify([r.state,r.percent,r.current,r.message,r.readAt,s.isAdministrator,s.loadedReportAvailable,byId('selectionSummary').textContent,byId('outputPath').value,rdPicked().length]);
     dpShow(d,r.name+' (this server)',rdChip(r),'rd:local:'+sig,function(f,lead){
       var box=el('div','rd-detail');
       if(r.message){box.appendChild(el('div','restore-alert '+(r.state==='failed'?'danger':'info'),r.message));}
@@ -14015,6 +14027,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       act('What to collect…','',function(){showTool('server');}).setAttribute('data-rd-scope','');
       if(!s.running&&s.status&&s.status!=='idle'){act('Live collection','',function(){showTool('collection');}).setAttribute('data-rd-live','');}
       if(s.running){act('Stop','',function(){request('POST','/api/cancel',{},function(err){if(err){notice(err,true);}});}).setAttribute('data-rd-stop','');}
+      rdBackButton(lead);
     });
   }
   function rdRemove(names){cfmAsk({title:'Remove from the list?',text:'The servers leave this list. Packages already read stay in the output folder, and nothing changes on the servers.',button:'Remove',names:names},function(){rdPost({action:'remove',names:names},function(err,data){if(!err){rdSel={};var rf=vmArr(data&&data.refused);byId('rdWhy').textContent=rf.join(' ');}});});}
@@ -14022,7 +14035,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(!list.length){return;}
     rdPost({action:'add',servers:list},function(err,data){
       if(err){rdShowError(err);return;}var rf=vmArr(data&&data.refused);byId('rdWhy').textContent=rf.join(' ');
-      list.forEach(function(x){var row=rdFind(x.name);if(row){rdSel[rdKeyOf(row.name)]=true;}});rdBar();if(then){then(data);}
+      list.forEach(function(x){var row=rdFind(x.name);if(row){rdSel[rdKeyOf(row.name)]=true;}});rdTickShow();rdRender();if(then){then(data);}
     });
   }
   function rdAddTyped(){var inp=byId('rdAddName'),names=String(inp.value||'').split(/[\s,;]+/).filter(Boolean);if(!names.length){byId('rdWhy').textContent='Type one or more server names or addresses.';inp.focus();return;}rdAdd(names.map(function(n){return {name:n,source:'typed'};}),function(){inp.value='';});}
@@ -14122,7 +14135,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     byId('rdPickButton').addEventListener('click',rdPickOpen);
     byId('rdAtOnce').addEventListener('change',function(){rdPost({action:'atonce',atOnce:Number(byId('rdAtOnce').value)});});
     byId('rdUseAccount').addEventListener('click',rdUseAccount);byId('rdPassword').addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();rdUseAccount();}});
-    byId('rdAll').addEventListener('change',function(){var on=byId('rdAll').checked;rdAllRows().filter(rdMatches).forEach(function(r){if(on){rdSel[rdK(r)]=true;}else{delete rdSel[rdK(r)];}});rdRender();});
+    byId('rdAll').addEventListener('change',function(){var on=byId('rdAll').checked;rdAllRows().filter(rdMatches).forEach(function(r){if(on){rdSel[rdK(r)]=true;}else{delete rdSel[rdK(r)];}});rdTickShow();rdRender();});
     var remote=function(busy){return rdPicked().filter(function(r){return !r.local&&rdBusy(r)===busy;}).map(function(r){return r.name;});};
     byId('rdCheckSel').addEventListener('click',function(){rdQueue(remote(false),'check');});
     byId('rdReadSel').addEventListener('click',function(){var loc=rdPicked().filter(function(r){return r.local&&!rdBusy(r);}).length;rdQueue(remote(false),'read');if(loc){rdLocalRead();}});
@@ -37109,10 +37122,21 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // Migration plans and All jobs and servers, never in another tool.
   var hvWaitSig={},hvWaitForm={};
   function renderHvWaits(){Array.prototype.forEach.call(document.querySelectorAll('[data-hv-wait]'),renderHvWait);}
+  // Jobs keeps its room for the list: one line there, and the account in a
+  // window of its own, which closes once no host waits any more.
+  function hvWaitLine(list){
+    var hosts=list.map(function(w){return w.host;}),busy=list.length&&list.every(function(w){return w.connecting;}),names=hosts.slice(0,2).join(', ')+(hosts.length>2?' and '+(hosts.length-2)+' more':'');
+    byId('asHvLine').classList.toggle('hidden',!list.length);byId('asHvOpen').classList.toggle('hidden',!!busy);
+    var text=!list.length?'':busy?'Connecting to '+names+'\u2026':'Not connected to '+names+', so the plans that use '+(hosts.length>1?'them':'it')+' can\u2019t copy.';
+    if(byId('asHvLineText').textContent!==text){byId('asHvLineText').textContent=text;}
+    if(!list.length&&byId('asHvDialog').open){actShow(byId('asHvDialog'),false);}
+  }
+  byId('asHvOpen').addEventListener('click',function(){actShow(byId('asHvDialog'),true);});
+  byId('asHvClose').addEventListener('click',function(){actShow(byId('asHvDialog'),false);});
   function renderHvWait(box){
     var where=box.getAttribute('data-hv-wait'),h=(vmwareState()||{}).hvRemote||{},list=vmArr(h.waiting);
     if(where==='mp'){var p=mpEditing?null:mpPlan(),host=p&&p.settings&&p.settings.remoteHost;list=list.filter(function(w){return host&&w.host.toLowerCase()===String(host).toLowerCase();});}
-    box.classList.toggle('hidden',!list.length);
+    box.classList.toggle('hidden',!list.length);if(where==='as'){hvWaitLine(list);}
     if(where==='mp'&&list.length){var mb=byId('mpBlocked');if(mb&&p&&mb.getAttribute('data-full')===p.blocked){mb.classList.add('hidden');}}
     var sig=list.map(function(w){return w.host+'|'+(w.connecting?1:0)+'|'+w.text;}).join('\n');
     if(sig===hvWaitSig[where]){return;}
@@ -38403,7 +38427,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     renderAs();
   });
   byId('asAllRows').addEventListener('change',function(){var on=this.checked;asShown().forEach(function(r){if(on){asChosen[r.key]=true;}else{delete asChosen[r.key];}});renderAs();});
-  byId('asRows').addEventListener('change',function(e){var b=e.target.closest('[data-as-row]');if(!b){return;}var k=b.getAttribute('data-as-row');if(b.checked){asChosen[k]=true;}else{delete asChosen[k];}var one=asSelected();if(one.length===1&&(b.checked||asPaneKey===k)){asPaneKey=one[0].key;sdHand(asPaneKey);}var tr=b.closest('tr');if(tr){tr.className=b.checked?'chosen':'';}var shown=asShown(),all=byId('asAllRows');all.checked=!!shown.length&&shown.every(function(r){return asChosen[r.key];});all.indeterminate=!all.checked&&shown.some(function(r){return asChosen[r.key];});syncAs();});
+  byId('asRows').addEventListener('change',function(e){var b=e.target.closest('[data-as-row]');if(!b){return;}var k=b.getAttribute('data-as-row');if(b.checked){asChosen[k]=true;}else{delete asChosen[k];}var one=asSelected();if(one.length===1){asPaneKey=one[0].key;sdHand(asPaneKey);}var tr=b.closest('tr');if(tr){tr.className=b.checked?'chosen':'';}var shown=asShown(),all=byId('asAllRows');all.checked=!!shown.length&&shown.every(function(r){return asChosen[r.key];});all.indeterminate=!all.checked&&shown.some(function(r){return asChosen[r.key];});syncAs();});
   function asListClick(e){
     // A plan VM's own tools in the Jobs details pane run as they did in its plan (rule 324).
     var mvTr=e.target.closest&&e.target.closest('#asRows tr[data-dp-id]'),mvKey=e.target.closest&&e.target.closest('#asPane')?asPaneKey:(mvTr&&e.target.closest('button')?mvTr.getAttribute('data-dp-id'):'');
@@ -44649,7 +44673,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     };
     var openCut=function(act){
       if(!forSel){
-        sqPlanPick[p.id]={};sqPlanPick[p.id][dbs[0].name]=true;sqPlansSig='';
+        sqPlanPick={};sqPlanPick[p.id]={};sqPlanPick[p.id][dbs[0].name]=true;sqPlansSig='';
         renderSqPlans(vmArr(sqState&&sqState.plans));
       }
       sqCutOpen(p.id,act);
@@ -44752,6 +44776,15 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     sqPaneRender();
   }
   var sqPaneKey='';
+  // dpTickedHere: the ticked rows the buttons in the details act on (rule 627).
+  // The details follow the last thing done: a tick shows what is ticked, a click
+  // on a row shows that row (one), with its own buttons. The ticks stay.
+  function dpTickedHere(list,key,shown,one){return list.length===1?(key(list[0])===shown?list:[]):(one?[]:list);}
+  function dpBackToTicked(n,noun,run){var b=el('button','secondary-button','Back to the '+n+' ticked '+noun);b.type='button';b.setAttribute('data-dp-group','More');b.setAttribute('data-dp-order','90');b.setAttribute('data-dp-back','');b.addEventListener('click',run);return b;}
+  var sqPaneOne=false;
+  function sqKeyOf(x){return x.p.id+'|'+x.d.name;}
+  function sqTickShow(){sqPaneOne=false;var one=sqAllChosen();if(one.length===1){sqPaneKey=sqKeyOf(one[0]);}}
+  function sqTicked(){return dpTickedHere(sqAllChosen(),sqKeyOf,sqPaneKey,sqPaneOne);}
   // After a roll back that moved nothing the next copy starts by itself: waiting,
   // not failed (rule 533).
   function sqCopySoon(d){return d.state==='failed'&&!d.error&&!d.sourceHeld&&!!mpTime(d.nextTry);}
@@ -44763,13 +44796,14 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function sqRowHint(d){if(d.newOff){return 'Offline: nobody can use it';}if(d.error){return sqTriesAgain(d)?'Tries again '+rpWhen(d.nextTry):'Failed';}if(d.test){return 'Test copy online';}if(d.step){return d.step;}if(d.note){return 'See details';}return '';}
   function sqPaneRender(){
     var plans=vmArr(sqState&&sqState.plans),bar=byId('sqBar'),actBox=byId('sqActions');
-    var d=dpPane('sq',{id:'sqPane',label:'Details of the selected database',bar:bar,sel:actBox?{src:actBox,count:function(){return sqAllChosen().length;}}:null});
+    var d=dpPane('sq',{id:'sqPane',label:'Details of the selected database',bar:bar,sel:actBox?{src:actBox,count:function(){return sqTicked().length;}}:null});
     var rows=[];plans.forEach(function(p){vmArr(p.databases).forEach(function(db){rows.push({key:p.id+'|'+db.name,p:p,d:db});});});
     var tbs=byId('sqPlans').querySelectorAll('.sq-plan-table tbody');
-    Array.prototype.forEach.call(tbs,function(tb){dpRows(tb,d,function(id,byHand){sqPaneKey=id;if(byHand){place.pick.sq=id;placeSave();}sqPaneRender();});});
+    Array.prototype.forEach.call(tbs,function(tb){dpRows(tb,d,function(id,byHand){sqPaneKey=id;sqPaneOne=!!byHand;if(byHand){place.pick.sq=id;placeSave();}sqPaneRender();});});
     var keys=rows.map(function(r){return r.key;}),want=sqPaneKey||place.pick.sq||'';
     if(keys.indexOf(want)<0){var att=rows.filter(function(r){return r.d.error||sqMissed(r.d);})[0];want=(att||rows[0]||{}).key||'';}
-    var chosen=sqAllChosen();
+    sqPaneKey=want;
+    var chosen=sqTicked();
     var planIds={},multiPlan=false,chosenPlan=null;
     chosen.forEach(function(x){planIds[x.p.id]=x.p;});
     var pKeys=Object.keys(planIds);
@@ -44792,11 +44826,11 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       if(typeof dpApply==='function'&&!dpSaved('sq').h){dpApply(d);}
       return;
     }
-    sqPaneKey=want;Array.prototype.forEach.call(tbs,function(tb){dpMark(tb,want);});
+    Array.prototype.forEach.call(tbs,function(tb){dpMark(tb,want);});
     var r=rows.filter(function(x){return x.key===want;})[0];
     if(!r){dpShow(d,'Nothing selected',null,'none',function(f){f.appendChild(el('p','dp-empty','Pick a database in a plan to see its details here.'));});if(typeof dpTasks==='function'){dpTasks(d);}if(typeof dpApply==='function'&&!dpSaved('sq').h){dpApply(d);}return;}
     var p=r.p,db=r.d;
-    var sig=JSON.stringify([p.id,p.paused,p.source.server,p.target.server,db,chosen.map(function(x){return [x.p.id,x.d.name,x.d.state,x.d.test?1:0];}),sqBusy]);
+    var sig=JSON.stringify([p.id,p.paused,p.source.server,p.target.server,db,sqAllChosen().length,chosen.map(function(x){return [x.p.id,x.d.name,x.d.state,x.d.test?1:0];}),sqBusy]);
     dpShow(d,db.name,sqChip(db),sig,function(f){
       var split=el('div','dp-split'),main=el('div','dp-main');
       // The error of the step before is old while a held database is worked on again.
@@ -44813,6 +44847,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       f.appendChild(split);
       if(!chosen.length){
         var qa=el('div','dp-actions');sqAppendDbActions(qa,p,[db],false,false);
+        var tn=sqAllChosen().length;if(tn>1){qa.appendChild(dpBackToTicked(tn,'databases',function(){sqPaneOne=false;sqPaneRender();}));}
         if(qa.childNodes.length){f.appendChild(qa);}
       }
     });
@@ -44826,8 +44861,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   byId('sqPlans').addEventListener('click',function(e){var b=e.target.closest('[data-sq-misscut]'),p=b&&sqPlanById(b.getAttribute('data-sq-missfor'));if(p){e.stopPropagation();sqCutOne(p,b.getAttribute('data-sq-misscut'));}});
   byId('sqPlans').addEventListener('change',function(e){
     var t=e.target,k;
-    if((k=t.getAttribute('data-sq-row'))){var dn=t.getAttribute('data-sq-dbname');sqPlanPick[k]=sqPlanPick[k]||{};sqPlanPick[k][dn]=t.checked;if(t.checked&&sqAllChosen().length===1){sqPaneKey=k+'|'+dn;}sqPlansSig='';renderSqPlans(vmArr(sqState.plans));}
-    else if((k=t.getAttribute('data-sq-all'))){var p=sqPlanById(k);sqPlanPick[k]={};if(t.checked&&p){vmArr(p.databases).forEach(function(d){sqPlanPick[k][d.name]=true;});}sqPlansSig='';renderSqPlans(vmArr(sqState.plans));}
+    if((k=t.getAttribute('data-sq-row'))){var dn=t.getAttribute('data-sq-dbname');sqPlanPick[k]=sqPlanPick[k]||{};sqPlanPick[k][dn]=t.checked;sqTickShow();sqPlansSig='';renderSqPlans(vmArr(sqState.plans));}
+    else if((k=t.getAttribute('data-sq-all'))){var p=sqPlanById(k);sqPlanPick[k]={};if(t.checked&&p){vmArr(p.databases).forEach(function(d){sqPlanPick[k][d.name]=true;});}sqTickShow();sqPlansSig='';renderSqPlans(vmArr(sqState.plans));}
   });
   // The cutover window of Move SQL databases: one window for cutover, schedule and roll back of the ticked databases.
   var sqCut={plan:'',act:''};
