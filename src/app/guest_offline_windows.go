@@ -80,6 +80,9 @@ func (a *application) guestOfflineReport(host string) string {
 // background. The VM is shut down through Windows, so it is a critical
 // operation until the VM runs again.
 func (a *application) startOfflineFixup(vm vmMachine, hyperVID, host string) error {
+	if err := a.rollingBack(hyperVID); err != nil {
+		return err
+	}
 	if !vmHyperVIDPattern.MatchString(hyperVID) {
 		return errors.New("the new VM's Hyper-V ID is not known")
 	}

@@ -2,6 +2,18 @@
 
 This repository starts with 3.6.105. Links here and in the other notes to earlier releases, runs, commits, issues and pull requests lead to the repository before it and no longer open. Their numbers are kept as a record, and a number may now belong to something else.
 
+## 3.6.117 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.117](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.117) | [52448847223](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52448847223) | `dd487870af08ad792ea30e6cb04ea58b1aecc2071ecfc9a8bcb050ef8cd7761a` |
+
+Published 2026-12-29 at 04:35 UTC from commit `ffddb72`. The application has 54,511,912 bytes. The update feed gives 3.6.117, and the downloaded file has the checksum above.
+
+- **Passed.** The release's build, signing, native install and preview checks.
+- **Passed in the Hyper-V lab, on the signed preview (run 52443687257, rule 601).** Roll back, started in Jobs, showed the chosen VM through the whole roll back, and both VMs were never on together. The line about the old VM's name was there until Mark as fixed up, and not in a plan that keeps the old name. A checkpoint that was still there never read as being merged.
+- **Not tested before publication.** The restart of the app in the middle of a first folder copy and the domain controller form were tested only by the checks on GitHub.
+
 ## 3.6.116 published verification
 
 | Version | Release run | SHA-256 |

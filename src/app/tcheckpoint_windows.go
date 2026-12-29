@@ -573,6 +573,10 @@ func (a *application) handleTargetCheckpoints(response http.ResponseWriter, requ
 		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": "That checkpoint is not recorded here."})
 		return
 	}
+	if err := a.rollingBack(record.HyperVID); err != nil {
+		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": err.Error() + "."})
+		return
+	}
 	var err error
 	switch input.Action {
 	case "restore":
