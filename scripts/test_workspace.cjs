@@ -11593,6 +11593,35 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#asFilterBar [data-as-showall]').click();await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr').length===3);
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Partly rolled back: a roll back whose old VM did not start is red, says both VMs are off, offers only Roll back again, and a roll back that runs is not Done (rule 621)',async()=>{const f=await fixture(browser);try{
+  const at=new Date(Date.now()-600000).toISOString(),cut=new Date(Date.now()-3600000).toISOString(),stopped='The new VM is off, but the old VM did not start. Follow the steps below.';
+  const vm=Object.assign({wave:1,failures:0,disks:[]},{id:'vm-7',name:'DESK07',state:'done',seeded:true,hyperVId:'id-7',cutOver:cut,error:'',live:null,rolledBack:{at,partial:true,newId:'id-7',newName:'DESK07',host:'HV02',message:stopped}});
+  f.plans.plans=[Object.assign({server:'HV01',settings:{syncMinutes:60,concurrency:2,waves:[]},throttle:'no limit'},{id:'p1',name:'Wave 1',paused:false,vms:[vm],summary:{total:1,waiting:0,copying:0,ready:0,testing:0,done:0,failed:0,scheduled:0,rolledBack:1,halfBack:1}})];
+  const rec={id:'r7',name:'DESK07',plan:'Wave 1',method:'hvremote',cutoverAt:cut,state:'partial',finished:at,message:stopped,manual:['Open Hyper-V Manager for HV01.','Start DESK07 there.'],planned:[{key:'start',title:'Start the old VM'}],steps:[{key:'check',title:'Check the new VM is off',state:'ok'},{key:'start',title:'Start the old VM',state:'failed',message:'The old VM did not start.'}],source:{kind:'hyperv',server:'HV01',vmId:'vm-7',name:'DESK07'},new:{kind:'hyperv',id:'id-7',name:'DESK07',host:'HV02'}};
+  f.state.vmware.rollback={running:'',serial:1,records:[rec]};
+  const srow={key:'plan:p1|vm-7',kind:'plan',method:'Migration plan',name:'DESK07',detail:'Plan Wave 1',plan:'p1',vm:'vm-7',state:'rolledback',stateText:'Partly rolled back',reason:'Partly rolled back: both VMs are off.',percent:-1,lagSeconds:-1,wave:1,actions:[],rolledBack:vm.rolledBack};
+  f.servers.rows=[srow];f.servers.summary={total:1,states:{rolledback:1},scheduled:0,methods:{}};
+  await goTool(f,'servers');await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr').length===1,null,{timeout:15000});
+  await asPick(f,'plan:p1|vm-7');await f.page.waitForFunction(()=>/Both VMs are off/.test(document.querySelector('#asPane').textContent)&&document.querySelector('#asPane [data-rb-again]'),null,{timeout:15000});
+  const pane=await f.page.locator('#asPane').textContent();
+  assert(pane.includes('Partly rolled back')&&pane.includes('Start DESK07 there.'),pane);assert(!/runs again|as chosen/.test(pane),pane);
+  assert.equal(await f.page.locator('#asPane [data-as-again],#asPane [data-as-delnew],#asPane [data-mp-again],#asPane [data-mp-delnew]').count(),0,'no Migrate again and no Delete the new VM');
+  assert(await f.page.locator('#asRows tr').evaluate(tr=>/Both VMs are off|Partly rolled back/.test(tr.textContent)&&!!tr.querySelector('.danger,.bad,.failed')),'the row is red');
+  await f.page.waitForFunction(()=>{const b=document.querySelector('#asPane .dp-task-primary');return b&&/^Roll back again/.test(b.getAttribute('data-label'));},null,{timeout:10000});
+  await f.page.locator('#asPane .dp-task-primary').click();await f.page.waitForFunction(()=>document.querySelector('#rbDialog').open);await f.page.locator('#rbDialogCancel').click();
+  assert.deepEqual((await f.page.locator('#asPane .dp-tasks button, #asPane [data-label]').evaluateAll(l=>l.map(b=>b.getAttribute('data-label')||''))).filter(x=>/^Roll back/.test(x)).length,1,'one Roll back');
+  await layoutAt(f,'Partly rolled back');
+  await goTool(f,'plans');await f.page.waitForFunction(()=>/1 partly rolled back/.test(document.querySelector('#mpPlanBar').textContent)&&/both off/.test(document.querySelector('#mpAdvice').textContent),null,{timeout:15000});
+  // Rolling back again: neither red nor Done.
+  rec.state='running';f.state.vmware.rollback.running='r7';f.state.vmware.rollback.serial=2;
+  await f.page.waitForFunction(()=>/Rolling back/.test(document.querySelector('#mpDetailState').textContent)&&/being rolled back/.test(document.querySelector('#mpAdvice').textContent),null,{timeout:15000});
+  // The first roll back of a moved VM: the plan was Done and 100% meanwhile (fault 239).
+  delete vm.rolledBack;Object.assign(f.plans.plans[0].summary,{done:1,rolledBack:0,halfBack:0});
+  await f.page.waitForFunction(()=>document.querySelector('#mpProgress .mp-prog-big').textContent==='0%'&&/Rolling back/.test(document.querySelector('#mpDetailState').textContent)&&/1\s*Rolling back/.test(document.querySelector('#mpSummary').textContent)&&!/Every VM is cut over/.test(document.querySelector('#mpProgress').textContent),null,{timeout:15000});
+  rec.state='ready';f.state.vmware.rollback.running='';
+  await f.page.waitForFunction(()=>document.querySelector('#mpDetailState').textContent==='Done'&&document.querySelector('#mpProgress .mp-prog-big').textContent==='100%',null,{timeout:15000});
+  assert.deepEqual(f.errors,[]);
+ }finally{await f.close();}});
  await check('All jobs and servers: one list of every method with clickable tiles, live progress, Select by, bulk cutover in waves with the typed count, jobs to this Hyper-V host without a receiver to set up, agent installs, and task rows that open their tool',async()=>{const f=await fixture(browser);try{
   const now=new Date(),iso=d=>new Date(d).toISOString(),ago=m=>iso(now.getTime()-m*60000);
   const row=(o)=>Object.assign({percent:-1,lagSeconds:-1,wave:0,actions:[],detail:'',reason:''},o);

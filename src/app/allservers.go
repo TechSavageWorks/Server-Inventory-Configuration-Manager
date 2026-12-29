@@ -1071,6 +1071,9 @@ func asPlanRow(plan mbPlanView, vm mbVMView, now time.Time) asRow {
 	} else if row.State == asFailed && mbCutoverStopped(&vm.mbVM) {
 		row.StateText = asCutoverStopped
 	}
+	if row.State == asRolledBack && rbHalfDone(vm.RolledBack.Partial, vm.RolledBack.Message) {
+		row.StateText = asHalfBack
+	}
 	if row.State == asBehind && plan.Blocked != "" {
 		row.StateText = "Not copying"
 	}
@@ -1185,7 +1188,8 @@ func asStartedAgain(rec rbRecord, vm vmMachine, read time.Time) bool {
 }
 
 // asMovedVMs are the source VMs of the cutovers on record that weren't
-// rolled back. The newest record of a VM decides.
+// rolled back, or whose old VM did not start again. The newest record of a VM
+// decides.
 func asMovedVMs(records []rbRecord) map[string]rbRecord {
 	newest := map[string]rbRecord{}
 	for _, rec := range records {
@@ -1198,12 +1202,16 @@ func asMovedVMs(records []rbRecord) map[string]rbRecord {
 		}
 	}
 	for id, rec := range newest {
-		if rec.State == rbStateDone || rec.State == rbStatePartial {
+		if rec.State == rbStateDone || rec.State == rbStatePartial && !rbHalfDone(true, rec.Message) {
 			delete(newest, id)
 		}
 	}
 	return newest
 }
+
+// asHalfBack is the state of a VM whose roll back did not start the old VM:
+// both are off (rule 621). The page shows it in red by this text.
+const asHalfBack = "Partly rolled back"
 
 // asSayMoved makes a VM's row that of a moved VM without a plan.
 func asSayMoved(row *asRow, rec rbRecord) {
@@ -1218,6 +1226,10 @@ func asSayMoved(row *asRow, rec rbRecord) {
 	}
 	row.Reason += ". It isn't in a plan now."
 	row.Method = "Already moved"
+	if rec.State == rbStatePartial {
+		row.State, row.StateText = asRolledBack, asHalfBack
+		row.Reason = "Partly rolled back: " + rbHalfText
+	}
 	if rec.State == rbStateRunning {
 		row.StateText = "Rolling back"
 		row.Reason = "This VM is being rolled back: the old VM takes over again."
