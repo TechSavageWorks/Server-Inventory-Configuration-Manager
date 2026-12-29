@@ -355,7 +355,7 @@ func (j *Jobs) planVMTasks(r JobRow) []paneTask {
 				}
 			})
 		}
-		if !j.after.rollingBack(v.Name) {
+		if v.State != "done" || !j.after.rollingBack(v.Name) {
 			add("More", 90, "Take out of the plan", "Takes "+v.Name+" out of "+name+"; its copies so far stay where they are", func() { j.takeOut(plan, vm) })
 		}
 	}

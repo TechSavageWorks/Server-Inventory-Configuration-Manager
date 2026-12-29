@@ -91,19 +91,21 @@ type GuestFix struct {
 	// fixSig is what it was drawn from, and fixSaid the answer to Check now.
 	fixState        *ui.Box
 	fixSig, fixSaid string
-	offlineB        *ui.Button
-	offlineWhy      *ui.Label
-	forgetB         *ui.Button
-	targetNote      *ui.Label
-	adminBox        *NoteBox
-	identityLink    *ui.LinkButton
-	identityMsg     string
-	identityBad     bool
-	vms             []GtVMChoice
-	vmsMode         string
-	vmsAt           time.Time
-	vmsLoading      bool
-	vmsProblem      string
+	// rollSig is rolls() as the list last showed it.
+	rollSig      string
+	offlineB     *ui.Button
+	offlineWhy   *ui.Label
+	forgetB      *ui.Button
+	targetNote   *ui.Label
+	adminBox     *NoteBox
+	identityLink *ui.LinkButton
+	identityMsg  string
+	identityBad  bool
+	vms          []GtVMChoice
+	vmsMode      string
+	vmsAt        time.Time
+	vmsLoading   bool
+	vmsProblem   string
 
 	// Sign in (Linux).
 	lxVm                         *ui.Select
@@ -831,14 +833,21 @@ func (g *GuestFix) renderVMs() {
 				continue
 			}
 			var bits []string
-			if isCut {
+			rb := g.rollbackOf(c.ID)
+			if rb != nil && rb.State == "done" {
+				bits = append(bits, "rolled back "+FmtWhen(rb.Finished, g.now(), false))
+			} else if rb != nil {
+				bits = append(bits, "being rolled back")
+			} else if isCut {
 				bits = append(bits, "cut over "+FmtWhen(c.CutOver, g.now(), false)+" by "+c.Via)
 			}
 			fix := c.Fix
 			if f := g.fixupOf(c.Name, ""); f != nil {
 				fix = f.State
 			}
-			if fix != "" {
+			if rb != nil {
+				// Its fix-up ended with it (rule 604).
+			} else if fix != "" {
 				w := gtFixWords[fix]
 				if w == "" {
 					w = fix
@@ -1351,10 +1360,42 @@ func (g *GuestFix) fixupOf(name, id string) *FixupNow {
 	return nil
 }
 
+// rollbackOf is rbOfNew: the roll back of the new VM with this Hyper-V ID
+// that runs or is done, of its latest cutover.
+func (g *GuestFix) rollbackOf(id string) *RBRecord {
+	list := g.vm().Rollback.Records
+	var newest *RBRecord
+	for i := range list {
+		if r := &list[i]; id != "" && strings.EqualFold(r.New.ID, id) && (newest == nil || rbTime(r.CutoverAt).After(rbTime(newest.CutoverAt))) {
+			newest = r
+		}
+	}
+	if newest == nil || newest.State != "running" && newest.State != "done" {
+		return nil
+	}
+	return newest
+}
+
+// rolls says which of the listed VMs are or were rolled back.
+func (g *GuestFix) rolls() string {
+	s := ""
+	for _, c := range g.vms {
+		if r := g.rollbackOf(c.ID); r != nil {
+			s += c.ID + r.State
+		}
+	}
+	return s
+}
+
 // renderFixState is pfRenderFixState: the chosen VM's fix-up while it runs
 // and its result, here where it was started (rule 595). The list above says
 // the same state.
 func (g *GuestFix) renderFixState(name, id string) {
+	// A roll back that starts or ends changes what the list says too.
+	if s := g.rolls(); s != g.rollSig {
+		g.rollSig = s
+		g.renderVMs()
+	}
 	var f *FixupNow
 	if name != "" {
 		f = g.fixupOf(name, id)

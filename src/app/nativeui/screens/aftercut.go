@@ -39,6 +39,8 @@ type FixupNow struct {
 	Finished  string `json:"finished"`
 	// NoWindows: Windows never answered the failed fix-up.
 	NoWindows bool `json:"noWindows"`
+	// RolledBack: a roll back of the VM ended it (rule 604).
+	RolledBack bool `json:"rolledBack"`
 }
 
 // RoleCheckNow is rcStatus.
@@ -340,6 +342,10 @@ func (c *acCtx) fixItem() *acItem {
 	}
 	if f == nil {
 		it.state, it.text, it.action = "todo", "No fix-up result is recorded for this VM.", next("Fix up now")
+		return it
+	}
+	if f.RolledBack {
+		it.state, it.text = "skip", f.Message
 		return it
 	}
 	if f.State == "failed" && f.NoWindows && c.move == nil && c.p != nil && c.p.ID != "" && diagHasVM(c.v) {
@@ -1139,7 +1145,7 @@ func (j *Jobs) acDetailParts(c *acCtx) []ui.Widget {
 	}
 	more := ui.HBox(8)
 	more.Wrap, more.RowGap = true, 6
-	if !c.rollingBack() && c.hyperVID != "" && (c.fx == nil || c.fx.State == "failed" || c.fx.State == "skipped" || c.fx.State == "warning") {
+	if !c.rollingBack() && !(c.fx != nil && c.fx.RolledBack) && c.hyperVID != "" && (c.fx == nil || c.fx.State == "failed" || c.fx.State == "skipped" || c.fx.State == "warning") {
 		more.Children = append(more.Children, j.acButton(&acAction{label: "Fix up now", key: "fixup-run|" + c.name, title: "Uses the guest account held here (Prepare and fix up asks for one)",
 			fn: func() {
 				j.postThen("/api/vmware/guest-auto/run", map[string]any{"vm": c.name, "hyperVId": c.hyperVID, "host": c.host})
@@ -1157,7 +1163,7 @@ func (j *Jobs) acDetailParts(c *acCtx) []ui.Widget {
 			j.OpenGuest(name, host)
 		}))
 	}
-	if !c.rollingBack() && (c.fx == nil || c.fx.State != "done" && c.fx.State != "running" && c.fx.State != "waiting" && c.fx.State != "warning") {
+	if !c.rollingBack() && (c.fx == nil || !c.fx.RolledBack && c.fx.State != "done" && c.fx.State != "running" && c.fx.State != "waiting" && c.fx.State != "warning") {
 		more.Children = append(more.Children, ui.SecondaryButton("Mark as fixed up", "", func() { j.fxMarkAsk(c.name, c.hyperVID, c.host) }))
 	}
 	if len(more.Children) > 0 {

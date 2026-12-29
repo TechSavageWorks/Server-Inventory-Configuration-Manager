@@ -231,6 +231,8 @@ func (j *Jobs) tcSlot(list []Checkpoint, vm string, now time.Time) ui.Widget {
 	switch {
 	case cp.Busy == "going back":
 		label = "Going back to its checkpoint…"
+	case cp.Busy == "removing": // no merge yet (rule 604)
+		label = "Checking whether its checkpoint can be removed…"
 	case cp.Busy != "":
 		label = "Removing its checkpoint"
 		if cp.Percent > 0 {

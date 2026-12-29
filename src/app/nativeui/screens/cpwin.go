@@ -306,6 +306,8 @@ func (w *CpWindow) render() {
 		switch {
 		case c.Busy == "going back":
 			st = "Going back…"
+		case c.Busy == "removing": // no merge yet (rule 604)
+			st = "Checking whether it can be removed…"
 		case c.Busy != "":
 			st = "Removing"
 			if c.Percent > 0 {
@@ -330,6 +332,8 @@ func (w *CpWindow) render() {
 				b.Kind = ui.BtnPrimary
 			}
 			act = ui.HBox(0, b, ui.Spacer())
+		} else if c.Busy == "removing" {
+			act = ui.HBox(0, ui.Spacer())
 		} else {
 			act = lcBar(c.Percent, "")
 		}

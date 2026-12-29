@@ -546,7 +546,7 @@ func (t *vmMoveTab) fixupBox(j *Jobs, name string) []ui.Widget {
 		b.Tooltip = "Renames the old VM (VMware or Hyper-V) MIGRATED - DO NOT POWER ON and adds a note. It must be powered off. Roll back renames it back."
 		after = append(after, mvRow(b))
 	}
-	if f.State == "failed" || f.State == "skipped" || f.State == "warning" {
+	if !f.RolledBack && (f.State == "failed" || f.State == "skipped" || f.State == "warning") {
 		var row []ui.Widget
 		if f.HyperVID != "" {
 			if f.State != "skipped" || t.s.st.o("guestAuto").b("hasPassword") {

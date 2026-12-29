@@ -49,8 +49,11 @@ func diagHasVM(v *PlanVMMore) bool {
 
 // diagOffered is mpDiagOffered: shown for a new VM whose fix-up did not
 // finish, a VM a cutover left, a rolled-back VM, and any VM already
-// checked.
+// checked, but not while a roll back of it runs.
 func diagOffered(v *PlanVMMore, after *AfterCutover) bool {
+	if after.rollingBack(v.Name) {
+		return false
+	}
 	if v.Diag != nil {
 		return true
 	}
@@ -185,6 +188,15 @@ func (j *Jobs) startNewAsk(planID, vmID, name string) {
 		map[string]any{"action": "diagStart", "id": planID, "vmIds": []string{vmID}, "confirm": name})
 }
 
+// diagBeforeRollback says that what a check found is from before the roll
+// back, so no longer so (mpDiagNow, rule 604).
+func (v *PlanVMMore) diagBeforeRollback() bool {
+	if v.Diag == nil || v.Diag.Step != "" || !v.isRolledBack() {
+		return false
+	}
+	return rbTime(v.Diag.At).Before(rbTime(v.RolledBack.At))
+}
+
 // diagBox is mpDiagBox for a Jobs row, or nil when it is not offered.
 func (j *Jobs) diagBox(r JobRow) ui.Widget {
 	p, v := j.planVM(r)
@@ -192,7 +204,7 @@ func (j *Jobs) diagBox(r JobRow) ui.Widget {
 		return nil
 	}
 	d := PlanDiag{}
-	if v.Diag != nil {
+	if v.Diag != nil && !v.diagBeforeRollback() {
 		d = *v.Diag
 	}
 	name := v.Name

@@ -80,7 +80,11 @@ type GtVMware struct {
 	HyperVHere *bool `json:"hyperVHere"`
 	PlanCopy   any   `json:"planCopy"`
 	// Fixups are the fix-ups of new VMs and how they stand.
-	Fixups   []FixupNow `json:"fixups"`
+	Fixups []FixupNow `json:"fixups"`
+	// Rollback has the cutovers that can be or were rolled back.
+	Rollback struct {
+		Records []RBRecord `json:"records"`
+	} `json:"rollback"`
 	HVRemote *struct {
 		Connected bool `json:"connected"`
 		Info      *struct {

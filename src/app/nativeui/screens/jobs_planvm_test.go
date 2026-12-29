@@ -198,10 +198,14 @@ func TestJobsPlanVMDetails(t *testing.T) {
 	wasAfter := j.after
 	j.after = &AfterCutover{}
 	j.after.Rollback.Records = []RBRecord{{Name: j.byKey[j.list.Selected].Name, State: "running"}}
+	_, pv := j.planVM(j.byKey[j.list.Selected])
+	state := pv.State
+	pv.State = "done"
 	j.showPane()
 	if jobTask(j, "Take out of the plan") != nil {
 		t.Fatal("offered during the roll back")
 	}
+	pv.State = state
 	j.after = wasAfter
 	j.showPane()
 
