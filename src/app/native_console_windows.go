@@ -163,12 +163,14 @@ func (a *application) nativeRun(parent context.Context, op string, p nativePlan)
 	cmd := exec.CommandContext(ctx, a.powerShellPath, "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", script)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	cmd.Stdin = bytes.NewReader(append(req, '\n'))
+	var said bytes.Buffer
+	cmd.Stderr = &said
 	out, runErr := cmd.Output()
 	if ctx.Err() != nil {
 		return zero, errors.New("the provider timed out. Check its current status before retrying")
 	}
 	var reply nativeProviderReply
-	if nativePowerShellTooOld(runErr) {
+	if nativePowerShellTooOld(said.String()) {
 		return zero, errors.New("this computer's Windows PowerShell is older than 5.1, so nothing was started. Run the app on Windows Server 2016 or later for this, or install Windows Management Framework 5.1 here")
 	}
 	if runErr != nil || len(out) > 64<<10 || json.Unmarshal(bytes.TrimPrefix(out, []byte{0xef, 0xbb, 0xbf}), &reply) != nil {
@@ -186,8 +188,8 @@ func (a *application) nativeRun(parent context.Context, op string, p nativePlan)
 
 // nativePowerShellTooOld says that Windows PowerShell refused the script for
 // its version, as on Windows Server 2012 (rule 609). The error's ID is the
-// same in every language; PowerShell may break the line inside it.
-func nativePowerShellTooOld(err error) bool {
-	var exit *exec.ExitError
-	return errors.As(err, &exit) && strings.Contains(strings.Join(strings.Fields(string(exit.Stderr)), ""), "ScriptRequiresUnmatchedPSVersion")
+// same in every language; PowerShell may break the line inside it. PowerShell 4
+// ends with code 0 all the same, so the exit code says nothing (rule 626).
+func nativePowerShellTooOld(stderr string) bool {
+	return strings.Contains(strings.Join(strings.Fields(stderr), ""), "ScriptRequiresUnmatchedPSVersion")
 }
