@@ -42444,7 +42444,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       post({action:'update',id:plan.id,settings:Object.assign({},plan.settings,{ejectMedia:true})},function(err){if(!err){post({action:'sync',id:plan.id,vmIds:[vmId]});}});});}
   // A checkpoint this computer has no record of (hyperv_leftover.go): only a person knows whether another computer copies.
   function mpLeftCheckpoint(plan,v){
-    cfmAsk({force:true,title:'Remove the checkpoint of an earlier copy',names:[v.name],text:['Only do this when no other computer copies '+v.name+' right now: its copy would end. Hyper-V merges the checkpoint into the disks while '+v.name+' keeps running, then the copy starts again.','Only the checkpoint named "Server Inventory and Migration Manager copy" is removed. Other checkpoints stay.'],button:'Remove and copy again'},function(){
+    cfmAsk({force:true,title:'Remove the checkpoint of an earlier copy',names:[v.name],text:['Only do this when no other computer copies '+v.name+' right now: its copy would end. Hyper-V merges the checkpoint into the disks, whether '+v.name+' runs or is off, then the copy starts again.','Only the checkpoint named "Server Inventory and Migration Manager copy" is removed. Other checkpoints stay.'],button:'Remove and copy again'},function(){
       request('POST','/api/plans',{action:'sync',id:plan.id,vmIds:[v.id],removeCheckpoint:true},function(err){if(err){notice(err,true);}if(typeof mpLoad==='function'){mpLoad();}});});}
   // mpEncHomeRe matches vmEncryptedHomeHint (vmware_replicate.go).
   var mpEncHomeRe=/Choose the VDDK folder in Help > Settings to copy it while it runs|Fix that and sync again to copy it through VDDK while it runs/;

@@ -160,7 +160,7 @@ func (t *mbHostTarget) remoteRound(ctx context.Context, plan *mbPlan, vm *mbVM, 
 	connect := a.vmware.connectFor(plan.Server)
 	a.mu.Unlock()
 	ctx = vmWithLeavePhysicalRDM(ctx, mbLeavesRDM(vm))
-	result, err := a.hvRemoteRound(ctx, hv, m, node, copyLocal, copyAdmin, cutover, mbSettingsFor(plan.Settings, vm).Quiesce && !cutover, mbSettingsFor(plan.Settings, vm).EjectMedia, need, false, vmReceiverLink{}, nil, copyLocal+" on "+node, connect, throttle, progress, log)
+	result, err := a.hvRemoteRound(ctx, hv, m, node, copyLocal, copyAdmin, mbRoundRequest(plan, vm, m, cutover), need, false, vmReceiverLink{}, nil, copyLocal+" on "+node, connect, throttle, progress, log)
 	connect.Password = ""
 	if result != nil {
 		result.Host = node
