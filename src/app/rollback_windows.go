@@ -298,6 +298,11 @@ func (a *application) handleRollback(response http.ResponseWriter, request *http
 
 // rbReady says what must be connected first, or "".
 func (a *application) rbReady(rec rbRecord, options rbOptions) string {
+	if rec.New.Kind == "hyperv" {
+		if why := rbNewVMBusy(rec, a.fixups.List(), a.tcStoreNow().List()); why != "" {
+			return why
+		}
+	}
 	if rec.New.Kind == "hyperv" && rec.New.Host != "" {
 		a.localCluster()
 	}
@@ -337,6 +342,13 @@ func (a *application) rbReady(rec rbRecord, options rbOptions) string {
 		}
 	}
 	return ""
+}
+
+// rollingBack refuses work on a new VM whose roll back runs (rule 602).
+func (a *application) rollingBack(hyperVID string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return rbRunsFor(a.rollback.list, a.rollback.running, hyperVID)
 }
 
 type rbWindowsOps struct{ a *application }

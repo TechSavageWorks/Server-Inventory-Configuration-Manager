@@ -504,6 +504,9 @@ func (a *application) afterCutover(ctx context.Context, vm vmMachine, hyperVID, 
 // startAutoFixup starts the fix-up of one new VM in the background. again is
 // true for Fix up now, which does not wait as long for the VM.
 func (a *application) startAutoFixup(vm vmMachine, hyperVID, host string, again bool) error {
+	if err := a.rollingBack(hyperVID); err != nil {
+		return err
+	}
 	target, err := a.guestAutoTarget(vm, hyperVID, host)
 	if err != nil {
 		return err
