@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -31,6 +32,25 @@ func cutoverMissedText(at time.Time) string {
 	return "The cutover scheduled for " + uiWhen(at) + " was not started: the application was closed, or the migration was paused or could not run at that time. Nothing was stopped."
 }
 
+// cutoverStoppedText is the same for a cutover that stopped by itself before
+// the old server was shut down (rule 605).
+func cutoverStoppedText(at time.Time, why string) string {
+	if at.IsZero() || why == "" {
+		return cutoverMissedText(at)
+	}
+	return "The cutover of " + uiWhen(at) + " stopped before the old server was shut down: " + strings.TrimSuffix(why, ".") + ". Copies carry on."
+}
+
+// mbKeepStoppedCutover keeps why the last cutover stopped when a copy round
+// has worked since. Before, that round took the reason off the row, so a
+// cutover refused at night looked as if nobody had asked for it.
+func mbKeepStoppedCutover(vm *mbVM) {
+	if vm.CutoverFailed.IsZero() || vm.CutoverWhy == "" || vm.Down != nil || !vm.CutoverAt.IsZero() {
+		return
+	}
+	vm.CutoverMissed = vm.CutoverFailed
+}
+
 // mbHoldMissedCutovers runs when the plans are loaded. A VM whose first copy
 // has not finished is left to mbMissedCutovers, which cancels it with a note.
 func mbHoldMissedCutovers(plans []*mbPlan, now time.Time) (held bool) {
@@ -39,7 +59,7 @@ func mbHoldMissedCutovers(plans []*mbPlan, now time.Time) (held bool) {
 			if vm.State == mbDone || !vm.Seeded && !mbOffline(vm) || !cutoverIsMissed(vm.CutoverAt, now) {
 				continue
 			}
-			vm.CutoverMissed, vm.CutoverAt, held = vm.CutoverAt, time.Time{}, true
+			vm.CutoverMissed, vm.CutoverAt, vm.CutoverWhy, held = vm.CutoverAt, time.Time{}, "", true
 		}
 	}
 	return held
@@ -64,7 +84,7 @@ func (r *mbRunner) holdBlockedCutoversLocked(now time.Time) bool {
 			if why == "" {
 				continue
 			}
-			vm.CutoverMissed, vm.CutoverAt, held = vm.CutoverAt, time.Time{}, true
+			vm.CutoverMissed, vm.CutoverAt, vm.CutoverWhy, held = vm.CutoverAt, time.Time{}, "", true
 			r.log(plan.Name + ": " + vm.Name + ": " + why + " It does not start by itself any more: choose Cut over now.")
 		}
 	}

@@ -6057,6 +6057,9 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(t=>document.body.innerText.includes(t),ended);
   const text=await f.page.evaluate(()=>document.body.innerText);assert(!/Start it in Hyper-V Manager|fix-up waiting/.test(text));
   assert.equal(await f.page.locator('[data-vm-fixup-run="DC02"]:visible').count(),0,'no fix-up again beside the ended one');
+  // While it runs, Fix up without an account is not offered.
+  const offline=f.page.locator('#vmGuestOffline [data-pf-offline]');assert(!await offline.isDisabled());
+  f.state.vmware.rollback.records[0].state='running';await f.page.waitForFunction(()=>document.querySelector('#vmGuestOffline [data-pf-offline]').disabled&&/is being rolled back/.test(document.querySelector('#vmGuestOfflineWhy').textContent));
   assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Prepare and fix up lists the Hyper-V VMs with cut-over VMs first, fills the account held for fix-ups, and works beside a plan copy',async()=>{const f=await fixture(browser);try{
@@ -8104,6 +8107,9 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert((await f.page.locator('#migrateDialogText').textContent()).includes('Add A app01.example.com'));await f.page.locator('#migrateConfirmTick').check();await f.page.locator('#migrateConfirmButton').click();
   for(let i=0;i<50&&!f.cxCalls.some(c=>c.body.action==='applyDNS');i++){await f.page.waitForTimeout(50);}
   const ap=f.cxCalls.find(c=>c.body.action==='applyDNS').body;assert.equal(ap.vm,'APP01');assert.equal(ap.hash,'h-now');assert.equal(ap.confirm,'APP01');
+  // Skipped is not done (rule 605).
+  f.plans.cutovers[0].steps[1].state='skipped';await f.page.waitForFunction(()=>/1 done, 1 skipped\./.test(document.querySelector('#asPane [data-ac-step="cx"]').textContent)&&/Cutover actions done, 1 skipped/.test(document.querySelector('#asPane [data-cx-status="APP01"]').textContent),null,{timeout:15000});
+  f.plans.cutovers[0].steps[0].state='skipped';await f.page.waitForFunction(()=>document.querySelector('#asPane [data-ac-step="cx"]').getAttribute('data-ac-state')==='skip'&&/Cutover actions skipped/.test(document.querySelector('#asPane [data-cx-status="APP01"]').textContent),null,{timeout:15000});
   await layoutAt(f,'cutover actions');
  }finally{await f.close();}});
  await check('Cutover actions for a Linux VM: services and a command say they are for Windows VMs only, a new address stays possible, and the scripts still apply',async()=>{const f=await fixture(browser);try{f.state.ui={schema:1,confirmStyle:'tick'};
@@ -10238,6 +10244,10 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   for(let i=0;i<50&&!f.planCalls.some(c=>c.body.action==='cancelCutover');i++){await f.page.waitForTimeout(100);}
   assert(f.planCalls.some(c=>c.body.action==='cancelCutover'&&c.body.vmIds[0]==='vm-a'),'Clear the missed time clears it');
   await f.page.screenshot({path:out+'/missed-cutover-plan.png'});
+  // One that stopped by itself keeps its reason after the next copy (rule 605).
+  f.plans.plans[0].vms.find(v=>v.id==='vm-a').cutoverWhy='a disk of the old VM is larger now.';
+  await f.page.waitForFunction(()=>/stopped before the old server was shut down: a disk of the old VM is larger now\. Copies carry on/.test(document.querySelector('#asPane').textContent),null,{timeout:15000});
+  assert.match(await row.innerText(),/Cutover stopped/);delete f.plans.plans[0].vms.find(v=>v.id==='vm-a').cutoverWhy;
   // A plan that can't copy says so in the details too, not In sync (rule 501).
   f.plans.plans[0].vms.find(v=>v.id==='vm-a').cutoverMissed='0001-01-01T00:00:00Z';f.plans.plans[0].blocked='Read HV-OLD in Discovery to let this plan copy.';
   await f.page.waitForFunction(()=>/Not copying now, and it can't cut over: Read HV-OLD/.test(document.querySelector('#asPane').textContent),null,{timeout:20000});
@@ -11598,10 +11608,12 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   const before=await places();assert(before[0]!==null&&before[1]!==null,JSON.stringify(before));
   await show({actions:calm.actions.concat('resumecutover'),cutoverMissed:'It did not start.'},'Cut over now…');if(process.env.SIMM_LM_SHOT){await f.page.screenshot({path:process.env.SIMM_LM_SHOT+'/tasks.png'});}assert.deepEqual(await places(),before,'a missed cutover');
   // Rule 552: no press on a cutover button shuts a server down without a question.
-  for(const [missed,label] of [['It did not start.','Cut over now\u2026'],['','Resume and cut over now']]){
+  for(const [missed,label] of [['It did not start.','Cut over now\u2026'],['The cutover of Tue 1:00 AM stopped before the old server was shut down: a disk of the old VM is larger now. Copies carry on.','Cut over now\u2026'],['','Resume and cut over now']]){
    await show({actions:calm.actions.concat('resumecutover'),cutoverMissed:missed},label);await f.page.waitForFunction(l=>[...document.querySelectorAll('#asPane .dp-tasks [data-label]')].some(b=>b.getAttribute('data-label')===l),label,{timeout:15000});
+   if(/stopped/.test(missed)){await f.page.waitForFunction(()=>/^Starts the stopped cutover of /.test((document.querySelector('#asPane .dp-tasks [data-label^="Cut over now"]')||{}).title||''),null,{timeout:15000});}
    const sent=()=>f.serverCalls.filter(c=>c.body.action==='resumecutover').length,was=sent();
    await f.page.locator('#asPane .dp-tasks [data-label="'+label+'"]').first().click();await f.page.locator('#migrateDialog').waitFor({state:'visible'});assert.equal(sent(),was,label+' asks first');
+   if(label.startsWith('Cut over')){const said=await f.page.locator('#migrateDialog').textContent();assert.equal(/did not start at its time/.test(said),!/stopped/.test(missed));assert.equal(said.includes('larger now. Copies carry on. It starts again now: its guest is shut down'),/stopped/.test(missed),'one that stopped says why (rule 605)');}
    assert(/I understand .+ is shut down and moved now/.test(await f.page.locator('#migrateConfirmTickLabel').textContent()));
    await f.page.evaluate(()=>{const t=document.querySelector('#migrateConfirmTick'),i=document.querySelector('#migrateConfirmInput');if(!i.classList.contains('hidden')){i.value='APP01';i.dispatchEvent(new Event('input',{bubbles:true}));}else{t.click();}});
    await f.page.locator('#migrateConfirmButton').click();await f.page.locator('#migrateDialog').waitFor({state:'hidden'});
@@ -15678,6 +15690,21 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await f.page.locator('#asSearch').fill('APP-p2');await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr[data-dp-id]').length===1);
   await f.page.locator('#asToolbar [data-sd-drawer="plans"]').click();await f.page.waitForSelector('#tabPlans.sd-pane-drawer.active');
   await f.page.waitForFunction(()=>{const b=document.querySelector('#mpPlanList [aria-pressed="true"]');return b&&b.getAttribute('data-mp-plan')==='p2';});
+  // A row chosen by hand that the filter hides doesn't count (rule 605).
+  await f.page.keyboard.press('Escape');await f.page.waitForSelector('#tabPlans.sd-pane-drawer',{state:'detached'});await f.page.locator('#asSearch').fill('');
+  await f.page.locator('#asRows tr[data-dp-id="plan:p1|vm-1"]').click();await f.page.locator('#asSearch').fill('APP-p2');await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr[data-dp-id]').length===1);
+  f.plans.plans[1].vms=[{id:'vm-1',name:'APP-p2',state:'ready',wave:1,seeded:true,failures:0,rolledBack:{at:new Date().toISOString(),newId:'id-1',newName:'APP-p2',message:'Rolled back.'}}];f.plans.plans[1].summary=Object.assign({},f.plans.plans[1].summary,{total:1,ready:1});
+  await f.page.locator('#asToolbar [data-sd-drawer="plans"]').click();await f.page.waitForSelector('#tabPlans.sd-pane-drawer.active');
+  await f.page.waitForFunction(()=>{const b=document.querySelector('#mpPlanList [aria-pressed="true"]');return b&&b.getAttribute('data-mp-plan')==='p2';});
+  // A settings form left with Close, not Cancel, doesn't come back for another plan (rule 605).
+  await f.page.locator('#mpEdit').click();await f.page.waitForFunction(()=>/Wave 2/.test(document.querySelector('#mpNewTitle').textContent)&&!document.querySelector('#mpNew').classList.contains('hidden'));
+  await f.page.locator('#tabPlans .sd-pd-close').click();await f.page.waitForSelector('#tabPlans.sd-pane-drawer',{state:'detached'});await f.page.locator('#asSearch').fill('');
+  for(const p of ['p1','p2']){
+   await f.page.locator('#asRows tr[data-dp-id="plan:'+p+'|vm-1"]').click();await f.page.locator('#asToolbar [data-sd-drawer="plans"]').click();await f.page.waitForSelector('#tabPlans.sd-pane-drawer.active');
+   await f.page.waitForFunction(id=>{const b=document.querySelector('#mpPlanList [aria-pressed="true"]');return b&&b.getAttribute('data-mp-plan')===id&&document.querySelector('#mpNew').classList.contains('hidden');},p);
+   if(p==='p1'){await f.page.locator('#tabPlans .sd-pd-close').click();await f.page.waitForSelector('#tabPlans.sd-pane-drawer',{state:'detached'});}
+  }
+  await f.page.waitForFunction(()=>/APP-p2 was rolled back, so nothing is copied/.test(document.querySelector('#mpAdvice').textContent));
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Plan settings count tiles filter the Jobs list',async()=>{const f=await fixture(browser);try{

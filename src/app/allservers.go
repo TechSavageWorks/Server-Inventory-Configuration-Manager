@@ -1097,7 +1097,7 @@ func asPlanRow(plan mbPlanView, vm mbVMView, now time.Time) asRow {
 		acts = append(acts, asActCancelCut)
 	}
 	if !vm.CutoverMissed.IsZero() && vm.CutoverAt.IsZero() && row.State != asCutOver && row.State != asCuttingOver && row.State != asRolledBack {
-		row.CutoverMissed = cutoverMissedText(vm.CutoverMissed)
+		row.CutoverMissed = cutoverStoppedText(vm.CutoverMissed, vm.CutoverWhy)
 		if row.State != asFailed {
 			row.Reason = row.CutoverMissed + " " + row.Reason
 		}

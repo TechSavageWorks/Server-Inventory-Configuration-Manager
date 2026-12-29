@@ -206,7 +206,7 @@ func (a *application) tcRemove(id, why, mode string, manual bool) error {
 	if manual {
 		ctx = hvRemoteWithPurpose(ctx, "Removing the checkpoint of "+record.VM+" on {host} through PowerShell remoting.")
 	} else {
-		ctx = hvRemoteWithPurpose(ctx, vmBackgroundLine("checkpoint clean-up", "removing the checkpoint of "+record.VM+" on {host} ("+why+")."))
+		ctx = hvRemoteWithPurpose(ctx, vmBackgroundLine("checkpoint clean-up", "looking whether the checkpoint of "+record.VM+" on {host} can be removed ("+why+")."))
 	}
 	// A VM no host has any more leaves nothing to remove: close the record
 	// rather than keep failing on the host it was recorded on.
