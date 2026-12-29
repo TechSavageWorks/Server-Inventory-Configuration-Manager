@@ -47,6 +47,9 @@ type DetailsPane struct {
 	// InDialog is a pane in a drawer, which never docks right.
 	InDialog bool
 	page     *pagePane
+	// MetaOver leaves the line beside the title out in a window this wide or
+	// narrower, so the name stays readable (.rp-head-msg up to 960 px).
+	MetaOver float64
 
 	drag      bool
 	dragY     float64

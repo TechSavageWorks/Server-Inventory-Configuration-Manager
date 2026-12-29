@@ -325,10 +325,9 @@ func (p *appMenuPop) Paint(x *ui.Ctx, c ui.Canvas) {
 				c.FillRoundRect(ui.Rect{X: ix, Y: row.r.Y + row.r.H/2 - 3, W: 6, H: 6}, 3, dot)
 				ix += 6 - 3 + 9 // the dot, its margin-right: -3px, the gap
 			}
-			if it.Radio && it.Icon == "" {
+			if it.Icon == "" {
 				ix += 16 + 9 // .ctx-ico keeps its place
-			}
-			if it.Icon != "" {
+			} else {
 				ic := iconC
 				if it.Disabled {
 					ic = offC

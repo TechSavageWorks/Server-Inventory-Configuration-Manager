@@ -281,6 +281,7 @@ func (p *DetailsPane) arrange(right bool) {
 func (p *DetailsPane) layoutPage(x *Ctx, r Rect) {
 	g := p.page
 	right := p.dockedRight(x)
+	p.meta.Hidden = p.meta.Text == "" || (p.MetaOver > 0 && x.ViewW() <= p.MetaOver)
 	g.dock.Hidden = !p.canDockRight(x)
 	p.arrange(right)
 	in := p.inner()

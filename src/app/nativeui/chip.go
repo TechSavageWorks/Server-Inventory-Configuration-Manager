@@ -202,10 +202,14 @@ func strokeDashedRound(c Canvas, r Rect, rad float64, col Color) {
 	dash(Point{in.X + rad, in.Bottom()}, Point{in.Right() - rad, in.Bottom()})
 	dash(Point{in.X, in.Y + rad}, Point{in.X, in.Bottom() - rad})
 	dash(Point{in.Right(), in.Y + rad}, Point{in.Right(), in.Bottom() - rad})
-	c.PushClip(Rect{r.X, r.Y, rad + 1, r.H})
-	c.StrokeRoundRect(r, rad, 1, col)
-	c.PopClip()
-	c.PushClip(Rect{r.Right() - rad - 1, r.Y, rad + 1, r.H})
-	c.StrokeRoundRect(r, rad, 1, col)
-	c.PopClip()
+	// Only the four corners: a clip as tall as the box would draw its sides
+	// solid.
+	k := math.Min(rad+1, math.Min(r.W, r.H)/2)
+	for _, y := range []float64{r.Y, r.Bottom() - k} {
+		for _, x := range []float64{r.X, r.Right() - k} {
+			c.PushClip(Rect{x, y, k, k})
+			c.StrokeRoundRect(r, rad, 1, col)
+			c.PopClip()
+		}
+	}
 }

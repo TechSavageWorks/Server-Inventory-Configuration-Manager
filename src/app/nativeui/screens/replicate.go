@@ -181,6 +181,7 @@ type Replicate struct {
 	// tile's card; cutEstAsk the ones being read.
 	cutEst    map[string]*CeEstimate
 	cutEstAsk map[string]bool
+	alertBox  *rpAlertsBox
 }
 
 type rpConfirmUI struct {
@@ -202,7 +203,7 @@ var rpTips = map[string]string{
 }
 
 // RpTiles are the summary tiles (renderRp's rpSummary): key, label, tone.
-var RpTiles = [][3]string{{"agents", "Servers", ""}, {"unreachable", "Not answering", "warning"}, {"jobs", "Jobs", ""}, {"healthy", "Up to date", "good"}, {"behind", "Behind", "warning"}, {"failing", "Failing", "danger"}, {"paused", "Paused", ""}, {"cutover", "Cut over", ""}, {"alerts", "Alerts", ""}}
+var RpTiles = [][3]string{{"agents", "Servers", ""}, {"unreachable", "Not answering", "warning"}, {"jobs", "Jobs", ""}, {"healthy", "Up to date", "good"}, {"behind", "Behind", "warning"}, {"failing", "Failing", "danger"}, {"paused", "Paused", ""}, {"cutover", "Cut over", ""}, {"alerts", "Alerts", "danger"}}
 
 var rpFilterNames = map[string]string{"alerts": "Jobs with open alerts", "agents": "All servers", "unreachable": "Servers not answering", "jobs": "All jobs", "healthy": "Jobs up to date (initial copy complete, within their recovery point limit)", "behind": "Jobs behind their recovery point limit", "failing": "Failing jobs", "paused": "Paused jobs", "cutover": "Jobs cut over"}
 
@@ -273,6 +274,7 @@ func NewReplicate(api API) *Replicate {
 	r.pane = ui.NewDetailsPane(r.body, r.tasks)
 	pagePane(r.pane, "rp", func() *Places { return r.Places }, r.relayout)
 	r.pane.MetaLook(11, hintInk)
+	r.pane.MetaOver = 960
 	r.pane.Low = true
 	rowMenus{ctx: func() *ui.Ctx { return r.ctx }, list: r.list, pane: r.pane, def: regexp.MustCompile(`^(New job|Failover & prep|Set up again)`), fixes: r.rowFixes, arrange: r.menuOrder}.attach()
 	r.count = inked(ui.Text("", 11.5, ui.WeightBold, ui.ToneText), "#1f2d3d")
@@ -296,7 +298,8 @@ func NewReplicate(api API) *Replicate {
 	r.none.Style.Padding.Top = 7 // .vm-empty's margin
 	r.none.Hidden = true
 	r.emptyTop.Base().Hidden, r.emptyT.Base().Hidden, r.emptyGap.Base().Hidden = true, true, true
-	card := ui.NewToolCard("Replicate whole servers", r.openAbout, ui.NewDockTop(r.tiles, bar), r.isoRow, r.errLine, r.fbar, r.emptyTop, r.emptyT, r.none, r.emptyGap, r.list, ui.NewDockBar(r.pane, r.count)).AsDock(12)
+	r.alertBox = newRpAlertsBox()
+	card := ui.NewToolCard("Replicate whole servers", r.openAbout, ui.NewDockTop(r.tiles, bar), r.isoRow, r.errLine, r.alertBox, r.fbar, r.emptyTop, r.emptyT, r.none, r.emptyGap, r.list, ui.NewDockBar(r.pane, r.count)).AsDock(12)
 	card.Grow = 1
 	r.card = card
 	r.Children = []ui.Widget{card}
@@ -578,6 +581,7 @@ func (r *Replicate) refresh() {
 		}
 	}
 	r.tiles.Counts = map[string]int{"agents": sum.Agents, "unreachable": sum.Unreachable, "jobs": sum.Jobs, "healthy": sum.Healthy, "behind": sum.Behind, "failing": sum.Failing, "paused": sum.Paused, "cutover": sum.CutOver, "alerts": sum.Alerts}
+	r.alertBox.show(r.openAlertItems(), r.Now())
 	r.tiles.Hidden = sum.Agents == 0 && sum.Jobs == 0
 	r.runbook.Disabled = r.busy || sum.Jobs == 0
 	switch {

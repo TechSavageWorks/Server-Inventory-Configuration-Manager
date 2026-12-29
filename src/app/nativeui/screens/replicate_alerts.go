@@ -1,7 +1,9 @@
 package screens
 
 import (
+	"math"
 	"sort"
+	"time"
 
 	ui "serverinventory/src/app/nativeui"
 )
@@ -201,3 +203,73 @@ func (c *rpAlertCard) Paint(x *ui.Ctx, cv ui.Canvas) {
 }
 
 func (c *rpAlertCard) Event(*ui.Ctx, *ui.Event) bool { return false }
+
+// rpAlertsBox is #rpAlertsBox: the open alerts above the list, newest first
+// and at most 30, hidden while there is none.
+type rpAlertsBox struct {
+	*ui.Box
+	lines *ui.Box
+}
+
+func newRpAlertsBox() *rpAlertsBox {
+	b := &rpAlertsBox{lines: ui.VBox(4)}
+	h := inked(vmText("Open alerts", 13, ui.WeightBold, ui.ToneText), "#1b2942")
+	sc := ui.NewScroll(b.lines)
+	// The list goes on scrolling in 260 px; a short window leaves its room
+	// to the list and the details pane.
+	sc.Between = func(x *ui.Ctx) (float64, float64) {
+		if x.UI != nil && x.ViewH() <= 660 {
+			return 0, 42
+		}
+		return 0, 260
+	}
+	b.Box = ui.VBox(8, h, sc)
+	b.StyleFn = func(x *ui.Ctx) ui.Style {
+		return ui.Style{Background: x.Theme.Themed(ui.Hex("#ffffff"), ui.TwinFill), Border: x.Theme.Themed(ui.Hex("#dbe3ed"), ui.TwinFill), BorderW: 1, Radius: 10, Padding: ui.Uniform(10)}
+	}
+	b.Hidden = true
+	return b
+}
+
+func (b *rpAlertsBox) show(items []rpAlertItem, now time.Time) {
+	b.Hidden = len(items) == 0
+	b.lines.Children = nil
+	if len(items) > 30 {
+		items = items[:30]
+	}
+	for _, it := range items {
+		hex := "#74551f"
+		if it.alert.Level == "error" {
+			hex = "#9b2c22"
+		}
+		when := inked(vmText(FmtWhen(it.alert.Time, now, false), 12, ui.WeightNormal, ui.ToneMuted), "#596b80")
+		b.lines.Children = append(b.lines.Children, &rpAlertLine{Node: ui.Node{Children: []ui.Widget{mvRich(it.agent.Name+":", hex, it.alert.Text, hex, when)}}, hex: hex})
+	}
+}
+
+// rpAlertLine is one li of .rp-alerts: a dot in the line's color, the
+// server in bold, the alert and when.
+type rpAlertLine struct {
+	ui.Node
+	hex string
+}
+
+func (l *rpAlertLine) in(x *ui.Ctx) float64 { return 15 * x.Sp() }
+
+func (l *rpAlertLine) Measure(x *ui.Ctx, a ui.Size) ui.Size {
+	return ui.Size{W: a.W, H: ui.MeasureOf(x, l.Children[0], ui.Size{W: a.W - l.in(x)}).H}
+}
+
+func (l *rpAlertLine) Layout(x *ui.Ctx, r ui.Rect) {
+	l.Bounds = r
+	l.Children[0].Layout(x, ui.Rect{X: r.X + l.in(x), Y: r.Y, W: r.W - l.in(x), H: r.H})
+}
+
+func (l *rpAlertLine) Paint(x *ui.Ctx, c ui.Canvas) {
+	f := x.Theme.SansFont(x.FzSize(12, 10.5), ui.WeightNormal)
+	lh := math.Ceil(f.Size * 1.45)
+	ui.TextCentered(c, f, mvColor(l.hex)(x), l.Bounds.X+2, ui.Rect{X: l.Bounds.X, Y: l.Bounds.Y, W: l.in(x), H: lh}, "•")
+	ui.PaintChildren(x, c, &l.Node)
+}
+
+func (l *rpAlertLine) Event(*ui.Ctx, *ui.Event) bool { return false }
