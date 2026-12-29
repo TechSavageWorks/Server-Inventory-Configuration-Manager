@@ -2,6 +2,18 @@
 
 This repository starts with 3.6.105. Links here and in the other notes to earlier releases, runs, commits, issues and pull requests lead to the repository before it and no longer open. Their numbers are kept as a record, and a number may now belong to something else.
 
+## 3.6.119 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.119](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.119) | [52469078142](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52469078142) | `06b6ac65a83d4bc95e37941f40db02cd65cc703f744c58a05e68733d3e435c9f` |
+
+Published 2026-12-29 at 07:12 UTC from commit `0a9329f`. The application has 54,453,544 bytes. The update feed gives 3.6.119, and the downloaded file has the checksum above. The published-upgrade check (run 52471358138) passed.
+
+- **Passed.** The release's build, signing, native install and preview checks.
+- **Passed in the Hyper-V lab, on the signed preview (run 52458824934, rules 603 and 604).** After a roll back with a waiting fix-up the script after cutover did not run, and a closed app ended after about 36 seconds. A second cutover of the same VM ran its fix-up, rename and script exactly once.
+- **Not tested.** The same roll back of a Linux VM: the lab has none.
+
 ## 3.6.118 published verification
 
 | Version | Release run | SHA-256 |
