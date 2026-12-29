@@ -50023,6 +50023,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       mhState.want = null;
       if (want) {
         hit = mhState.migrations.filter(function (m) {
+          // A file share move names its own history.
+          if (want.history) { return m.id === want.history; }
           return want.kind === 'plan' ? m.planId === want.plan && m.vmId === want.vm : !!want.job && m.agentId === want.agent && m.jobId === want.job;
         })[0];
         // A row without a history shows none, not the one looked at last.

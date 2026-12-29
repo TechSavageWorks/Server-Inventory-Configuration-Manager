@@ -15906,7 +15906,9 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await f.page.waitForFunction(()=>((document.querySelector('#mhPane')||{}).textContent||'').includes('Final copy from source'));
   // History opens at the row chosen by hand; one without a history shows none (rule 607).
   await goTool(f,'servers');f.servers.rows=[['ag1','j1','APP01'],['ag1','j2','FILES02']].map(([agent,job,name])=>({key:'job:'+agent+'|'+job,kind:'job',method:'Agent replication',agent,job,name,state:'insync',stateText:'In sync',percent:-1,actions:['sync']}));
-  for(const [key,want] of [['job:ag1|j2','No migration selected'],['job:ag1|j1','Final copy from source']]){
+  // A file share move names its own history.
+  f.servers.rows.push({key:'task:shares',kind:'task',method:'File shares',agent:'',job:'',name:'FS01 to FS02',history:'job:ag1|j1',state:'insync',stateText:'In sync',percent:-1,actions:[]});
+  for(const [key,want] of [['job:ag1|j2','No migration selected'],['task:shares','Final copy from source'],['job:ag1|j2','No migration selected'],['job:ag1|j1','Final copy from source']]){
    await f.page.locator('#asRows tr[data-dp-id="'+key+'"] td').nth(1).click({timeout:15000});
    await f.page.locator('#asToolbar [data-sd-drawer="history"]').click();await f.page.waitForSelector('#tabHistory.active',{timeout:8000});
    await f.page.waitForFunction(t=>((document.querySelector('#mhPane')||{}).textContent||'').includes(t),want,{timeout:8000});
