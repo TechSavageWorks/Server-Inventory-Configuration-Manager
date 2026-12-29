@@ -38711,6 +38711,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
         taken=taken.filter(function(vm){var b=rbFor(vm.name),n=b&&b['new'];if(!b||b.state!=='done'||!n||!n.id){return true;}
           add('block',vm.name+' was moved before and rolled back, and '+nwHvrName()+' has a VM of that name. If it is the new VM that move left there, turned off since '+(mpTime(b.finished)||'the roll back')+', delete it in Hyper-V Manager and read the host again in Where. If it is another server, take '+vm.name+' out in What.','what');return false;});
         if(taken.length){add('block',taken.map(function(vm){return vm.name;}).join(', ')+' already '+(taken.length===1?'exists':'exist')+' on '+nwHvrName()+'. Take '+(taken.length===1?'it':'them')+' out in What, or, if '+(taken.length===1?'the VM there is another server':'the VMs there are other servers')+', rename '+(taken.length===1?'that one':'those')+' first.','what');}
+        // That Windows has no virtual TPM; the note after the cutover would be too late (rule 606).
+        var tpm=Number(hvr.info.build)>0&&Number(hvr.info.build)<14393?picked.filter(function(vm){return vm.vtpm&&/^u?efi$/i.test(vm.firmware||'');}):[];
+        if(tpm.length){add('warn',tpm.map(function(vm){return vm.name;}).join(', ')+' '+(tpm.length===1?'has':'have')+' a virtual TPM, and '+nwHvrName()+' can\'t give a VM one: that needs Windows Server 2016 or later. If BitLocker is on inside, Windows asks for its recovery key when the new VM starts. Save the recovery keys and suspend BitLocker first (Prepare and fix up), or choose a newer host in Where.','where');}
 }
     }else{
       add(v.hyperVHere?'ok':'block',v.hyperVHere?'This computer ('+vmComputer()+') is a Hyper-V host: the VMs are created here.':'This computer ('+vmComputer()+') is not a Hyper-V host. Run this application on the Hyper-V host that will run the VMs, or choose Another Hyper-V host or cluster in Where.');

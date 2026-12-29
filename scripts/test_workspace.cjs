@@ -8574,6 +8574,13 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    await f.page.locator('#nwRecheck').click();await f.page.waitForFunction(()=>/Already cut over by the migration plan Wave 7/.test(document.querySelector('#nwChecks').textContent),null,{timeout:15000});
    assert(!/already exists on/.test(await f.page.locator('#nwChecks').textContent()));f.state.vmware.hvRemote=Object.assign({},kept,{serial:42});}
   f.state.vmware.rollback={running:'',serial:91,records:[]};
+  // A host with Windows Server 2012 R2 has no virtual TPM: said here, before the old VM is shut down (rule 606).
+  {const kept=f.state.vmware.hvRemote,app=f.vm.inventory.vms.find(x=>x.name==='APP01'),was={vtpm:app.vtpm,firmware:app.firmware},serial=f.state.vmware.inventorySerial||1;
+   assert(!/virtual TPM, and/.test(await f.page.locator('#nwChecks').textContent()));
+   Object.assign(app,{vtpm:true,firmware:'efi'});f.state.vmware.inventorySerial=serial+1;f.state.vmware.hvRemote=Object.assign({},kept,{serial:43,info:Object.assign({},kept.info,{build:9600})});
+   await f.page.locator('#nwRecheck').click();await f.page.waitForFunction(()=>/APP01 has a virtual TPM, and cluster HVCLU01 can't give a VM one: that needs Windows Server 2016 or later\./.test(document.querySelector('#nwChecks').textContent),null,{timeout:15000});
+   Object.assign(app,was);f.state.vmware.inventorySerial=serial+2;f.state.vmware.hvRemote=Object.assign({},kept,{serial:44});
+   await f.page.locator('#nwRecheck').click();await f.page.waitForFunction(()=>!/virtual TPM, and/.test(document.querySelector('#nwChecks').textContent),null,{timeout:15000});}
   await f.page.route('**/api/plans?switches=1',route=>route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'List unavailable'})}),{times:1});
   await f.page.locator('#nwRecheck').click();await f.page.waitForSelector('#nwRecheck:enabled');
   assert.match(await f.page.locator('#nwChecks').textContent(),/Could not refresh/);
