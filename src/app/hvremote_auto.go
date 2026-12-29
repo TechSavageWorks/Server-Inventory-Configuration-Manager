@@ -151,6 +151,13 @@ type hvAutoTry struct {
 	Failed  string
 }
 
+// hvHandTry is a try the person made with Connect and sync, while it runs
+// (failed is "") or after it failed. It has no time, so it never holds back
+// the next automatic one.
+func hvHandTry(user, failed string) hvAutoTry {
+	return hvAutoTry{Choice: "hand", User: user, Running: failed == "", Failed: failed}
+}
+
 // hvAutoDue says whether a host should be connected again by itself now.
 func hvAutoDue(last hvAutoTry, now time.Time, force bool) bool {
 	if last.Running {

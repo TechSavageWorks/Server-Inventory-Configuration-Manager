@@ -17,14 +17,22 @@ func (a *application) readHypervOldVMs(due []mbOldVMCheck, force bool) (map[stri
 	}
 	reads := map[string]vmOldVMRead{}
 	var first error
+	failed := 0
 	for _, check := range due {
 		if !force && !hypervOldVMTry(check.Plan+"|"+check.VMID, time.Now()) {
 			continue
 		}
+		if !force && failed >= 2 {
+			continue // The host doesn't answer: the others wait for the next try.
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		read, err := a.readSourceVM(ctx, check)
 		cancel()
+		if err != nil {
+			failed++
+		}
 		if err == nil {
+			failed = 0
 			reads[check.VMID] = read
 			hypervOldVMRead(check.Plan + "|" + check.VMID)
 		} else if first == nil {

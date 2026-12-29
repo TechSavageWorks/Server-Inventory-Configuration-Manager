@@ -45,7 +45,7 @@ func TestOldHyperVVMThatComesBackIsNamed(t *testing.T) {
 	if mbOldVMDue(&mbPlan{}, vm, now.Add(time.Hour), 0) || hypervOldVMWarning(vm) != "" {
 		t.Error("after a roll back the old VM is the one in use")
 	}
-	if !hypervOldVMTry("test|vm", now) || hypervOldVMTry("test|vm", now.Add(time.Minute)) || !hypervOldVMTry("test|vm", now.Add(time.Hour)) {
+	if !hypervOldVMTry("test|vm", now) || hypervOldVMTry("test|vm", now.Add(time.Minute)) || !hypervOldVMTry("test|vm", now.Add(5*time.Minute)) {
 		t.Error("a host that does not answer is asked every minute")
 	}
 	if hypervOldVMRead("test|vm"); !hypervOldVMTry("test|vm", now.Add(time.Hour+time.Minute)) {

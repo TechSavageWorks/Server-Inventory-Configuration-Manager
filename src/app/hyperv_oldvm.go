@@ -18,6 +18,9 @@ const (
 	// The longest time between two reads of one old VM. Each read is a step
 	// on its host, so few old VMs are read more often (hypervOldVMWait).
 	hypervOldVMEvery = 30 * time.Minute
+	// A read that failed is tried again sooner: a host that just restarted
+	// doesn't answer yet, and that is when an old VM comes back.
+	hypervOldVMRetry = 5 * time.Minute
 )
 
 // hypervOldVMReport has lines only while something is wrong: what the
@@ -77,7 +80,7 @@ var hypervOldVMTries = struct {
 func hypervOldVMTry(key string, now time.Time) bool {
 	hypervOldVMTries.Lock()
 	defer hypervOldVMTries.Unlock()
-	if last, ok := hypervOldVMTries.at[key]; ok && now.Sub(last) < hypervOldVMEvery {
+	if last, ok := hypervOldVMTries.at[key]; ok && now.Sub(last) < hypervOldVMRetry {
 		return false
 	}
 	hypervOldVMTries.at[key] = now

@@ -358,6 +358,13 @@ button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visi
 .shortcuts-link{padding:0;margin-top:calc(3*var(--sp));font-size:max(10.5px,calc(11*var(--fz)))}
 .bo-strip{display:flex;flex-direction:column;gap:var(--s1,4px);padding:var(--s2,8px) var(--s3,10px);border:1px solid #c9d6e8;border-left:4px solid #2f6fb5;border-radius:6px;background:#f5f8fc;margin:var(--s1,4px) 0}.bo-strip.warn{border-left-color:#c0392b;background:#fdf4f2}.bo-strip.good{border-left-color:#2e8b57}.bo-strip.muted{border-left-color:#8a96a3}.bo-strip-head{display:flex;align-items:center;gap:var(--s2,8px);flex-wrap:wrap}.bo-strip-step{flex:1 1 auto;min-width:0}.bo-bar{display:inline-block;width:120px;height:6px;border-radius:3px;background:#dde5ef;overflow:hidden}.bo-bar-fill{display:block;height:100%;background:#2f6fb5}.bo-strip-actions{display:flex;flex-wrap:wrap;gap:var(--s2,8px)}.bo-groups{display:flex;flex-direction:column;gap:var(--s2,8px);max-height:min(52vh,520px);overflow:auto}.bo-group{border:1px solid #d5dde8;border-radius:6px;padding:var(--s2,8px) var(--s3,10px);display:flex;flex-direction:column;gap:var(--s2,8px)}.bo-head{display:flex;align-items:flex-start;gap:var(--s2,8px);flex-wrap:wrap}.bo-name{flex:1 1 160px;min-width:120px}.bo-num{font-weight:600;min-width:1.5em;align-self:flex-end;padding-bottom:6px}.bo-head>button{align-self:flex-end}.bo-field{display:flex;flex-direction:column;gap:var(--s1,4px)}.bo-num-field input{width:7em}.bo-vms{display:flex;flex-wrap:wrap;gap:var(--s2,8px);align-items:center}.bo-vm{display:inline-flex;align-items:center;gap:var(--s1,4px);padding:2px var(--s2,8px);border:1px solid #d5dde8;border-radius:12px;background:#fff}.bo-run-head{margin:var(--s2,8px) 0 0;font-size:max(10.5px,calc(14*var(--fz)))}
 .act-dialog{width:min(760px,calc(100vw - 32px))}.act-dialog .about-body{display:flex;flex-direction:column;gap:var(--s2,8px)}.act-dialog:not([open]){display:none}
+/* The buttons that start a cutover stay in view, however long the notes are. */
+:is(#asFormCutover,#mpCutForm,#sqCutForm,#nwActForm)[open]{display:flex;flex-direction:column;overflow:hidden}
+:is(#asFormCutover,#mpCutForm,#sqCutForm,#nwActForm) .shortcuts-head{flex:none}
+:is(#asFormCutover,#mpCutForm,#sqCutForm,#nwActForm) .about-body{flex:1 1 auto;min-height:0;overflow:auto;padding-bottom:0}
+:is(#asFormCutover,#mpCutForm,#sqCutForm,#nwActForm) .about-body>*{flex:none}
+:is(#asFormCutover,#mpCutForm,#sqCutForm,#nwActForm) .about-body>:is(.migrate-row,.about-actions):last-child{position:sticky;bottom:0;z-index:2;margin:0 calc(-18*var(--sp));padding:calc(10*var(--sp)) calc(18*var(--sp)) calc(14*var(--sp));border-top:1px solid var(--line);background:var(--surface)}
+#asRows tr{scroll-margin-top:calc(34*var(--sp))}
 #alMailSetup[open]{width:min(650px,calc(100vw - 24px));display:flex;flex-direction:column;overflow:hidden;max-height:calc(100vh - 24px);background:var(--panel)}
 #alMailSetup .shortcuts-head{flex:none;border-color:var(--border)}
 #alMailSetup [hidden]{display:none!important}
@@ -22415,7 +22422,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function placeLeave(){if(placeShown){placeKeepScroll(placeShown.key,placeShown.root);}}
   function placeArrive(key,root){
     placeShown={key:key,root:root};var list=vmArr(place.scroll[key]),seen=new Map();if(!list.length){return;}
-    placeLater(function(){if(!placeShown||placeShown.key!==key){return;}list.forEach(function(x){placeScrollTo(seen,placeFind(root,String(x[0])),Number(x[1])||0,Number(x[2])||0);});});
+    placeLater(function(){if(!placeShown||placeShown.key!==key){return;}list.forEach(function(x){placeScrollTo(seen,placeFind(root,String(x[0])),Number(x[1])||0,Number(x[2])||0);});if(key==='tool:servers'){asShowPicked();}});
   }
   // Saved a moment after the last change; only once the saved places have
   // been read, so a slow start never overwrites them with empty ones.
@@ -36884,7 +36891,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // The picked row's details, pinned under the list: its track, messages
   // and one-button fixes, the checklist after a cutover, the actions and
   // the facts the row leaves out.
-  var asPaneKey='';
+  var asPaneKey='',asPickedAnew='';
+  // The row picked because the last one is gone is shown, wherever the list was left.
+  function asShowPicked(){if(!asPickedAnew||asPickedAnew!==asPaneKey){return;}var tr=byId('asRows').querySelector('tr.dp-selected');if(tr){tr.scrollIntoView({block:'nearest'});}}
   // asMpVm: the Migration plans record of a plan row (its plan and VM), loading the plans when none are read yet.
   function asMpVm(r){if(!r||r.kind!=='plan'){return null;}if(!mpState){if(typeof mpLoad==='function'&&Date.now()-mpLastPoll>2000){mpLoad();}return null;}var p=vmArr(mpState.plans).filter(function(x){return x.id===r.plan;})[0];var v=p&&vmArr(p.vms).filter(function(x){return x.id===r.vm;})[0];if(!(p&&v)&&typeof mpLoad==='function'&&Date.now()-mpLastPoll>2000){mpLoad();}return p&&v?{p:p,v:v}:null;}
   function asPaneRender(shown){
@@ -36893,7 +36902,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var keys=shown.map(function(r){return r.key;}),want=asPaneKey||place.pick.asrow||'',sel=asSelected(),selKeys=sel.map(function(x){return x.key;});
     // Ticked rows (rule 207): one ticked row shows its own details with the
     // actions for it; several show "N selected" and the actions for all.
-    if(keys.indexOf(want)<0){var att=shown.filter(function(r){return r.state==='failed'||r.state==='unreachable'||r.leftover||r.rolledBack;})[0];want=(att||shown[0]||{}).key||'';}
+    if(keys.indexOf(want)<0){var att=shown.filter(function(r){return r.state==='failed'||r.state==='unreachable'||r.leftover||r.rolledBack;})[0];want=(att||shown[0]||{}).key||'';asPickedAnew=want;}
     asPaneKey=want;dpMark(byId('asRows'),sel.length>1?'':want);
     var bulkSec=function(shownKey){var sec=el('div','ac-dsec as-bulk-sec');sec.appendChild(el('div','ac-dhead',sel.length>1?'For the '+formatCount(sel.length)+' selected':(shownKey===selKeys[0]?'Selected':'For the selected: '+sel[0].name)));sec.appendChild(byId('asBulkActs'));return sec;};
     if(!sel.length&&byId('asBulkActs').parentNode!==byId('asBulkHome')){byId('asBulkHome').appendChild(byId('asBulkActs'));}
