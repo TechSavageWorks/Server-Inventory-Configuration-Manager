@@ -5569,7 +5569,7 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   f.state.vmware.fixups[0]=Object.assign({},f.state.vmware.fixups[0],{state:'waiting',message:'',started:new Date().toISOString()});
   await f.page.waitForFunction(()=>document.querySelector('#asPane [data-ac-step="checkpoint"]').getAttribute('data-ac-state')==='run');
   assert((await cpStep.innerText()).includes('Kept until the fix-up finishes and passes.')&&await cpStep.locator('button').count()===0,await cpStep.innerText());
-  // Asking Hyper-V is not merging yet (rule 602).
+  // Asking Hyper-V is not merging yet (rule 601).
   f.state.vmware.fixups=[];f.state.targetCheckpoints[0].busy='removing';
   await f.page.waitForFunction(()=>/Checking whether it can be removed/.test(document.querySelector('#asPane [data-ac-step="checkpoint"]').innerText));
   f.state.targetCheckpoints[0].busy='merging';await f.page.waitForFunction(()=>/merging it into the disks/.test(document.querySelector('#asPane [data-ac-step="checkpoint"]').innerText));
@@ -11385,7 +11385,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.selectOption('#rbMethod','shares');assert((await f.page.locator('#rbGuide').textContent()).includes('Undo read-only'));
   // The dialog: not signed in to vCenter, so the sign-in shows and Roll back waits.
   await f.page.locator('[data-rb-item="r1"] [data-rb-open]').click();
-  // Another VM is selected on the page meanwhile, as when Roll back is chosen in Jobs (rule 602).
+  // Another VM is selected on the page meanwhile, as when Roll back is chosen in Jobs (rule 601).
   await f.page.evaluate(()=>document.querySelector('[data-rb-item="r3"] td').click());
   await f.page.waitForFunction(()=>document.querySelector('#rbDialog').open);
   assert((await f.page.locator('#rbDialogData').textContent()).includes('is not on the old one'));

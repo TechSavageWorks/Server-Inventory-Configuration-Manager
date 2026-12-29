@@ -43165,7 +43165,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(s){if(s.status==='warning'&&(c.fx.state==='done'||c.fx.state==='warning')){it.state='warn';it.text=acFirst(s.message);it.action=acAct('Rename the old VM','data-vm-fixup-rename',c.name,function(){vmPost('/api/vmware/guest-auto/rename-source',{vm:c.name},null);},'Renames the old VM '+migLabel+' and adds a note. It must be powered off. Roll back renames it back.');return it;}
       it.state=s.status==='failed'?'fail':(s.status==='warning'?'warn':'ok');it.text=acFirst(s.message);return it;}
     if(c.planId&&c.vmware){it.state='todo';it.text='Not checked '+onWhere+' yet.';it.action=acAct('Check the old VM','data-ac-oldcheck',c.name,function(){acPlanPost(c,{action:'checkOldVM'});},'Reads the old VM from '+ow+'; changes nothing');it.action.busy='Reading '+ow+'\u2026';return it;}
-    // No fix-up runs, so nothing but the person's word renames it (rule 602).
+    // No fix-up runs, so nothing but the person's word renames it (rule 601).
     if(c.renames&&c.fixOff&&!c.fx){it.state='run';it.wait=true;it.text='The old VM keeps its name until you mark the new VM as fixed up.';return it;}
     return null;
   }
