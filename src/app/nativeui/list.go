@@ -147,6 +147,9 @@ type List struct {
 	hgrab   float64
 	order   []string
 	groupAt []int // the group rows in order, ascending
+	// toShow is a row or heading chosen before the list had a size; its first
+	// layout scrolls to it.
+	toShow string
 	// tops is what the second lines above each row add, while holdTops holds.
 	tops     []float64
 	hoverRow int
@@ -516,6 +519,14 @@ func (l *List) Layout(x *Ctx, r Rect) {
 	}
 	l.lastW = l.lastOwnW(x)
 	l.fitColumns(x)
+	if k := l.toShow; k != "" && l.body().H > 0 {
+		l.toShow = ""
+		for i := range l.order {
+			if l.order[i] == k {
+				l.middle(i, l.rowTop(i+1)-l.rowTop(i))
+			}
+		}
+	}
 	l.clampOffset()
 	l.scrollX = math.Max(0, math.Min(l.scrollX, l.hmax()))
 	l.placeHeads(x)
@@ -1009,6 +1020,10 @@ func (l *List) Select(key string) {
 	l.Selected = key
 	for i, k := range l.order {
 		if k == key {
+			if l.body().H <= 0 {
+				l.toShow = key
+				break
+			}
 			top := l.rowTop(i)
 			b := l.body()
 			if top < l.offset {
@@ -1499,8 +1514,7 @@ func (l *List) fitWidth(x *Ctx, i int) float64 {
 func (l *List) SelectMiddle(key string) {
 	for i, k := range l.Order() {
 		if k == key {
-			l.offset = l.rowTop(i) - (l.body().H-l.rowHOf(key))/2
-			l.clampOffset()
+			l.middle(i, l.rowHOf(key))
 			break
 		}
 	}
@@ -1511,9 +1525,19 @@ func (l *List) SelectMiddle(key string) {
 func (l *List) ShowGroup(group string) {
 	for i, k := range l.Order() {
 		if k == groupPrefix+group {
-			l.offset = l.rowTop(i) - (l.body().H-l.groupH())/2
-			l.clampOffset()
+			l.middle(i, l.groupH())
 			return
 		}
 	}
+}
+
+// middle scrolls row i, h high, to the middle of the list; before the list
+// has a size, its first layout does.
+func (l *List) middle(i int, h float64) {
+	if l.body().H <= 0 {
+		l.toShow = l.order[i]
+		return
+	}
+	l.offset = l.rowTop(i) - (l.body().H-h)/2
+	l.clampOffset()
 }

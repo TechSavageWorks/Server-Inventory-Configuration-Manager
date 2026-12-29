@@ -78,3 +78,35 @@ func TestHvWaits(t *testing.T) {
 		t.Fatal("still open")
 	}
 }
+
+// A try that failed leaves the box with the account and Connect and sync, and
+// a local Windows account starts on the current sign-in, as the page (lab of
+// native 3.6.130, faults A and B).
+func TestHvWaitAfterAFailedTry(t *testing.T) {
+	q := make(uiThread, 32)
+	w := newHvWaits(&fakeAPI{}, q.post, func() {})
+	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), w)
+	u.Resize(ui.Size{W: 900, H: 400})
+	var si SignInState
+	if err := readJSON([]byte(`{"signedInAccount":"APP01\\admin","signedInLocal":true}`), &si); err != nil {
+		t.Fatal(err)
+	}
+	w.set([]HvWaitNow{{Host: "HV02", Connecting: true, Text: "Connecting to HV02."}}, si)
+	if got := hbTexts(w); !strings.Contains(got, "Connecting to the Hyper-V host HV02") || strings.Contains(got, "Connect and sync") {
+		t.Fatal(got)
+	}
+	w.set([]HvWaitNow{{Host: "HV02", Text: "Connecting failed."}}, si)
+	if got := hbTexts(w); strings.Contains(got, "Connecting to the Hyper-V host") || !strings.Contains(got, "Connect to the Hyper-V host HV02") || !strings.Contains(got, "Connect and sync") {
+		t.Fatal(got)
+	}
+	p := w.parts["HV02"]
+	if !p.choice.isCurrent() {
+		t.Error("the current sign-in is not chosen")
+	}
+	// What is typed stays while nothing changes.
+	p.user.SetValue("x")
+	w.set([]HvWaitNow{{Host: "HV02", Text: "Waiting."}}, si)
+	if w.parts["HV02"] != p || p.user.Value != "x" {
+		t.Error("the box was made again")
+	}
+}

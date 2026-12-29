@@ -187,6 +187,12 @@ func (j *Jobs) testCheckBox(p *PlanMore, v *PlanVMMore) ui.Widget {
 			run := ui.SecondaryButton("Run the role checks again", "", func() { j.postThen("/api/rolecheck", map[string]any{"vm": name}) })
 			run.Tooltip = "Reads the roles again inside Windows on the new VM. Changes nothing."
 			acts = append(acts, run)
+			if rc.State != "passed" {
+				c := &acCtx{j: j, name: name, rc: rc, v: v}
+				mark := ui.SecondaryButton("Mark as checked by hand…", "", c.markAsk)
+				mark.Tooltip = "You checked the roles yourself; marks " + name + " as done. Changes nothing in the VM."
+				acts = append(acts, mark)
+			}
 		}
 		acts = append(acts, j.evidenceButton(name, rc, done), done)
 		kids = append(kids, stateRow(acts...))

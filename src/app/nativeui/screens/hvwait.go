@@ -142,7 +142,9 @@ func (w *hvWaits) apply(si SignInState) {
 	keep := map[string]*hvWaitPart{}
 	for _, h := range list {
 		p := w.parts[h.Host]
-		if p == nil || h.Connecting {
+		// A box made while it connected has no fields, so a failed try
+		// gets a new one (lab, 2026-12-29).
+		if p == nil || h.Connecting || p.go_ == nil {
 			p = w.build(h, si)
 		}
 		p.say(h)
@@ -180,7 +182,7 @@ func (w *hvWaits) build(h HvWaitNow, si SignInState) *hvWaitPart {
 		fields.Wrap, fields.RowGap = true, 8
 		p.rem = ui.NewCheckbox("Remember this account on this computer, so plans connect again by themselves after a restart (kept encrypted by Windows for your account). Help, Settings can forget it.", false, nil)
 		remRow := ui.VBox(0, p.rem)
-		p.choice = &installSignIn{key: "hvwait", user: p.user, pass: p.pass, userF: fields, passF: remRow, relayout: w.relayout, st: si, held: h.User != "", toPass: true}
+		p.choice = &installSignIn{key: "hvwait", user: p.user, pass: p.pass, userF: fields, passF: remRow, relayout: w.relayout, st: si, held: h.User != "", nearby: true, toPass: true}
 		p.choice.build()
 		p.go_ = ui.PrimaryButton("Connect and sync", nil)
 		p.status = ui.Text("", 12, ui.WeightNormal, ui.ToneMuted)
