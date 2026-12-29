@@ -781,3 +781,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [599](rules/591-600.md#rule-599) | Review names every choice about the old VM, and a deleted VM ends its checkpoint |
 | [600](rules/591-600.md#rule-600) | Open goes to the row's own job |
 | [601](rules/601-610.md#rule-601) | A screen says what is true now, about the job or VM the user acted on |
+| [602](rules/601-610.md#rule-602) | A roll back and work that starts the new VM wait for each other |

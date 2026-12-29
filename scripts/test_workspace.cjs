@@ -3960,9 +3960,13 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   f.vm.inventory=vmwareInventoryFixture();f.vm.plan=vmwarePlanFixture();
   f.state.vmware=Object.assign(vmwareIdle(),{status:'connected',server:'vc01.example.com',account:'administrator@vsphere.local',summary:vmwareSummaryFixture(),inventorySerial:1,canPrepare:true,hyperVHere:true,hostStorage:{known:true,vhdPath:'D:\\Hyper-V\\Disks',vmPath:'D:\\Hyper-V',clustered:false,volumes:[{path:'D:\\',freeBytes:1099511627776,totalBytes:2199023255552,csv:false}]}});
   f.profiles.push({name:'Contoso',copyRoot:'E:\\Contoso\\Copies',vmFolder:'E:\\Contoso\\VMs',testSwitch:'',syncMinutes:30,concurrency:3,throttle:{businessMbps:200,limitMbps:0,businessStart:8,businessEnd:18},options:{keepMac:true,startVms:true,cluster:false,quiesce:false,ejectMedia:true,disconnectSource:true,fixUp:false,renameAfterHours:48},networkMap:[]});
+  f.profiles.push(Object.assign({},f.profiles[f.profiles.length-1],{name:'No folders',copyRoot:'',vmFolder:''}));
   await goTool(f,'wizard');await f.page.locator('[data-nw-source="vms"]').click();await f.page.waitForSelector('#nwVmList [data-nw-pick]');
   await f.page.locator('#nwPickShown').check();await f.page.locator('#nwNext').click();await f.page.locator('[data-nw-target="here"]').click();
   await f.page.waitForSelector('#nwProfilePick option[value="Contoso"]',{state:'attached'});
+  // Defaults saved without a folder leave the folders as they are (rule 602).
+  await f.page.locator('#nwCopyRoot').fill('F:\\Moves');await f.page.locator('#nwProfilePick').selectOption('No folders');await f.page.locator('#nwProfileUse').click();
+  assert.equal(await f.page.locator('#nwCopyRoot').inputValue(),'F:\\Moves');await f.page.locator('#nwProfilePick').selectOption('');
   assert(await f.page.locator('#nwProfileUse').isDisabled(),'nothing to use until a customer is chosen');
   await f.page.locator('#nwProfilePick').selectOption('Contoso');assert((await f.page.locator('#nwProfileNote').textContent()).includes('sync every 30'),await f.page.locator('#nwProfileNote').textContent());
   await f.page.locator('#nwProfileUse').click();assert.equal(await f.page.locator('#nwCopyRoot').inputValue(),'E:\\Contoso\\Copies');assert.equal(await f.page.locator('#nwVMFolder').inputValue(),'E:\\Contoso\\VMs');
@@ -3981,6 +3985,7 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   await goTool(f,'plans');await f.page.locator('#mpNewButton').click();await f.page.waitForSelector('#mpProfilePick option[value="Fabrikam"]',{state:'attached'});
   await f.page.locator('#mpProfilePick').selectOption('Contoso');await f.page.locator('#mpProfileUse').click();
   assert.equal(await f.page.locator('#mpSync').inputValue(),'30');assert.equal(await f.page.locator('#mpConcurrency').inputValue(),'3');assert.equal(await f.page.locator('#mpCopyRoot').inputValue(),'E:\\Contoso\\Copies');assert.equal(await f.page.locator('#mpBizMbps').inputValue(),'200');assert(!await f.page.locator('#mpFixUp').isChecked());
+  await f.page.locator('#mpProfilePick').selectOption('No folders');await f.page.locator('#mpProfileUse').click();assert.equal(await f.page.locator('#mpCopyRoot').inputValue(),'E:\\Contoso\\Copies','defaults without a folder keep the folder');
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Build Hyper-V hosts: start without Discovery and open an older saved VMware plan',async()=>{const f=await fixture(browser);try{
@@ -5573,6 +5578,13 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   f.state.vmware.fixups=[];f.state.targetCheckpoints[0].busy='removing';
   await f.page.waitForFunction(()=>/Checking whether it can be removed/.test(document.querySelector('#asPane [data-ac-step="checkpoint"]').innerText));
   f.state.targetCheckpoints[0].busy='merging';await f.page.waitForFunction(()=>/merging it into the disks/.test(document.querySelector('#asPane [data-ac-step="checkpoint"]').innerText));
+  // While the VM is being rolled back nothing else is offered on it (rule 602).
+  f.state.targetCheckpoints[0].busy='';f.state.vmware.fixups=[{vm:'APP01',hyperVId:'4f6c1d6e-2b1a-4c55-9d3e-0f1e2d3c4b5a',host:'HV02',via:'the VM',state:'failed',message:'APP01 was not fixed up.',started:new Date().toISOString()}];
+  const offers='[data-vm-fixup-run],[data-vm-fixup-offline],[data-vm-fixup-mark],[data-tc-remove],[data-tc-restore]';
+  await f.page.waitForFunction(q=>document.querySelectorAll('#asPane [data-ac="APP01"] :is('+q+')').length>=4,offers,{timeout:15000});
+  f.state.vmware.rollback={running:'r1',serial:9,records:[{id:'r1',name:'APP01',method:'plan',plan:'Wave 1',state:'running',cutoverAt:'2026-11-28T08:45:00Z',planned:[],steps:[],window:'',dataWarning:'',source:{kind:'vmware',server:'vc01.example.com',vmId:'vm-app01',name:'APP01'},new:{kind:'hyperv',id:'4f6c1d6e-2b1a-4c55-9d3e-0f1e2d3c4b5a',name:'APP01',host:'HV02'}}]};
+  await f.page.waitForFunction(q=>{const p=document.querySelector('#asPane [data-ac="APP01"]');return p&&p.querySelectorAll(q).length===0;},offers,{timeout:15000});
+  f.state.vmware.rollback={running:'',serial:10,records:[]};f.state.vmware.fixups=[];
   // A Hyper-V VM without a fix-up: the old VM is renamed only after Mark as fixed up, and the pane says so.
   const pv=f.plans.plans[0];pv.settings={fixUp:false,node:'HV02'};pv.vms[0].source='hyperv';delete pv.vms[0].oldVM;
   await f.page.waitForFunction(()=>/The old VM keeps its name until you mark the new VM as fixed up\./.test((document.querySelector('#asPane [data-ac-step="oldvm"]')||{}).innerText||''),null,{timeout:15000});
@@ -11400,6 +11412,9 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>document.querySelector('#rbSignIn').classList.contains('hidden'),null,{timeout:10000});
   await f.page.locator('#rbConfirmInput').fill('APP0');assert(await f.page.locator('#rbDialogGo').isDisabled());
   await f.page.locator('#rbConfirmInput').fill('APP01');await f.page.locator('#rbTurnOff').uncheck();
+  // The "I understand" line follows the tick for the old VM (rule 602).
+  const und=()=>f.page.locator('#rbConfirmTickLabel').textContent();assert((await und()).includes('the original starts again'),await und());
+  await f.page.locator('#rbStart').uncheck();assert((await und()).includes('the original stays off until I start it myself'),await und());await f.page.locator('#rbStart').check();
   assert(!(await f.page.locator('#rbDialogSteps li').first().textContent()).includes('turning it off'));
   await f.page.locator('#rbDialogGo').click();
   await f.page.waitForFunction(()=>!document.querySelector('#rbDialog').open);

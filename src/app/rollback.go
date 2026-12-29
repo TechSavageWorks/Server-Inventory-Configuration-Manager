@@ -933,3 +933,36 @@ func rbPowerWord(state string) string {
 	}
 	return strings.ToLower(vmNonEmpty(state, "unknown"))
 }
+
+// rbRunsFor refuses work that starts or changes a new VM while the roll back
+// of that VM runs: it could come on beside the old VM (rule 602).
+func rbRunsFor(list []rbRecord, running, hyperVID string) error {
+	if running == "" || hyperVID == "" {
+		return nil
+	}
+	for index := range list {
+		if rec := &list[index]; rec.ID == running && rec.New.Kind == "hyperv" && strings.EqualFold(rec.New.ID, hyperVID) {
+			return errors.New(rec.Name + " is being rolled back to its old VM; wait until that has finished")
+		}
+	}
+	return nil
+}
+
+// rbNewVMBusy says what still works on the new VM and ends with a start of
+// it, so a roll back waits for it (rule 602), or "".
+func rbNewVMBusy(rec rbRecord, fixups []guestFixStatus, checkpoints []tcRecord) string {
+	if rec.New.ID == "" {
+		return ""
+	}
+	for _, f := range fixups {
+		if f.State == guestFixRunning && f.Via == guestOfflineVia && strings.EqualFold(f.HyperVID, rec.New.ID) {
+			return "The fix-up is changing the disk of the new " + rec.Name + " and starts it afterwards. Roll back once that is done; it takes a few minutes."
+		}
+	}
+	for _, c := range checkpoints {
+		if c.Busy == "going back" && strings.EqualFold(c.HyperVID, rec.New.ID) {
+			return "The new " + rec.Name + " is going back to its checkpoint and starts afterwards. Roll back once that is done; it takes a few minutes."
+		}
+	}
+	return ""
+}

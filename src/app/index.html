@@ -16827,11 +16827,11 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function tcPlain(t){return String(t||'').replace(/SIMM before first start/g,'Before first start (Server Inventory and Migration Manager)').replace(/SIMM before fix-up/g,'Before fix-up (Server Inventory and Migration Manager)');}
   function tcSlot(name){var s=el('span','tc-slot');s.setAttribute('data-tc-slot',String(name||''));tcFillSlot(s);return s;}
   function tcFillSlot(slot){
-    var c=tcFor(slot.getAttribute('data-tc-slot')),sig=c?[c.id,c.state,c.busy||'',c.percent||0,c.note||'',c.hold||'',c.old?1:0].join('|'):'';
+    var c=tcFor(slot.getAttribute('data-tc-slot')),rbr=c&&rbFor(c.vm),rbNow=!!(rbr&&rbr.state==='running'),sig=c?[rbNow?1:0,c.id,c.state,c.busy||'',c.percent||0,c.note||'',c.hold||'',c.old?1:0].join('|'):'';
     if(slot.getAttribute('data-sig')===sig){return;}var cn=c?tcPlain(c.name):'';slot.setAttribute('data-sig',sig);slot.textContent='';if(!c){return;}
     var label=c.busy==='going back'?'Going back to its checkpoint…':(c.busy?'Removing its checkpoint'+(c.percent>0?' ('+c.percent+'%)':'')+'…':(c.old?'Checkpoint kept '+tcAgeText(c)+': remove it':'Checkpoint "'+cn+'" kept'));
     var chip=el('span','mp-chip'+(c.busy||c.old?' warning':''),label);chip.setAttribute('data-tc-chip',c.id);chip.title=c.old?tcOldWhy:(c.hold||c.note||('Taken '+mpTime(c.created)+' on '+(c.host||'this host')+'.'));slot.appendChild(chip);
-    if(!c.busy){
+    if(!c.busy&&!rbNow){
       var b=el('button','secondary-button','Go back to it…');b.type='button';b.setAttribute('data-tc-restore',c.id);b.title='Shut '+c.vm+' down through Windows, return it to "'+cn+'" and start it again';
       b.addEventListener('click',function(){openMigrateDialog({title:'Go back to "'+cn+'"',path:'/api/target-checkpoints',field:'confirm',expected:c.vm,label:"Type the VM's name to confirm",button:'Shut down and go back',
         understand:'I understand '+c.vm+' is shut down and loses everything since '+mpTime(c.created),alert:'Everything written in '+c.vm+' since '+mpTime(c.created)+' is lost, including the fix-up. Run Fix up now afterwards.',
@@ -18161,7 +18161,6 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var style=cfmStyle();
     byId('rbConfirmLabel').textContent='Type '+r.name+' to confirm';byId('rbConfirmLabel').classList.toggle('hidden',style!=='typed');byId('rbConfirmInput').classList.toggle('hidden',style!=='typed');byId('rbConfirmInput').value='';
     byId('rbConfirmTickRow').classList.toggle('hidden',style!=='tick');byId('rbConfirmTick').checked=false;
-    byId('rbConfirmTickLabel').textContent='I understand the new '+r.name+' is turned off and the original starts again; changes made on the new one since the cutover stay on it';
     var v=vmwareState()||{};byId('rbSignInUser').value=cfmSame(v.server||'',r.source.server||'')?(v.account||''):'';byId('rbSignInPassword').value='';byId('rbSignInStatus').textContent='';
     byId('rbDialogError').classList.add('hidden');
     rbSyncDialog();
@@ -18170,6 +18169,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   }
   function rbSyncDialog(){
     var r=rbDialogRec;if(!r){return;}var o=rbOptions();
+    // The line says what the ticks above it do (rule 602).
+    byId('rbConfirmTickLabel').textContent='I understand the new '+r.name+' is turned off and the original '+(!o.start||r.source.kind==='other'?'stays off until I start it myself':'starts again')+'; changes made on the new one since the cutover stay on it';
     var ol=byId('rbDialogSteps'),sig=JSON.stringify(rbPlannedSteps(r,o));if(ol.getAttribute('data-sig')!==sig){ol.setAttribute('data-sig',sig);ol.textContent='';rbPlannedSteps(r,o).forEach(function(t){ol.appendChild(el('li','',t));});}
     var sign=rbNeedsSignIn(r);byId('rbSignIn').classList.toggle('hidden',!sign);
     if(sign){byId('rbSignInText').textContent='Sign in to '+r.source.server+' to start the original (the password is kept only while this application runs):';}
@@ -42268,9 +42269,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function mpNetmapFromPlan(){return vmArr(mpEditing&&mpEditing.id?mpNetworksFromForm():vmPlan&&vmPlan.networks).filter(function(n){return n.targetName||n.targetVlan||n.notConnected;}).map(function(n){return {source:n.source,sourceVlan:n.sourceVlan||'',targetName:n.targetName||'',targetVlan:n.targetVlan||'',notConnected:n.notConnected?true:undefined};});}
   function mpSetRenameAfter(h){var sel=byId('mpRenameAfter');h=Number(h)||0;if(!Array.prototype.some.call(sel.options,function(o){return Number(o.value)===h;})){var o=document.createElement('option');o.value=String(h);o.textContent=mpRenameWindowText(h)+' after the cutover';sel.appendChild(o);}sel.value=String(h);}
   function mpRenameWindowText(h){h=Number(h)||0;return h%24===0?vmPlural(h/24,'day'):vmPlural(h,'hour');}
-  function mpUseProfile(p){var s={syncMinutes:p.syncMinutes,concurrency:p.concurrency,copyRoot:p.copyRoot,vmFolder:p.vmFolder,testSwitch:p.testSwitch,throttle:p.throttle};var o=p.options||{};['keepMac','startVms','cluster','quiesce','ejectMedia','disconnectSource','fixUp','newIdentity','keepIdentity','keepTimeSync','trustRoleCBT','skipRoleGate','keepSourceName'].forEach(function(k){s[k]=!!o[k];});s.renameAfterHours=Number(o.renameAfterHours)||0;s.fixUpOffline=o.fixUpOffline!==false;if(!s.keepIdentity){s.newIdentity=true;}
+  function mpUseProfile(p){var s={syncMinutes:p.syncMinutes,concurrency:p.concurrency,copyRoot:p.copyRoot||trimText(byId('mpCopyRoot').value),vmFolder:p.vmFolder||trimText(byId('mpVMFolder').value),testSwitch:p.testSwitch,throttle:p.throttle};var o=p.options||{};['keepMac','startVms','cluster','quiesce','ejectMedia','disconnectSource','fixUp','newIdentity','keepIdentity','keepTimeSync','trustRoleCBT','skipRoleGate','keepSourceName'].forEach(function(k){s[k]=!!o[k];});s.renameAfterHours=Number(o.renameAfterHours)||0;s.fixUpOffline=o.fixUpOffline!==false;if(!s.keepIdentity){s.newIdentity=true;}
     var name=byId('mpName').value;mpFillForm({name:name,settings:s,vms:[]});byId('mpName').value=name;}
-  function nwUseProfile(p){var o=p.options||{};nw.copyRoot=p.copyRoot||'';nw.vmFolder=p.vmFolder||'';nw.cluster=!!o.cluster;
+  function nwUseProfile(p){var o=p.options||{};/* Defaults without a folder say nothing about it (rule 602). */if(p.copyRoot){nw.copyRoot=p.copyRoot;}if(p.vmFolder){nw.vmFolder=p.vmFolder;}nw.cluster=!!o.cluster;
     var t=p.throttle||{};nw.opts=Object.assign({},nw.opts,{syncMinutes:p.syncMinutes,concurrency:p.concurrency,testSwitch:p.testSwitch||'',keepMac:!!o.keepMac,startVms:!!o.startVms,quiesce:!!o.quiesce,ejectMedia:!!o.ejectMedia,disconnectSource:!!o.disconnectSource,fixUp:!!o.fixUp,fixUpOffline:o.fixUpOffline!==false,keepIdentity:!!o.keepIdentity&&!o.newIdentity,timeSyncOff:!o.keepTimeSync,roleFullRead:!o.trustRoleCBT,roleGate:!o.skipRoleGate,markSource:!o.keepSourceName,renameAfterHours:Number(o.renameAfterHours)||0,bizMbps:String(t.businessMbps||0),offMbps:String(t.limitMbps||0),bizStart:t.businessStart||0,bizEnd:t.businessEnd||0});
     vmArr(p.networkMap).forEach(function(m){nw.net[m.source]={sw:m.targetName||'',vlan:m.targetVlan||''};});nw.profile=p.name;}
   function nwProfileCurrent(){var o=nw.opts,map=[];nwNetworks().forEach(function(n){var m=nwMap(n);if(m.sw!==null){map.push({source:n.name,sourceVlan:n.vlan||'',targetName:m.sw||'',targetVlan:m.vlan||'',notConnected:m.sw?undefined:true});}});
@@ -43324,7 +43325,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var items=[acCopyItem(c),acOldItem(c),acHAItem(c),acFixItem(c),acRoleItem(c),acCpItem(c),acCxItem(c)].filter(Boolean);
     // After a roll back nothing has to be done on the new VM.
     if(c.pv&&mpRolledBack(c.pv)){items.forEach(function(i){if(i.key==='fixup'){i.plain=true;}});}
-    var rb=rbFor(c.name),need=items.filter(function(i){return i.state==='fail'||i.state==='warn'||(i.state==='todo'&&i.action);}),running=items.some(function(i){return i.state==='run'&&!i.wait;});
+    // Nothing is offered on a new VM that is being rolled back (rule 602).
+    var rb=rbFor(c.name),rbNow=!!(rb&&rb.state==='running');if(rbNow){items.forEach(function(i){i.action=null;i.mark=false;});}
+    var need=items.filter(function(i){return i.state==='fail'||i.state==='warn'||(i.state==='todo'&&i.action);}),running=items.some(function(i){return i.state==='run'&&!i.wait;});
     var where='Hyper-V'+(c.host?' ('+c.host+')':''),tone,head,short;
     var rcBad=items.filter(function(i){return i.key==='roles'&&i.state==='fail';})[0],rcUnr=items.filter(function(i){return i.key==='roles'&&i.unreached;})[0];
     if(rb&&rb.state==='running'){tone='warning';head='Rolling back to the old VM: the new VM is turned off first.';short='Rolling back';}
@@ -43347,7 +43350,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       li.appendChild(at);
       if(i.action){var p=i.primary||(!primaryGiven&&i.state!=='run'&&!i.plain);if(p&&!i.primary){primaryGiven=true;}li.appendChild(acButton(i.action,p));}
       // A failed fix-up the operator finished by hand is cleared right here, not only under Details.
-      if(i.key==='fixup'&&i.state==='fail'){var mk=fxMarkButton(c.name,c.hyperVId,c.host||'');mk.addEventListener('click',function(e){e.stopPropagation();});li.appendChild(mk);}
+      if(i.key==='fixup'&&i.state==='fail'&&!rbNow){var mk=fxMarkButton(c.name,c.hyperVId,c.host||'');mk.addEventListener('click',function(e){e.stopPropagation();});li.appendChild(mk);}
       // Role checks that need an account, or failed, are cleared right here too.
       if(i.key==='roles'&&i.mark&&(i.state==='fail'||i.account||i.unreached)){li.appendChild(rcMarkButton(c));}
       if(i.key==='roles'&&i.account){var ga=el('div','rc-account');ga.setAttribute('data-rc-account',c.name);vmGuestAutoPanel(ga,'rcGa');li.appendChild(ga);}
@@ -43359,11 +43362,11 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var sec=function(title){var s=el('div','ac-dsec');s.appendChild(el('div','ac-dhead',title));det.appendChild(s);return s;};
     var fixSec=sec('Fix-up');if(!vmFixupStatus(fixSec,c.name,true)){fixSec.appendChild(el('div','vm-note',c.fixOff?'This move does not fix up Windows.':'No fix-up result is recorded: it ran before this version kept fix-up results, or it never started. Check its IP settings, or run Fix up now.'));}
     var more=el('div','mp-row-actions'),fi=items.filter(function(i){return i.key==='fixup';})[0],shown=fi&&fi.action?fi.action.attr:'';
-    if(c.hyperVId&&(!c.fx||c.fx.state==='failed'||c.fx.state==='skipped'||c.fx.state==='warning')){
+    if(!rbNow&&c.hyperVId&&(!c.fx||c.fx.state==='failed'||c.fx.state==='skipped'||c.fx.state==='warning')){
       if(shown!=='data-vm-fixup-run'){more.appendChild(acButton(acAct('Fix up now','data-vm-fixup-run',c.name,function(){vmPost('/api/vmware/guest-auto/run',{vm:c.name,hyperVId:c.hyperVId,host:c.host||''},null);},'Uses the guest account held here (Prepare and fix up asks for one)'),false));}
       if(shown!=='data-vm-fixup-offline'){more.appendChild(fxOfflineButton(c.name,c.hyperVId,c.host||''));}}
     var manual=el('button','secondary-button','Open Prepare and fix up');manual.type='button';manual.addEventListener('click',function(){vmGuestTargetNewVm(c.name,c.host||'');showTool('guest');});more.appendChild(manual);
-    if(!ul.querySelector('[data-vm-fixup-mark]')&&(!c.fx||(c.fx.state!=='done'&&c.fx.state!=='running'&&c.fx.state!=='waiting'&&c.fx.state!=='warning'))){more.appendChild(fxMarkButton(c.name,c.hyperVId,c.host||''));}
+    if(!rbNow&&!ul.querySelector('[data-vm-fixup-mark]')&&(!c.fx||(c.fx.state!=='done'&&c.fx.state!=='running'&&c.fx.state!=='waiting'&&c.fx.state!=='warning'))){more.appendChild(fxMarkButton(c.name,c.hyperVId,c.host||''));}
     fixSec.appendChild(more);
     if(vmArr(c.pv&&c.pv.roles).length||rcStatusOf(c.name)){rcDetails(sec('Role checks'),c);}
     var o=c.pv&&c.pv.oldVM,ow=c.oldWhere||acOldWhere(null,null,o);if(o||(c.planId&&c.vmware)){var os=sec('Old VM');if(o){vmArr(o.lines).forEach(function(l){os.appendChild(el('div',l.warn?'mp-why':'mp-notes',l.text));});}

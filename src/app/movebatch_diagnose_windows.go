@@ -103,14 +103,23 @@ func (t *mbHostTarget) oldVMOffNow(ctx context.Context, plan *mbPlan, vm *mbVM) 
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	read, err := t.a.readSourceVM(ctx, mbOldVMCheck{Plan: plan.ID, Server: plan.Server, VMID: vm.ID, Name: vm.Name})
-	return mbOldVMOff(vm.Name, plan.Server, "start the new VM", read, err)
+	if err = mbOldVMOff(vm.Name, plan.Server, "start the new VM", read, err); err != nil {
+		return err
+	}
+	return t.a.rollingBack(vm.HyperVID)
 }
 
 // oldVMOffBeforeStart is the same check for work that ends with a start of
 // a new VM: the fix-up without an account and going back to a checkpoint
 // (rule 591). A new VM that is on is not asked about, because nothing new
 // comes on, and one without a recorded cutover has no old VM to ask for.
-func (a *application) oldVMOffBeforeStart(ctx context.Context, name, hyperVID, host, next string, asking func(string)) error {
+func (a *application) oldVMOffBeforeStart(ctx context.Context, name, hyperVID, host, next string, asking func(string)) (err error) {
+	// Asked last, because reading both hosts can take minutes (rule 602).
+	defer func() {
+		if err == nil {
+			err = a.rollingBack(hyperVID)
+		}
+	}()
 	a.mu.Lock()
 	store := a.rbStoreLocked()
 	a.mu.Unlock()
