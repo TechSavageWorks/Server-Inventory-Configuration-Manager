@@ -1216,7 +1216,8 @@ Rolling back, in this order:
 1. shuts the new VM down (and turns it off after 10 minutes only if you allow it), disconnects its network adapters and stops it starting with the host. It is not deleted;
 2. reads the new VM again and goes on only when it is off, so the two never share an address;
 3. puts the original's network adapters back exactly as they were;
-4. starts the original (VMware or the source Hyper-V host), or for a replicated server asks its agent to start the services the cutover stopped and pause the job.
+4. starts the original (VMware or the source Hyper-V host), or for a replicated server asks its agent to start the services the cutover stopped and pause the job;
+5. looks whether the original's system answers its host (Hyper-V's heartbeat or VMware Tools), and says when it has not answered after 10 minutes, so an original that stands at a repair screen is not called back.
 
 The dialog shows how long ago the cutover was and warns that anything written on the new VM since then is not on the original. A domain controller needs its own tick box: starting an old copy after the new one has replicated causes USN rollback. Every step is logged (**Open the log**). If a step cannot finish (the source server is off, or a host was rebuilt), the steps to finish by hand are shown.
 

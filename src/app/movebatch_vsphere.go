@@ -136,7 +136,7 @@ func vmReadOldVMs(parent context.Context, options vmConnectOptions, ids []string
 	for _, id := range ids {
 		var machine mo.VirtualMachine
 		ref := types.ManagedObjectReference{Type: "VirtualMachine", Value: id}
-		if err := property.DefaultCollector(vsphere.client).RetrieveOne(ctx, ref, []string{"name", "runtime.powerState", "config.hardware.device"}, &machine); err != nil {
+		if err := property.DefaultCollector(vsphere.client).RetrieveOne(ctx, ref, []string{"name", "runtime.powerState", "config.hardware.device", "guest"}, &machine); err != nil {
 			if vmIsNotFound(err) {
 				out[id] = vmOldVMRead{Missing: true}
 				continue
@@ -144,6 +144,14 @@ func vmReadOldVMs(parent context.Context, options vmConnectOptions, ids []string
 			return out, fmt.Errorf("the old VM could not be read: %v", vmFriendlyConnectError(err, vsphere.host))
 		}
 		read := vmOldVMRead{Name: machine.Name, PowerState: string(machine.Runtime.PowerState)}
+		if g := machine.Guest; g != nil && g.ToolsVersionStatus2 != string(types.VirtualMachineToolsVersionStatusGuestToolsNotInstalled) {
+			switch g.ToolsRunningStatus {
+			case string(types.VirtualMachineToolsRunningStatusGuestToolsRunning):
+				read.Heartbeat = "ok"
+			case string(types.VirtualMachineToolsRunningStatusGuestToolsNotRunning), string(types.VirtualMachineToolsRunningStatusGuestToolsExecutingScripts):
+				read.Heartbeat = "noContact"
+			}
+		}
 		if machine.Config != nil {
 			for _, device := range machine.Config.Hardware.Device {
 				card, ok := device.(types.BaseVirtualEthernetCard)

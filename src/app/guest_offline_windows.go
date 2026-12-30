@@ -167,7 +167,7 @@ func (a *application) startOfflineFixup(vm vmMachine, hyperVID, host string) err
 		if stage.RepairLog != "" {
 			log("Windows Startup Repair's log on " + vm.Name + "'s disk (SrtTrail.txt, written " + stage.RepairAt + "):\n" + stage.RepairLog)
 			if c := guestOfflineRepairCause(stage.RepairLog); c != "" {
-				cause = " Windows' own repair log says why it did not start: " + c + "."
+				cause = " Windows' own repair log " + guestOfflineLogWhen(stage.RepairAt) + " says why it did not start: " + c + "."
 			}
 		}
 		if err == nil && stage.Error != "" {

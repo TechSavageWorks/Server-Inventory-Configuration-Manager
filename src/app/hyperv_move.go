@@ -51,7 +51,10 @@ type hypervDiskRef struct {
 type hypervVMState struct {
 	Name       string `json:"name"`
 	PowerState string `json:"powerState"`
-	Version    string `json:"version"`
+	// Heartbeat is ok, degraded, noContact, lostCommunication, disabled or
+	// "" when Hyper-V gave none.
+	Heartbeat string `json:"heartbeat"`
+	Version   string `json:"version"`
 	// StartAction 4 is automatic start "Always".
 	StartAction int      `json:"startAction"`
 	Checkpoints []string `json:"checkpoints"`

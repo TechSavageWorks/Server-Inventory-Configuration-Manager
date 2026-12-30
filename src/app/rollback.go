@@ -309,11 +309,11 @@ func rbWindow(rec rbRecord) string {
 		if rec.RollingHost != "" {
 			text += " This plan rebuilds " + rec.RollingHost + ", the old VM's host: once that host is removed from " + vmNonEmpty(rec.Source.Server, "vCenter") + " or rebuilt, or its storage is reused, the old VM is gone and only the steps for a rolling conversion are left."
 		}
-		return text
+		return text + rbRanText(rec)
 	case "hyperv":
-		return "Roll back works as long as the old VM stays on " + vmNonEmpty(rec.Source.Server, "the source Hyper-V host") + ", " + rbUnchanged(rec) + ". It ends when the old VM or its disks are deleted, or the host is rebuilt."
+		return "Roll back works as long as the old VM stays on " + vmNonEmpty(rec.Source.Server, "the source Hyper-V host") + ", " + rbUnchanged(rec) + ". It ends when the old VM or its disks are deleted, or the host is rebuilt." + rbRanText(rec)
 	case vmSourceProxmox, vmSourceKVM, vmSourceNutanix, vmSourceHyperCore:
-		return "Roll back works as long as the old VM stays on " + vmNonEmpty(rec.Source.Server, "its host") + ", " + rbUnchanged(rec) + ". It ends when the old VM or its disks are deleted, or the host is rebuilt."
+		return "Roll back works as long as the old VM stays on " + vmNonEmpty(rec.Source.Server, "its host") + ", " + rbUnchanged(rec) + ". It ends when the old VM or its disks are deleted, or the host is rebuilt." + rbRanText(rec)
 	case "agent":
 		return "Roll back works as long as the source server is kept: it was only stopped (or shut down) at the cutover. It ends when the server is rebuilt, wiped or retired."
 	}
@@ -583,6 +583,11 @@ func rbRun(ctx context.Context, rec rbRecord, options rbOptions, ops rbOps, log 
 		}
 		return finish(rbStateDone, rec.Name+" is rolled back on the new side: the new VM is off and disconnected. "+left+"."+before+" "+rbAfterHelp(rec))
 	}
+	if index("start") >= 0 {
+		// Started is all that is known here: whether its system runs is
+		// looked at next (rule 643).
+		return finish(rbStateDone, rec.Name+" is rolled back: the new VM is off and disconnected, and "+rbOldStarted+" "+rbAfterHelp(rec))
+	}
 	return finish(rbStateDone, rec.Name+" is rolled back: the new VM is off and disconnected, and the old one is back. "+rbAfterHelp(rec))
 }
 
@@ -606,8 +611,17 @@ const rbHalfText = "the old VM was not started and the new VM is off, so nobody 
 // rbOldVMNow says what a finished rollback did with the old VM, by its message
 // (rbOldNow in index.html says the same).
 func rbOldVMNow(message string) string {
-	if strings.Contains(message, rbLeftOff) {
+	switch {
+	case strings.Contains(message, rbLeftOff):
 		return "the old VM was left off, as chosen"
+	case strings.Contains(message, rbOldStarting):
+		return "the old VM is starting"
+	case strings.Contains(message, rbOldSilent):
+		return "the old VM was started, but its system has not answered yet"
+	case strings.Contains(message, rbOldOffNow):
+		return "the old VM was started, but it is off now"
+	case strings.Contains(message, rbOldStarted):
+		return "the old VM was started"
 	}
 	return "the old VM runs again"
 }
@@ -899,10 +913,11 @@ func rbShownList(list []rbRecord, running string) []rbRecord {
 		title := "The old VM is ready; cleaning up the new one"
 		for _, step := range out[i].Steps {
 			if step.Key == "start" && step.State == rbStepOK {
-				title = "The old VM runs again; cleaning up the new one"
+				title = "The old VM was started; cleaning up the new one"
 			}
 		}
-		out[i].State = rbStateRunning
+		// Its closing words come with its closing state.
+		out[i].State, out[i].Message = rbStateRunning, ""
 		out[i].Steps = append(append([]rbStep{}, out[i].Steps...), rbStep{Key: rbStepCleanUp, Title: title, State: rbStateRunning})
 	}
 	return out
@@ -921,6 +936,9 @@ func (s *rbStore) RecoverInterrupted() {
 		if list[i].State == rbStateRunning {
 			list[i].State, list[i].Finished = rbStateFailed, time.Now().UTC()
 			list[i].Message = "The application closed while this rollback ran. Check the new VM is off, then roll back again."
+			changed = true
+		} else if strings.Contains(list[i].Message, rbOldStarting) {
+			list[i].Message = rbAnswerMessage(list[i].Message, rbAnswerUnknown)
 			changed = true
 		}
 	}
