@@ -24,10 +24,12 @@ func (a *application) hvRemoteLastStore() *hvRemoteLast {
 }
 
 // startHVRemoteConnect reads a Hyper-V host or cluster over PowerShell
-// remoting in the background and keeps the connection (a.hvRemote) for
-// Move VMs and migration plans. auto is "" for the operator's Connect, or
-// the hvRemoteAutoChoice an automatic connection uses.
-func (a *application) startHVRemoteConnect(host, user, password, auto string) (int, string) {
+// remoting in the background and keeps the connection for Move VMs and
+// migration plans. auto is "" for the operator's Connect, or the
+// hvRemoteAutoChoice an automatic connection uses. where is true for Connect
+// in Where, which then shows this host; a host connected for a plan gets its
+// own connection beside it (rule 656).
+func (a *application) startHVRemoteConnect(host, user, password, auto string, where bool) (int, string) {
 	if status, message := a.startVMwareAction("hvconnect"); status != 0 {
 		return status, message
 	}
@@ -62,17 +64,21 @@ func (a *application) startHVRemoteConnect(host, user, password, auto string) (i
 	go func() {
 		defer cancel()
 		info, err := a.hvRemoteRead(ctx, host, user, password)
+		used := a.planHostsUsed()
 		a.mu.Lock()
 		if err == nil {
-			a.hvRemote.host, a.hvRemote.user, a.hvRemote.password, a.hvRemote.info = host, user, password, info
-			a.hvRemote.message, a.hvRemote.failed = "Connected to "+info.Computer+".", false
+			hvConnPlace(&a.hvRemote, a.hvBesideLocked(), hvRemoteRuntime{host: host, user: user, password: password, info: info, message: "Connected to " + info.Computer + "."}, where, used)
 			delete(a.hvAuto, key)
 		} else {
 			stopped := errors.Is(err, context.Canceled)
 			if stopped {
 				err = errors.New("Stopped. Nothing was read.")
 			}
-			a.hvRemote.message, a.hvRemote.failed = err.Error(), true
+			if where {
+				a.hvRemote.message, a.hvRemote.failed = err.Error(), true
+				a.hvRemote.own = a.hvRemote.info == nil
+				a.hvRemote.serial++
+			}
 			if auto != "" {
 				a.hvAuto[key] = hvAutoTry{At: time.Now(), Choice: auto, User: user, Failed: err.Error()}
 			} else if stopped {
@@ -81,7 +87,6 @@ func (a *application) startHVRemoteConnect(host, user, password, auto string) (i
 				a.hvAuto[key] = hvHandTry(user, err.Error())
 			}
 		}
-		a.hvRemote.serial++
 		a.mu.Unlock()
 		if err != nil {
 			if auto == hvAutoRemembered && hvRemoteRefused(err.Error()) {
@@ -101,11 +106,11 @@ func (a *application) startHVRemoteConnect(host, user, password, auto string) (i
 			}
 		}
 		password = ""
-		where := info.Computer
+		name := info.Computer
 		if info.Cluster != "" {
-			where += " in failover cluster " + info.Cluster
+			name += " in failover cluster " + info.Cluster
 		}
-		message := "Connected to Hyper-V host " + where + ". " + info.Support
+		message := "Connected to Hyper-V host " + name + ". " + info.Support
 		a.vmwareLog("%s", message)
 		if before != "" {
 			// Virtualization Platforms shows this line above the inventory it
@@ -134,8 +139,48 @@ func (a *application) plansRunner() *mbRunner {
 	return a.plans.runner
 }
 
+// planHostsUsed has the Hyper-V hosts migration plans go to. Never call it
+// with a.mu held.
+func (a *application) planHostsUsed() map[string]bool {
+	if runner := a.plansRunner(); runner != nil {
+		return runner.RemoteHostsUsed()
+	}
+	return map[string]bool{}
+}
+
+// hvBesideLocked is a.hvBeside, made on first use. Caller holds a.mu.
+func (a *application) hvBesideLocked() map[string]*hvRemoteRuntime {
+	if a.hvBeside == nil {
+		a.hvBeside = map[string]*hvRemoteRuntime{}
+	}
+	return a.hvBeside
+}
+
+// hvConnLocked is the connection to a Hyper-V host or cluster, or nil. Caller
+// holds a.mu.
+func (a *application) hvConnLocked(host string) *hvRemoteRuntime {
+	return hvConnFor(&a.hvRemote, a.hvBeside, host)
+}
+
+// hvConnsLocked are all connections, the one in Where first. Caller holds
+// a.mu.
+func (a *application) hvConnsLocked() []*hvRemoteRuntime {
+	return hvConnList(&a.hvRemote, a.hvBeside)
+}
+
+// hvConnReachingLocked is the connection whose host or cluster has node, or
+// nil. Caller holds a.mu.
+func (a *application) hvConnReachingLocked(node string) *hvRemoteRuntime {
+	for _, c := range a.hvConnsLocked() {
+		if hvConnReaches(c, node) {
+			return c
+		}
+	}
+	return nil
+}
+
 // connectPlanHostAgain connects a waiting plan's Hyper-V host again by
-// itself, unless the operator holds a connection to another host, another
+// itself, beside any other host, unless it is connected already, another
 // VMware step runs, or the last connection used a typed account that is not
 // remembered. force (Sync now, Retry) ignores the wait after a failure.
 func (a *application) connectPlanHostAgain(host string, force bool) {
@@ -147,7 +192,7 @@ func (a *application) connectPlanHostAgain(host string, force bool) {
 	now := time.Now()
 	a.mu.Lock()
 	busy := a.vmware.action != "" || a.closing || a.installing
-	held := a.hvRemote.info != nil
+	held := a.hvConnLocked(host) != nil
 	last := a.hvAuto[key]
 	a.mu.Unlock()
 	if busy || held || !hvAutoDue(last, now, force) {
@@ -167,7 +212,7 @@ func (a *application) connectPlanHostAgain(host string, force bool) {
 			return
 		}
 	}
-	a.startHVRemoteConnect(host, user, password, choice)
+	a.startHVRemoteConnect(host, user, password, choice, false)
 }
 
 // notePlanHostWaiting adds a host to the hosts plans wait for at once
@@ -203,7 +248,7 @@ func (a *application) connectWaitingPlanHosts() {
 func (a *application) hvWaitViewsLocked() []hvWaitView {
 	list := []hvWaitView{}
 	for _, host := range a.hvWaitHosts {
-		if a.hvRemote.info != nil && strings.EqualFold(a.hvRemote.host, host) {
+		if a.hvConnLocked(host) != nil {
 			continue
 		}
 		last := a.hvAuto[vcRememberKey(host)]

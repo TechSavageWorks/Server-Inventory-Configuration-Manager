@@ -56,9 +56,12 @@ func (a *application) planSeedSlots(runner *mbRunner, id, vmID string) (slots []
 	folder := host.copyFolder(plan, &vm)
 	if mbRemote(plan) {
 		a.mu.Lock()
-		hv := a.hvRemote
+		hv := hvRemoteRuntime{}
+		if c := a.hvConnLocked(plan.Settings.RemoteHost); c != nil {
+			hv = *c
+		}
 		a.mu.Unlock()
-		if hv.info == nil || !strings.EqualFold(hv.host, plan.Settings.RemoteHost) {
+		if hv.info == nil {
 			return nil, "", "", "", errors.New("connect to the Hyper-V host " + plan.Settings.RemoteHost + " first; the restored copy is used through its administrative share")
 		}
 		if node, err = hvRemoteNodeFor(hv.info, plan.Settings.Node); err != nil {

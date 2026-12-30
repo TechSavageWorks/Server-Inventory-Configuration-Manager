@@ -2,6 +2,14 @@
 
 This repository starts with 3.6.105. Links here and in the other notes to earlier releases, runs, commits, issues and pull requests lead to the repository before it and no longer open. Their numbers are kept as a record, and a number may now belong to something else.
 
+## 3.6.153 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.153](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.153) | [52752274751](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52752274751) | `a8f6c7ad3e0241888d8f8fa08648ddf586919d1597eaa3beee4649d0161501f2` |
+
+3.6.153 was published 2026-12-30 at 12:51 UTC from commit `d7b5ef0` (54,852,392 bytes). The update feed gave the version and the downloaded file had the checksum above. The lab ran it on real Hyper-V hosts with the signed preview (run 52745977606): with the default drive for the new VM's settings full, the cutover was refused with the old VM still on, and with room there it went through.
+
 ## 3.6.152 published verification
 
 | Version | Release run | SHA-256 |

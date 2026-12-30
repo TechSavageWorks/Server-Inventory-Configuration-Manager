@@ -203,18 +203,18 @@ func (a *application) consoleHyperVAccount(host string) (string, string, bool) {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	remote := a.hvRemote.host
-	if remote != "" && a.hvRemote.password != "" {
-		matches := strings.EqualFold(remote, host)
-		if info := a.hvRemote.info; info != nil {
-			for _, node := range info.Nodes {
-				if strings.EqualFold(node.Name, host) || strings.EqualFold(strings.SplitN(node.Name, ".", 2)[0], strings.SplitN(host, ".", 2)[0]) {
-					matches = true
-				}
+	for _, c := range a.hvConnsLocked() {
+		if c.password == "" {
+			continue
+		}
+		matches := strings.EqualFold(c.host, host)
+		for _, node := range c.info.Nodes {
+			if strings.EqualFold(node.Name, host) || strings.EqualFold(strings.SplitN(node.Name, ".", 2)[0], strings.SplitN(host, ".", 2)[0]) {
+				matches = true
 			}
 		}
 		if matches {
-			return a.hvRemote.user, a.hvRemote.password, false
+			return c.user, c.password, false
 		}
 	}
 	return "", "", false
@@ -377,8 +377,8 @@ func (a *application) consoleOpenHyperV(target consoleTarget, frame *consoleFram
 	owner := a.consoleLocateVM(id)
 	nodes := append([]hvRemoteNode{}, a.localCluster().Nodes...)
 	a.mu.Lock()
-	if info := a.hvRemote.info; info != nil {
-		nodes = append(nodes, info.Nodes...)
+	for _, c := range a.hvConnsLocked() {
+		nodes = append(nodes, c.info.Nodes...)
 	}
 	a.mu.Unlock()
 	for _, host := range consoleOwnerCandidates(tried, owner, nodes) {

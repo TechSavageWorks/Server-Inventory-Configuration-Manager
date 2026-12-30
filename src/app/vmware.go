@@ -263,7 +263,7 @@ func (a *application) planCopyRefusalLocked() string {
 		return "A disk conversion is running. The plan copies when it has finished."
 	case a.vmware.action == "hyperv" || a.vmware.action == "open":
 		return "A Discovery read is running. The plan copies when it has finished."
-	case a.vmware.action != "" && a.vmware.action != "connect" && !a.vmGuestBesidePlanLocked(a.vmware.action):
+	case a.vmware.action != "" && a.vmware.action != "connect" && a.vmware.action != "hvconnect" && !a.vmGuestBesidePlanLocked(a.vmware.action):
 		return "Another step is running. The plan copies when it has finished."
 	}
 	return ""
@@ -415,7 +415,7 @@ func (a *application) startVMwareActionWith(action string, check func() string) 
 		refusal = "A file migration step is running. Wait for it to finish first."
 	case a.vmware.action != "":
 		refusal = "Another step is running (" + vmActionName(a.vmware.action) + "). Wait for it to finish first."
-	case a.plans.copying != nil && !readOnly && !a.vmGuestBesidePlanLocked(action) && !(action == "hvconnect" && a.hvRemote.info == nil):
+	case a.plans.copying != nil && !readOnly && !a.vmGuestBesidePlanLocked(action) && action != "hvconnect":
 		refusal = vmPlanCopyText(a.plans.copying) + ". This step can run when that copy round ends (Migration plans shows its progress)."
 	case !read && a.convertBusyLocked():
 		refusal = "A disk conversion is running. Wait for it to finish first."

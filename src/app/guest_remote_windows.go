@@ -296,11 +296,13 @@ func (a *application) handleGuestTarget(response http.ResponseWriter, request *h
 		listErr := ""
 		if mode == "hostdirect" {
 			a.mu.Lock()
-			if info := a.hvRemote.info; info != nil {
-				for _, name := range info.VMs {
-					hostVMs = append(hostVMs, guestVMChoice{Name: name, Host: info.Computer})
+			conns := a.hvConnsLocked()
+			for _, c := range conns {
+				for _, name := range c.info.VMs {
+					hostVMs = append(hostVMs, guestVMChoice{Name: name, Host: c.info.Computer})
 				}
-			} else {
+			}
+			if len(conns) == 0 {
 				listErr = "Connect to the Hyper-V host or cluster first."
 			}
 			a.mu.Unlock()
@@ -393,16 +395,18 @@ func (a *application) guestCheckHostLocked(host string) error {
 	if localClusterHas(localClusterKnown(), host) {
 		return nil
 	}
-	info := a.hvRemote.info
-	if info == nil {
+	conns := a.hvConnsLocked()
+	if len(conns) == 0 {
 		return errors.New("Connect to the Hyper-V host or cluster first: Move VMs, select the VM, Another Hyper-V host or cluster.")
 	}
-	if strings.EqualFold(host, a.hvRemote.host) || strings.EqualFold(host, info.Computer) {
-		return nil
-	}
-	for _, node := range info.Nodes {
-		if strings.EqualFold(host, node.Name) {
+	for _, c := range conns {
+		if strings.EqualFold(host, c.host) || strings.EqualFold(host, c.info.Computer) {
 			return nil
+		}
+		for _, node := range c.info.Nodes {
+			if strings.EqualFold(host, node.Name) {
+				return nil
+			}
 		}
 	}
 	return fmt.Errorf("%s is not the connected Hyper-V host or one of its cluster nodes", host)

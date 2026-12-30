@@ -132,15 +132,8 @@ func localClusterOnCSV(info localClusterInfo, path string) bool {
 // not the host connected in Move VMs, else that connection's account, as
 // before. Caller holds a.mu.
 func (a *application) hostAccountLocked(host string) (user, password string) {
-	if info := a.hvRemote.info; info != nil {
-		if mbSameNode(host, a.hvRemote.host) || mbSameNode(host, info.Computer) {
-			return a.hvRemote.user, a.hvRemote.password
-		}
-		for _, node := range info.Nodes {
-			if mbSameNode(host, node.Name) {
-				return a.hvRemote.user, a.hvRemote.password
-			}
-		}
+	if c := a.hvConnReachingLocked(host); c != nil {
+		return c.user, c.password
 	}
 	if localClusterHas(localClusterKnown(), host) {
 		return "", ""
