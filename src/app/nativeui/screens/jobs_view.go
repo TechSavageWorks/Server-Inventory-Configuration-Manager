@@ -769,6 +769,7 @@ func (j *Jobs) SetState(st *JobsState) {
 	for i, r := range st.Rows {
 		r = j.withPlan(r)
 		r.rollsNow = (r.State == "cutover" || halfRow(r)) && j.after.runsNow(r.Name)
+		r.mayBeDown = r.Kind != "plan" && r.State == "cutover" && rbUnsure(j.after.rbFor(r.Name))
 		st.Rows[i] = r
 		j.byKey[r.Key] = r
 	}

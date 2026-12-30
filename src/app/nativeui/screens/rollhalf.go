@@ -154,3 +154,41 @@ func (j *Jobs) halfAgain(v *PlanVMMore) *ui.Button {
 	b.Tooltip = "Start the original " + old + " again; the new VM stays off"
 	return b
 }
+
+// movedRoll is a moved VM without a plan row whose roll back left the server
+// down, or maybe down, as such a row's VM (asRollbackOf, rule 652); else nil.
+func (j *Jobs) movedRoll(r JobRow) *PlanVMMore {
+	if r.Kind != "vm" && r.Kind != "move" {
+		return nil
+	}
+	rec := j.after.rbFor(r.Name)
+	if rec == nil || !(halfRow(r) || r.State == "cutover" && rbUnsure(rec)) {
+		return nil
+	}
+	v := &PlanVMMore{RolledBack: &PlanRollback{At: rec.Finished, Partial: true, NewName: rec.New.Name, Host: rec.New.Host, Message: rec.Message}}
+	v.Name = r.Name
+	return v
+}
+
+// rollbackOf is asRollbackOf: how the roll back of a moved VM ended where no
+// plan row says it, and one that changed nothing.
+func (j *Jobs) rollbackOf(r JobRow) []ui.Widget {
+	if v := j.movedRoll(r); v != nil {
+		if b := j.unsureBox(r.Name); b != nil {
+			return []ui.Widget{b}
+		}
+		var acts []ui.Widget
+		if b := j.halfAgain(v); b != nil && r.boxActs {
+			acts = append(acts, stateRow(b))
+		}
+		return []ui.Widget{j.halfBox(v, acts...)}
+	}
+	if r.Kind != "vm" && r.Kind != "move" && r.Kind != "plan" || r.State != "cutover" {
+		return nil
+	}
+	rec := j.after.rbFor(r.Name)
+	if rec == nil || rec.State != "failed" || !strings.HasPrefix(rec.Message, "Nothing was rolled back") {
+		return nil
+	}
+	return []ui.Widget{heldLine("", FmtWhen(rec.Finished, j.Now(), false)+": "+rec.Message, nil)}
+}

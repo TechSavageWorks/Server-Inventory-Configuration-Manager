@@ -1,0 +1,58 @@
+package screens
+
+import (
+	"strings"
+	"testing"
+
+	ui "serverinventory/src/app/nativeui"
+	"serverinventory/src/app/nativeui/nativeuitest"
+)
+
+// A moved VM that is in no plan any more says how its roll back ended, with
+// Roll back again (rule 652).
+func TestMovedVMWithoutPlanRollBack(t *testing.T) {
+	rec := RBRecord{ID: "r7", Name: "DESK07", State: "failed", Finished: "2026-12-30T09:00:00Z", Message: "The application closed while this roll back ran, so this server may be down."}
+	rec.New.Name, rec.New.Host = "DESK07", "HV02"
+	show := func(state, message, rowState, text string) (*Jobs, JobRow, string) {
+		j := NewJobs(&fakeAPI{})
+		rec.State, rec.Message = state, message
+		j.after = &AfterCutover{}
+		j.after.Rollback.Records = []RBRecord{rec}
+		r := JobRow{Key: "vm:r7", Kind: "vm", Name: "DESK07", State: rowState, StateText: text, boxActs: true}
+		u := ui.NewUI(ui.Light, nativeuitest.NewHost(), j)
+		u.Resize(ui.Size{W: 1366, H: 768})
+		j.SetState(&JobsState{Rows: []JobRow{r}})
+		r = j.byKey[r.Key]
+		r.boxActs = true
+		return j, r, hbTexts(ui.VBox(0, j.reasonLines(r)...))
+	}
+	j, r, said := show("failed", rec.Message, "cutover", "Cut over")
+	hint, tone := RowHint(r)
+	fix, run := j.rowFix(r)
+	if hint != "Server may be down" || tone != "bad" || fix != againText || run == nil || HowText(r) != "Already moved" || !strings.Contains(said, "This server may be down") {
+		t.Fatal(hint, tone, fix, HowText(r), said)
+	}
+	if l := j.withWaiting(r, nil); len(l) != 1 || l[0].Text != againText || !l[0].strong {
+		t.Fatal(l)
+	}
+	j, r, said = show("partial", "The new VM is off, but the old VM was not started.", "rolledback", halfBackText)
+	fix, _ = j.rowFix(r)
+	if hint, _ = RowHint(r); hint != bothOffText || fix != againText || HowText(r) != "Already moved" || !strings.Contains(said, "Partly rolled back") || !strings.Contains(said, "on HV02. Nothing is lost.") {
+		t.Fatal(hint, fix, HowText(r), said)
+	}
+	j, r, said = show("failed", "Nothing was rolled back: the new VM runs.", "cutover", "Cut over")
+	fix, _ = j.rowFix(r)
+	if hint, _ = RowHint(r); hint == "Server may be down" || fix != "" || !strings.Contains(said, ": Nothing was rolled back: the new VM runs.") {
+		t.Fatal(hint, fix, said)
+	}
+	// Nothing to turn off when the new VM is off already.
+	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), ui.VBox(0))
+	u.Resize(ui.Size{W: 1366, H: 768})
+	for state, want := range map[string]bool{"partial": false, "ready": true} {
+		rec.State = state
+		w := openRBWindow(rbHost{ctx: &u.Ctx, api: &fakeAPI{}, after: func() *AfterCutover { return &AfterCutover{} }, confirmStyle: "tick", onUI: func(f func()) { f() }, relayout: func() {}, reload: func() {}, done: func(string) {}}, rec)
+		if got := strings.Contains(hbTexts(w.dlg), "Turn the new VM off if it has not shut down"); got != want {
+			t.Error(state, got)
+		}
+	}
+}

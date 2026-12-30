@@ -251,6 +251,8 @@ func RowHint(r JobRow) (text, tone string) {
 		return "Rolling back", "warn"
 	case halfRow(r):
 		return bothOffText, "bad"
+	case r.mayBeDown:
+		return "Server may be down", "bad"
 	case r.RolledBack != nil && r.Kind == "plan":
 		return rbOldHint(r.RolledBack)
 	case r.Down != nil && r.Kind == "plan":

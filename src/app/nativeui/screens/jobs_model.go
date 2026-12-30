@@ -92,6 +92,8 @@ type JobRow struct {
 	PlanTone  string `json:"-"`
 	PlanTitle string `json:"-"`
 	rollsNow  bool
+	// mayBeDown: no plan row says that its roll back did not finish.
+	mayBeDown bool
 	// boxActs keeps the rolled-back box's buttons in it, where there are no Tasks.
 	boxActs    bool
 	Actions    []string    `json:"actions"`
@@ -341,7 +343,7 @@ func HowText(r JobRow) string {
 		t = "Hyper-V → Hyper-V"
 	case "vm":
 		t = "Not set up"
-		if r.State == "cutover" {
+		if r.State == "cutover" || r.State == "rolledback" {
 			t = "Already moved"
 		}
 	default:

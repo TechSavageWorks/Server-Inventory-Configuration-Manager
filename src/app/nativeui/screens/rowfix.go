@@ -12,6 +12,12 @@ import (
 // cutover and copying a plan VM again after a failure the catalog says a
 // new copy fixes (asRetryRow).
 func (j *Jobs) rowFix(r JobRow) (string, func()) {
+	if v := j.movedRoll(r); v != nil {
+		if b := j.halfAgain(v); b != nil {
+			return b.Text, b.OnClick
+		}
+		return "", nil
+	}
 	if _, v := j.planVM(r); v != nil && r.PlanHint != "" && (r.PlanTone == "bad" || r.PlanTone == "warn") && v.Live == nil {
 		// The plan's own words stand in the row, with the plan's fix; when
 		// it has none, the row's own (asRowState).
@@ -378,6 +384,7 @@ func (j *Jobs) reasonLines(r JobRow) []ui.Widget {
 		out = append(out, rb)
 		r.Reason = ""
 	}
+	out = append(out, j.rollbackOf(r)...)
 	if r.Placement != nil && r.Kind == "plan" {
 		out = append(out, j.placeBox(r))
 		r.Reason = ""

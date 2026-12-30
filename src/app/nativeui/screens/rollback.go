@@ -276,7 +276,10 @@ func openRBWindow(h rbHost, r RBRecord) *RBWindow {
 	}
 	w.steps = ui.VBox(4)
 	kids = append(kids, ui.Text("In this order:", 12.5, ui.WeightSemibold, ui.ToneText), w.steps)
-	opts := ui.VBox(6, ui.NewCheckbox("Turn the new VM off if it has not shut down in 10 minutes", true, func(on bool) { w.o.TurnOff = on; w.sync() }))
+	opts := ui.VBox(6)
+	if !r.newOff() {
+		opts.Children = append(opts.Children, ui.NewCheckbox("Turn the new VM off if it has not shut down in 10 minutes", true, func(on bool) { w.o.TurnOff = on; w.sync() }))
+	}
 	if r.Source.Kind == "vmware" {
 		opts.Children = append(opts.Children, ui.NewCheckbox("Put the original's network adapters back as they were", true, func(on bool) { w.o.Reconnect = on; w.sync() }))
 	}
