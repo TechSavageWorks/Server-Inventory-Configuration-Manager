@@ -8,7 +8,7 @@ import ui "serverinventory/src/app/nativeui"
 // lcRestartOf is lcRestartOf: the target's name while its restart is left
 // to a person; empty once it restarted, or while it does not answer.
 func (r *Replicate) lcRestartOf(agent string, cv *LcView) string {
-	if agent == "" || cv == nil || r.state == nil || cv.Running || !cv.Done || cv.Error != "" || !cv.Armed || rpTime(cv.RolledBack) != "" {
+	if agent == "" || cv == nil || r.state == nil || cv.Running || !cv.Done || cv.Error != "" || !cv.Armed && !cv.Disarmed || rpTime(cv.RolledBack) != "" {
 		return ""
 	}
 	prepared := false
@@ -76,8 +76,12 @@ func (r *Replicate) lcRestartBox(agent string, cv *LcView, name string) ui.Widge
 	}
 	title := bodyText(start+" is ready. Restart it to finish the move", 14, ui.WeightSemibold, "#1b2942")
 	title.Wrap = true
+	by := "Restarting " + name + " in Windows does the same."
+	if !cv.Armed {
+		by = "Use this button: a restart in Windows alone would start its own Windows."
+	}
 	box := ui.VBox(4, title,
-		formHelp("It then starts as the old server, with its name and address. The old server's services stay stopped until then. Restarting "+name+" in Windows does the same."), ui.HBox(8, b))
+		formHelp("It then starts as the old server, with its name and address. The old server's services stay stopped until then. "+by), ui.HBox(8, b))
 	box.StyleFn = lcNowStyle("needs-you")
 	return box
 }

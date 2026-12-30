@@ -429,8 +429,14 @@ func filesProgress(j RpJob) (p rpProgress, ok bool) {
 		}
 	}
 	p.Pct = d.pct
+	// How much of the comparison is done isn't known, but what is there is,
+	// and so is the file of a shadow copy (rule 670).
+	snap := false
 	if comparison != "" {
 		p.Pct = 0
+		if t := snapTelemetry(*d.comparing, d.at); t.active {
+			snap, p.Pct = true, snapPct(t)
+		}
 	}
 	switch {
 	case hard:
@@ -492,6 +498,8 @@ func filesProgress(j RpJob) (p rpProgress, ok bool) {
 		p.Word = "Drive copy failed"
 	case bad:
 		p.Word = rpPlural(d.failedFiles, "file") + " in use"
+	case snap:
+		p.Word = "Copying open files"
 	case comparison != "":
 		p.Word = comparison
 	case run && !d.seeded:
@@ -506,6 +514,15 @@ func filesProgress(j RpJob) (p rpProgress, ok bool) {
 		p.Word = "Ready to cut over"
 	default:
 		p.Word = "Waiting for the first copy"
+	}
+	if comparison != "" && !bad {
+		if snap {
+			t := snapTelemetry(*d.comparing, d.at)
+			p.Keep = append(p.Keep, "file "+formatCount(t.file)+" of "+formatCount(t.files))
+		}
+		if d.comparing.DestUsed > 0 {
+			p.Keep = append(p.Keep, b(d.comparing.DestUsed)+" there")
+		}
 	}
 	if run {
 		if comparison == "" {

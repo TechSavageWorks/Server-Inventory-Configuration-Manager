@@ -132,6 +132,7 @@ func (r *Replicate) rdyPost(body map[string]any, done func(error)) {
 type rdyAct func(action, item string) *ui.Button
 
 func (r *Replicate) rdyActor(agent, id string, say func(string, bool), redraw func()) rdyAct {
+	held := r.rdyHeldWhy(agent, id)
 	return func(action, item string) *ui.Button {
 		var b *ui.Button
 		b = ui.SecondaryButton(rdyActions[action], "", func() {
@@ -160,8 +161,29 @@ func (r *Replicate) rdyActor(agent, id string, say func(string, bool), redraw fu
 				redraw()
 			})
 		})
+		if held != "" && (action == "ahead" || action == "secsweep" || action == "refreshpass") {
+			b.Disabled, b.Tooltip = true, held
+		}
 		return b
 	}
+}
+
+// rdyHeldWhy is rdyHeldWhy: nothing is copied or checked ahead of a cutover
+// that runs, or that stopped and was neither continued nor rolled back, so
+// those buttons say that instead (rule 671).
+func (r *Replicate) rdyHeldWhy(agent, id string) string {
+	_, j, ok := r.job(agent, id)
+	if !ok {
+		return ""
+	}
+	cv := r.lcRowView(agent, j)
+	switch {
+	case cv == nil || cv.Done:
+		return ""
+	case cv.Running:
+		return "The cutover is running."
+	}
+	return "The cutover of " + j.Spec.Name + " stopped. Continue it or roll it back first."
 }
 
 // journalOn is rdyJournalOn (rule 402): a drive's change journal is turned on
@@ -307,7 +329,9 @@ func (r *Replicate) aheadBox(agent, id string, ah *RdyAhead, act rdyAct, when fu
 	if ah.Running {
 		go1.Text, go1.Disabled = "Checking…", true
 	}
-	go1.Tooltip = "Runs now, one at a time in the background, every check older than an hour: Windows swap, server roles, journal checkpoints and the permissions sweep (when older than 12 hours). It never runs during a cutover."
+	if r.rdyHeldWhy(agent, id) == "" {
+		go1.Tooltip = "Runs now, one at a time in the background, every check older than an hour: Windows swap, server roles, journal checkpoints and the permissions sweep (when older than 12 hours). It never runs during a cutover."
+	}
 	head := ui.HBox(10, grow(ui.Text("Checked ahead of the cutover", 13, ui.WeightBold, ui.ToneText)), go1)
 	head.Align = ui.AlignCenter
 	b := ui.VBox(7, head)

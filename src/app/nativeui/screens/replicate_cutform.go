@@ -91,13 +91,18 @@ type cutWin struct {
 	asking bool
 	// offRow and stayed ask whether an old server that is off was used
 	// again; pass asks for the drive copies' password (rule 377).
-	offRow *ui.Box
-	stayed *ui.Checkbox
-	pass   *cutPass
-	cut    *ui.Button
-	sched  *ui.Button
-	byHand *ui.Button
+	offRow  *ui.Box
+	offHelp *ui.Label
+	stayed  *ui.Checkbox
+	pass    *cutPass
+	cut     *ui.Button
+	sched   *ui.Button
+	byHand  *ui.Button
 }
+
+// cutLosing continues a cutover whose old server ran again after its last
+// copy (rule 672): never the main button, as the roll back loses nothing.
+const cutLosing = "Continue without its later changes…"
 
 // cutOpenText is rpCutOpen's text: Continue or Finish a live cutover that
 // stopped or is waiting for its restart, otherwise Cut over….
@@ -108,6 +113,8 @@ func (r *Replicate) cutOpenText(agent, job string, j RpJob) (text string, resume
 	mine := cv != nil && pl != nil && cv.Agent == pl.Agent && cv.Job == pl.Job
 	resume = done && pl != nil && !(mine && (lcDone(cv) || cv.Running))
 	switch {
+	case mine && cv.Error != "" && !cv.Running && !cv.Done && done && rpTime(cv.StartedAgain) != "":
+		return cutLosing, resume
 	case mine && cv.Error != "" && !cv.Running && !cv.Done:
 		return "Continue the cutover…", resume
 	case resume:
@@ -347,7 +354,9 @@ func (w *cutWin) build(j RpJob) {
 	w.more = newFailDetails(func() *ui.Ctx { return r.ctx })
 	w.stayed = ui.NewCheckbox("The old server stayed off and was not used since its last copy", false, func(bool) { w.sync() })
 	w.stayed.Wrap = true
-	w.offRow = ui.VBox(6, w.stayed, formHelp("If it was used, start over: turn it on, choose Roll back the move, resume the job and cut over again."))
+	w.offHelp = formHelp("")
+	w.offRow = ui.VBox(6, w.stayed, w.offHelp)
+	w.offWords()
 	w.offRow.Hidden = true
 	w.buildPass()
 	w.carryText = formHelp("")
@@ -544,10 +553,25 @@ func (w *cutWin) sync() {
 	r.relayout()
 }
 
+// startedAgain is rpCutStartedAgain (rule 672): the old server wrote after
+// its last copy, and going on loses that.
+func (w *cutWin) startedAgain() string { return lcStartedAgain(w.r.rpLiveCutoverFor(w.agent, w.job)) }
+
+// offWords is rpCutOffWords: what the tick confirms.
+func (w *cutWin) offWords() {
+	w.stayed.Text = "The old server stayed off and was not used since its last copy"
+	w.offHelp.Text = "If it was used, start over: turn it on, choose Roll back the move, resume the job and cut over again."
+	if at := w.startedAgain(); at != "" {
+		w.stayed.Text = "The old server can't be turned on any more. Continue without what it saved after it started again (" + FmtWhen(at, w.r.Now(), false) + ")"
+		w.offHelp.Text = "If it can be turned on, do that instead: choose Roll back the move, resume the job and cut over again. Then nothing is lost."
+	}
+}
+
 // carry is rpCutCarrySync: for a cutover that carries on after the old
 // server was seen off, what no longer applies is hidden and the question
 // comes first.
 func (w *cutWin) carry(cv *LcView, spec RpSpec) {
+	w.offWords()
 	on := cv != nil
 	if on != w.carries {
 		w.carries, w.rehearse = on, false
@@ -983,12 +1007,20 @@ func (w *cutWin) doCut() {
 	}
 	if w.carries {
 		if !w.stayed.Checked {
-			w.say("Tick that the old server stayed off, or start over as described below.", true)
+			t := "Tick that the old server stayed off, or start over as described below."
+			if w.startedAgain() != "" {
+				t = "Choose Roll back the move, or tick below what is lost."
+			}
+			w.say(t, true)
 			return
 		}
 		extra["offStayed"] = true
 		_, tName := r.cutHosts(w.agent, j, pl)
-		r.askCfm("Continue the cutover of "+name, []string{"The old server stayed off since its last copy. " + tName + " is prepared to start as the old server."}, "Continue the cutover", true, func() {
+		lead := "The old server stayed off since its last copy. "
+		if w.startedAgain() != "" {
+			lead = "What the old server saved after it started again is lost. "
+		}
+		r.askCfm("Continue the cutover of "+name, []string{lead + tName + " is prepared to start as the old server."}, "Continue the cutover", true, func() {
 			if !w.closed {
 				w.act("cutover", extra)
 			}

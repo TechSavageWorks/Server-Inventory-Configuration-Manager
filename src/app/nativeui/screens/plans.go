@@ -232,6 +232,10 @@ func PlanMatches(v PlanVM, f string) bool {
 	case "done":
 		return v.State == "done" && !v.isRolledBack()
 	}
+	// Migrated again and not synced since: it waits (rule 671).
+	if v.State == "ready" && v.awaitsSync() {
+		return f == "waiting"
+	}
 	return v.State == f
 }
 

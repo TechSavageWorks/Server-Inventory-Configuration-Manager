@@ -40,6 +40,11 @@ type LcView struct {
 	StopAsked string `json:"stopAsked"`
 	// Armed: the next start of the target is the moved server's.
 	Armed bool `json:"armed"`
+	// Disarmed: only the Restart button starts it as the moved server, as a
+	// restart in Windows would start its own Windows. StartedAgain: the old
+	// server was seen running after its last copy (rule 672).
+	Disarmed     bool   `json:"disarmed"`
+	StartedAgain string `json:"startedAgain"`
 }
 
 // LcStep is lcStep.
@@ -846,14 +851,19 @@ func rdyText(t string, tone ui.Tone) ui.Widget {
 func (r *Replicate) lcFixButton(agent, job string) ui.Widget {
 	_, j, ok := r.job(agent, job)
 	var b *ui.Button
+	back := j.Status.State == "cut-over"
+	was := r.rpLiveCutoverFor(agent, job)
 	switch {
+	case back && was != nil && rpTime(was.StartedAgain) != "":
+		// What it wrote since would be lost by going on (rule 672).
+		b = ui.PrimaryButton("Roll back the move…", func() { r.openRollback(agent, job) })
 	case ok && r.canOpenCut(agent, job, j):
 		b = ui.PrimaryButton("Continue the cutover…", func() {
 			if _, now, ok := r.job(agent, job); ok && r.canOpenCut(agent, job, now) {
 				r.openCutForm(agent, job)
 			}
 		})
-	case j.Status.State == "cut-over":
+	case back:
 		b = ui.PrimaryButton("Roll back the move…", func() { r.openRollback(agent, job) })
 	default:
 		b = ui.PrimaryButton("Check again", func() { go r.load() })
@@ -1671,10 +1681,44 @@ func (r *Replicate) lcRowView(agent string, j RpJob) *LcView {
 		return cv
 	}
 	s := j.Status.State
-	if cv.Error != "" && !cv.Done && rpTime(cv.RolledBack) == "" && (s == "cut-over" || s == "cutting-over" || s == "paused") {
+	if cv.Error != "" && !cv.Done && rpTime(cv.RolledBack) == "" && (s == "cut-over" || s == "cutting-over" || s == "paused" && !r.lcCopiedSince(agent, j, cv)) {
 		return cv
 	}
 	return nil
+}
+
+// lcCopiedSince is lcCopiedSince: a cutover that stopped leaves its job
+// paused. Once the job copied again after that, a later pause is the
+// person's, not the cutover's (rule 670).
+func (r *Replicate) lcCopiedSince(agent string, j RpJob, cv *LcView) bool {
+	end, ok := lcParse(rpTime(cv.Finished))
+	if !ok {
+		return false
+	}
+	after := func(s string) bool {
+		t, ok := lcParse(rpTime(s))
+		return ok && t.After(end)
+	}
+	if after(j.Status.LastStart) {
+		return true
+	}
+	if pl := r.net.livePlanFor(agent, j); pl != nil {
+		for _, p := range pl.Pairs {
+			if after(p.StartedAt) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// lcStartedAgain is since when the old server ran again after its last copy,
+// while the job's cutover is neither finished nor rolled back, or "".
+func lcStartedAgain(cv *LcView) string {
+	if cv == nil || cv.Done || rpTime(cv.RolledBack) != "" {
+		return ""
+	}
+	return rpTime(cv.StartedAgain)
 }
 
 // progressFor is the Progress cell: lcRowCell while a live cutover shows,

@@ -91,7 +91,7 @@ func TestUnfinishedCopyNamesTheHalfWrittenFiles(t *testing.T) {
 		t.Errorf("paused %q %q", w, m)
 	}
 	it := PairItem(p, "", held, "BIRCH", now)
-	if it.Badge != "Paused · not finished" || it.Tone != "warning" || it.Amount != "10 files may be half written" || it.Eta != "" {
+	if it.Badge != "Paused · not finished" || it.Tone != "warning" || it.Amount != "9 files may be half written" || it.Eta != "" {
 		t.Errorf("card %q %q %q %q", it.Badge, it.Tone, it.Amount, it.Eta)
 	}
 	if tone, title, x := PairDiag(it, "OAK"); tone != "warning" || title != "The last copy of d: is not finished" || x != text+" Choose Resume on the job to finish it." {

@@ -22,15 +22,16 @@ func rolledBackIn(plan string, half bool) string {
 
 // CutSoon is mpCutSoon: what closing the window now would stop, or "".
 func (j *Jobs) CutSoon(now time.Time) string {
-	if j.plansMore == nil {
-		return ""
-	}
 	type cut struct {
 		name, at string
 		t        time.Time
 	}
 	var soon []cut
-	for _, p := range j.plansMore.Plans {
+	var plans []PlanMore
+	if j.plansMore != nil {
+		plans = j.plansMore.Plans
+	}
+	for _, p := range plans {
 		for _, v := range p.VMs {
 			if p.Paused || v.Paused || v.State == "done" || v.State == "cutting" || !when(v.CutoverAt) {
 				continue
@@ -40,6 +41,20 @@ func (j *Jobs) CutSoon(now time.Time) string {
 				continue
 			}
 			soon = append(soon, cut{v.Name, v.CutoverAt, t})
+		}
+	}
+	// The set time of a server job is kept by this application, too.
+	if j.rp != nil {
+		for _, a := range j.rp.Agents {
+			for _, job := range a.Live.Jobs {
+				c, s := job.TimedCutover, job.Status.State
+				if c == nil || c.Started || rpTime(c.Missed) != "" || s == "cut-over" || s == "cutting-over" {
+					continue
+				}
+				if t, ok := lcParse(rpTime(c.At)); ok && !t.Before(now) && t.Sub(now) <= time.Hour {
+					soon = append(soon, cut{job.Spec.Name, c.At, t})
+				}
+			}
 		}
 	}
 	if len(soon) == 0 {

@@ -331,7 +331,7 @@ func (m *NewMigration) renderStatus() {
 		shown++
 		ready, done := 0, 0
 		for _, v := range all {
-			if mpCanCutOverView(v) == "" {
+			if mpCanCutOverView(v) == "" && !v.awaitsSync() {
 				ready++
 			}
 			if v.State == "done" && !v.isRolledBack() && !v.rolling {

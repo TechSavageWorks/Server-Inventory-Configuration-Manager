@@ -84,6 +84,12 @@ func (r *Replicate) attachFlows() {
 	for i := range r.state.Agents {
 		a := &r.state.Agents[i]
 		a.flow = rpFlowOf(r.rx, *a, r.Now())
+		a.cutRuns = false
+		for _, j := range a.Live.Jobs {
+			if cv := r.lcRowView(a.ID, j); cv != nil && cv.Running {
+				a.cutRuns = true
+			}
+		}
 		rpSettleAway(a, r.Now())
 		text := rpAwayText(*a)
 		for k := range a.Live.Jobs {

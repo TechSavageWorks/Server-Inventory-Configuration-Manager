@@ -105,6 +105,7 @@ type VSPair struct {
 	SnapMissed    bool           `json:"snapMissed"`
 	SnapMissDown  bool           `json:"snapMissDown"`
 	SnapNow       *VSSnapNow     `json:"snapNow"`
+	StartedAt     string         `json:"startedAt"`
 	SampledAt     string         `json:"sampledAt"`
 	Rate          int64          `json:"rate"`
 	Restored      bool           `json:"restored"`

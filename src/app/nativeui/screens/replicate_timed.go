@@ -298,16 +298,5 @@ func (r *Replicate) rowNeed(a RpAgentRow, j RpJob) rowNeed {
 
 // rowCutover is lcRowView: the live cutover this row shows, or nil.
 func (r *Replicate) rowCutover(agentID string, j RpJob) *LcView {
-	cv := r.rpLiveCutoverFor(agentID, j.Spec.ID)
-	if cv == nil || cv.Job != j.Spec.ID || cv.Agent != "" && cv.Agent != agentID {
-		return nil
-	}
-	if cv.Running || r.lcRestartOf(agentID, cv) != "" {
-		return cv
-	}
-	s := j.Status.State
-	if cv.Error != "" && !cv.Done && rpTime(cv.RolledBack) == "" && (s == "cut-over" || s == "cutting-over" || s == "paused") {
-		return cv
-	}
-	return nil
+	return r.lcRowView(agentID, j)
 }

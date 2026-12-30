@@ -464,13 +464,22 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 	// The main button's place is kept while there is none, but not on a job
 	// that is cut over: none comes back there (rule 509).
 	r.tasks.Flow = st.State == "cut-over"
+	var losing *ui.Task
 	if canCut && (!done || resume) && !busy && !asked && !lvRunning {
-		r.tasks.Primary = &ui.Task{Text: cutText, Icon: "cutover", Disabled: off || isoLock || held, OnClick: func() { r.openCutForm(agentID, jobID) }}
+		t := &ui.Task{Text: cutText, Icon: "cutover", Disabled: off || isoLock || held, OnClick: func() { r.openCutForm(agentID, jobID) }}
+		if cutText == cutLosing {
+			losing = t
+		} else {
+			r.tasks.Primary = t
+		}
 	}
 	// One list, as the page's: its buttons carry an order, and with one
 	// group no name stands above them.
 	var acts []*ui.Task
 	add := func(t ...*ui.Task) { acts = append(acts, t...) }
+	if losing != nil {
+		add(losing)
+	}
 	// Post-cutover checklist… (#rpcoChecklist): once the cutover is done
 	// and no live cutover of this job runs.
 	if done && !resume && !lvRunning {

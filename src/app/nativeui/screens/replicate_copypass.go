@@ -416,7 +416,8 @@ func (w *cutWin) buildPass() {
 
 // refused shows what a refused cutover asks for.
 func (w *cutWin) refused(msg string, extra map[string]any) {
-	if strings.Contains(msg, cutOffErr) {
+	if strings.Contains(msg, cutOffErr) || strings.HasPrefix(msg, "The old server started again after its last copy") {
+		w.offWords()
 		w.offRow.Hidden, w.stayed.Checked = false, false
 	}
 	m := cutPassErr.FindStringSubmatch(msg)

@@ -28,17 +28,8 @@ func halfText(p VSPair, now time.Time) string {
 	if h == nil || p.State == "running" {
 		return ""
 	}
-	names := append([]string(nil), h.Own...)
-	for _, f := range h.Files {
-		known := false
-		for _, n := range names {
-			known = known || n == f
-		}
-		if !known {
-			names = append(names, f)
-		}
-	}
-	total, shown := len(names)+h.More, names
+	names := h.names()
+	total, shown := h.count(), names
 	if len(shown) > 5 {
 		shown = shown[:5]
 	}
@@ -70,6 +61,30 @@ func halfText(p VSPair, now time.Time) string {
 	return s + " A finished copy puts that right."
 }
 
+// names are the files named, each once: Windows ignores case, and so does this.
+func (h *VSHalf) names() []string {
+	out, seen := append([]string(nil), h.Own...), map[string]bool{}
+	for _, n := range out {
+		seen[strings.ToLower(n)] = true
+	}
+	for _, f := range h.Files {
+		if k := strings.ToLower(f); !seen[k] {
+			seen[k] = true
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// count is vsHalfCount.
+func (h *VSHalf) count() int {
+	seen := map[string]bool{}
+	for _, n := range h.names() {
+		seen[strings.ToLower(n)] = true
+	}
+	return len(seen) + h.More
+}
+
 // half is rpHalfText: halfText of every drive of the job.
 func (d *rpDrives) half() string {
 	if d == nil {
@@ -86,7 +101,7 @@ func (d *rpDrives) half() string {
 
 // amount is the few words on a drive's card.
 func (h *VSHalf) amount() string {
-	if n := len(h.Own) + len(h.Files) + h.More; n > 0 {
+	if n := h.count(); n > 0 {
 		return plural(n, "file") + " may be half written"
 	}
 	return "Files may be half written"

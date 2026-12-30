@@ -1520,7 +1520,7 @@ func (r *Replicate) rowAction(k string) (string, bool) {
 	if v := r.rmViewOf(a.ID, j.Spec.ID); v.CanFailNow && v.Status.State == "down" {
 		return failNowText, true
 	}
-	if !r.rowStale(a) && !r.rollbackUntold(a.ID, j) && rpSeeded(j) && !rpCutAsked(j) && j.Status.State != "cut-over" && j.Status.State != "cutting-over" {
+	if !r.rowStale(a) && !r.rollbackUntold(a.ID, j) && rpSeeded(j) && !rpCutAsked(j) && !a.cutRuns && j.Status.State != "cut-over" && j.Status.State != "cutting-over" {
 		return "Cut over", true
 	}
 	return "", false

@@ -106,6 +106,9 @@ type RpAgentRow struct {
 
 	// flow is what this computer's receiver takes in from it (attachFlows).
 	flow *rpFlow
+	// cutRuns: a cutover of one of its jobs runs, which shuts it down itself,
+	// so no answer is no fault then (attachFlows, rule 671).
+	cutRuns bool
 }
 
 // RpFeature is mcFeature: a setting, the version that first had it and
@@ -689,6 +692,9 @@ func rpAwayText(a RpAgentRow) string {
 	if name == "" {
 		name = a.Address
 	}
+	if a.cutRuns {
+		return name + " is being cut over, which shuts it down, so it does not answer."
+	}
 	head := "The agent on " + name
 	if len(a.Live.Jobs) > 0 {
 		head = "Nothing is copied now: the agent on " + name
@@ -981,6 +987,8 @@ func rpNextRound(j RpJob, stale bool, now time.Time) string {
 			return "Now"
 		case pl != nil && pl.Every > 0:
 			return "Every " + strconv.Itoa(pl.Every) + " min"
+		case pl != nil && pl.Agent != "" && pl.Job != "" && (pl.Watch || !pl.WatchOff):
+			return "Within seconds"
 		}
 		return "When you choose"
 	case st.State == "syncing":
@@ -1023,7 +1031,7 @@ func rpKeyWrong(a RpAgentRow) bool {
 // rpCanStart is rpCanStart: a Windows agent without an answer, which the
 // details and the row offer to start.
 func rpCanStart(a RpAgentRow) bool {
-	return !a.Live.Reachable && !a.Live.Pending && !rpKeyWrong(a) && !rpIsLinux(a)
+	return !a.cutRuns && !a.Live.Reachable && !a.Live.Pending && !rpKeyWrong(a) && !rpIsLinux(a)
 }
 
 func rpAgentState(a RpAgentRow) rpAgentChip {
@@ -1034,6 +1042,8 @@ func rpAgentState(a RpAgentRow) rpAgentChip {
 		return rpAgentChip{Text: "Sending data", Tone: "good", Flow: true}
 	case a.Live.Pending:
 		return rpAgentChip{Text: "Checking…"}
+	case a.cutRuns:
+		return rpAgentChip{Text: "In its cutover"}
 	case reAgentKey.MatchString(a.Live.Error):
 		return rpAgentChip{Text: "Needs pairing", Tone: "warning", Pair: true}
 	case rpAgentStopped(a):
