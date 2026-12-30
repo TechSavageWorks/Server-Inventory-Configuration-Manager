@@ -43,6 +43,9 @@ type vmOldVMRead struct {
 	Source     string
 	// StartsAlways: a Hyper-V VM that starts with its host.
 	StartsAlways bool
+	// Heartbeat is what the host sees of the system inside, in Hyper-V's
+	// words: ok, noContact and so on; "" when it can't tell.
+	Heartbeat string
 }
 
 // mbOldVMLine is one line about the old VM on the plan row.

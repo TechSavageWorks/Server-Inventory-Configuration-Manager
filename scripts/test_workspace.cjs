@@ -5600,8 +5600,8 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   await f.page.waitForFunction(q=>{const p=document.querySelector('#asPane [data-ac="APP01"]');return p&&p.querySelectorAll(q).length===0;},offers,{timeout:15000});
   assert.equal(await takeOut(),0,'a VM is not taken out of its plan during its roll back (rule 603)');
   // The old VM runs already and only the new one is cleaned up: the headline says so (rule 613).
-  f.state.vmware.rollback=Object.assign({},f.state.vmware.rollback,{serial:10,records:[Object.assign({},f.state.vmware.rollback.records[0],{steps:[{key:'start',title:'Start the old VM',state:'ok'},{key:'cleanup',title:'The old VM runs again; cleaning up the new one',state:'running'}]})]});
-  await f.page.waitForFunction(()=>/The old VM runs again; cleaning up the new one\./.test((document.querySelector('#asPane [data-ac="APP01"] [data-ac-head]')||{}).textContent||''),null,{timeout:15000});
+  f.state.vmware.rollback=Object.assign({},f.state.vmware.rollback,{serial:10,records:[Object.assign({},f.state.vmware.rollback.records[0],{steps:[{key:'start',title:'Start the old VM',state:'ok'},{key:'cleanup',title:'The old VM was started; cleaning up the new one',state:'running'}]})]});
+  await f.page.waitForFunction(()=>/The old VM was started; cleaning up the new one\./.test((document.querySelector('#asPane [data-ac="APP01"] [data-ac-head]')||{}).textContent||''),null,{timeout:15000});
   assert.equal(await f.page.locator('#asPane .mp-chip.warning').first().textContent(),'Rolling back','the badge beside the name says it too');
   f.state.vmware.rollback={running:'',serial:11,records:[]};f.state.vmware.fixups=[];
   // A Hyper-V VM without a fix-up: the old VM is renamed only after Mark as fixed up, and the pane says so.
@@ -8130,6 +8130,9 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('[data-nw-filter="copying"]').click();assert.equal(await f.page.locator('#nwStatusBody [data-nw-row]').count(),1,'tiles filter the list');await f.page.locator('[data-nw-filter="copying"]').click();
   await f.page.screenshot({path:out+'/new-migration-status-1440x1000.png'});
   await f.page.locator('[data-nw-row="'+f.plans.plans[0].vms[0].id+'"]').check();assert(!await f.page.locator('#nwCutOpen').isDisabled());assert.equal(await f.page.locator('#nwStatusMsg').textContent(),'');
+  // A VM ticked before its cutover does not hold back the next one (rule 643).
+  {const vm=f.plans.plans[0].vms[1],was=vm.state,box='[data-nw-row="'+vm.id+'"]';await f.page.locator(box).check();vm.state='done';await f.page.waitForFunction(s=>{const c=document.querySelector(s);return c&&c.disabled&&!c.checked;},box,{timeout:15000});
+   assert(!await f.page.locator('#nwCutOpen').isDisabled());vm.state=was;await f.page.waitForFunction(s=>{const c=document.querySelector(s);return c&&!c.disabled&&!c.checked;},box,{timeout:15000});}
   for(const width of [1904,2560]){await f.page.setViewportSize({width,height:1000});await f.page.waitForTimeout(100);await f.page.locator('#nwCutOpen').scrollIntoViewIfNeeded();await f.page.screenshot({path:out+'/new-migration-status-'+width+'.png'});const apart=await apartControls(f.page);assert.deepEqual(apart,[],'Status at '+width+': '+apart.join('; '));assert.deepEqual(await inlineActionForms(f.page),[],'the cutover options are not in the status list');}
   await f.page.setViewportSize({width:1440,height:1000});
   await f.page.locator('#nwCutOpen').click();await f.page.waitForFunction(()=>document.querySelector('#nwActForm').open);
@@ -9657,6 +9660,14 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(await f.page.locator(rbr+' .dp-bar.busy').count(),1,'Migrate again checking the copies shows a moving bar in the row');
   assert((await f.page.locator(rbr+' [data-dp-work]').getAttribute('title')).startsWith('Checking the copies'),'the whole step is in its tooltip');
   delete f.plans.plans[0].vms[1].rolledBack;
+  // Rule 643: an old VM that was started but doesn't answer is not called back.
+  {const said=async m=>{Object.assign(f.plans.plans[0].vms[0],{rolledBack:{at:new Date(Date.now()-300000).toISOString(),newId:'id-a',newName:'APP01',message:m}});};
+   const box=w=>f.page.waitForFunction(x=>{const b=document.querySelector('#asPane [data-mp-rb-box="vm-a"]');return b&&b.textContent.includes(x);},w,{timeout:15000});
+   await said('APP01 is rolled back: the new VM is off and disconnected, and the old one is starting. Whether its system answers is being checked.');await box('The old VM is starting.');
+   await said('APP01 is rolled back: the new VM is off and disconnected, and the old one was started, but its system has not answered yet. Open its console on its host.');await box('The old VM was started, but its system has not answered yet.');
+   assert((await f.page.locator('#asPane [data-mp-rb-box="vm-a"] .mp-cutblocked').first().textContent()).startsWith("Open the old VM's console"));
+   await said('APP01 is rolled back: the new VM is off and disconnected, and the old one is back: its system answers.');await box('The old VM runs again.');assert.equal(await f.page.locator('#asPane [data-mp-rb-box="vm-a"] .mp-cutblocked').count(),0);
+   delete f.plans.plans[0].vms[0].rolledBack;await f.page.waitForSelector('[data-mp-verifystop="vm-a"]',{timeout:15000});}
   await f.page.locator('[data-mp-verifystop="vm-a"]').click();for(let i=0;i<50&&!f.planCalls.some(c=>c.body.action==='stopVerify');i++){await f.page.waitForTimeout(100);}
   assert(f.planCalls.some(c=>c.body.action==='stopVerify'),'Stop asks the plan to stop reading');
   f.plans.plans[0].vms[0].verify={started:new Date().toISOString(),ended:new Date().toISOString(),passed:false,percent:100,summary:'Failed: 2 chunks differ from the record. Run a sync, which rewrites the chunks that differ, then verify again.',report:'C:\\Out\\Verification\\Wave_1\\APP01-verify.html'};
@@ -11855,7 +11866,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    await f.page.keyboard.press('Escape');await menu.waitFor({state:'detached'});}
   await viaTask(f,'[data-as-act="cutover"]');await f.page.waitForSelector('#asFormCutover:not(.hidden)');
   assert(await f.page.evaluate(()=>document.querySelector('#asFormCutover').open),'the cutover options open in their own window');assert.deepEqual(await inlineActionForms(f.page),[]);
-  assert.deepEqual(await f.page.locator('#asCutPreview li').allTextContents(),['Wave 1: 1 server now',(await f.page.locator('#asCutPreview li').nth(1).textContent())]);
+  assert.deepEqual(await f.page.locator('#asCutPreview li').allTextContents(),['Wave 1: 1 server now: '+f.servers.rows[0].name,(await f.page.locator('#asCutPreview li').nth(1).textContent())]);
   assert((await f.page.locator('#asCutPreview li').nth(1).textContent()).startsWith('Wave 2: 1 server at '));
   // Rule 581: the window itself says which plan VM a set time does not start.
   assert(!await f.page.locator('#asCutNotes').isVisible());f.servers.rows[0].state='paused';await f.page.locator('#asCutWhen').selectOption('at');

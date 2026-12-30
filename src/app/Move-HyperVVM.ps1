@@ -132,6 +132,25 @@ function Wait-HyperVJob {
     }
 }
 
+# Whether the system in the VM answers the host, in the words of
+# Read-HyperVHost.ps1. It never fails a read.
+function Get-Heartbeat {
+    try {
+        $heartbeat = Get-Wmi -Class 'Msvm_HeartbeatComponent' -Filter ("SystemName='" + $VMId + "'") | Select-Object -First 1
+        if (-not $heartbeat) { return '' }
+        if ([int]$heartbeat.EnabledState -eq 3) { return 'disabled' }
+        $status = @($heartbeat.OperationalStatus)
+        if ($status.Count -eq 0) { return '' }
+        switch ([int]$status[0]) {
+            2 { return 'ok' }
+            3 { return 'degraded' }
+            12 { return 'noContact' }
+            13 { return 'lostCommunication' }
+            default { return ('status ' + $status[0]) }
+        }
+    } catch { return '' }
+}
+
 function Get-State {
     $vm = Get-VM
     $current = Get-Wmi -Class 'Msvm_VirtualSystemSettingData' | Where-Object { [string]$_.VirtualSystemIdentifier -ieq $VMId -and [string]$_.VirtualSystemType -eq 'Microsoft:Hyper-V:System:Realized' } | Select-Object -First 1
@@ -145,7 +164,7 @@ function Get-State {
         try { $made = [Management.ManagementDateTimeConverter]::ToDateTime([string]$snapshot.CreationTime).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture) } catch { }
         $own += @{ id = [string]$snapshot.InstanceID; made = $made }
     }
-    return @{ name = [string]$vm.ElementName; powerState = (Get-PowerState $vm); startAction = [int]$current.AutomaticStartupAction; version = [string]$current.Version; notes = (Get-NotesText $current); checkpoints = $names; own = $own; disks = @(Get-Disks ([string]$current.InstanceID)) }
+    return @{ name = [string]$vm.ElementName; powerState = (Get-PowerState $vm); heartbeat = (Get-Heartbeat); startAction = [int]$current.AutomaticStartupAction; version = [string]$current.Version; notes = (Get-NotesText $current); checkpoints = $names; own = $own; disks = @(Get-Disks ([string]$current.InstanceID)) }
 }
 
 function Assert-NoOwnCheckpoint {

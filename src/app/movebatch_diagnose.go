@@ -484,7 +484,15 @@ func mbDiagJudgeDisk(disk *mbDiagDisk, cut time.Time, add func(mbDiagFinding)) {
 			Evidence: "Either the volume is encrypted (BitLocker), the VM starts from another disk, or the copy is damaged. " + disk.Path})
 		return
 	}
-	if len(disk.SrtCauses) > 0 {
+	if old := mbDiagOldLog(disk.SrtTrail, cut); old != "" {
+		// Written by the old server's Windows, so it says nothing about the
+		// new VM's start (rule 643).
+		x := mbDiagFinding{Code: "srt-old", Level: "info", Say: "Startup Repair has not run on the new VM: its log is from " + old + ", before the cutover."}
+		if len(disk.SrtCauses) > 0 {
+			x.Evidence = "The old server had this then: " + strings.Join(disk.SrtCauses, " ")
+		}
+		add(x)
+	} else if len(disk.SrtCauses) > 0 {
 		add(mbDiagFinding{Code: "srt-cause", Level: "fail", Say: "Startup Repair found the cause: " + mbDiagFirstLine(disk.SrtCauses[0]),
 			Evidence: strings.Join(disk.SrtCauses, " ")})
 	} else if disk.SrtTrail != nil {
@@ -647,6 +655,19 @@ func mbDiagTimeText(text string) string {
 		return uiWhen(t)
 	}
 	return ""
+}
+
+// mbDiagOldLog is when a log was written, for one written before the cutover,
+// else "". The new VM can start a few minutes before its cutover is noted.
+func mbDiagOldLog(file *mbDiagFile, cut time.Time) string {
+	if file == nil || cut.IsZero() {
+		return ""
+	}
+	at, err := time.Parse(time.RFC3339, file.Time)
+	if err != nil || !at.Before(cut.Add(-5*time.Minute)) {
+		return ""
+	}
+	return uiWhen(at)
 }
 
 func mbDiagFileTime(file *mbDiagFile) string {
