@@ -16900,6 +16900,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function rbFor(name){var n=String(name||'').toLowerCase();return vmArr(rbStateNow().records).filter(function(r){return String(r.name).toLowerCase()===n||String(r.source&&r.source.name).toLowerCase()===n;}).sort(function(a,b){return (Date.parse(b.cutoverAt)||0)-(Date.parse(a.cutoverAt)||0);})[0]||null;}
   // A roll back that could not read the new VM: the old one was not started, so the server may be down (rule 648; rbUnsure in rollback_unsure.go).
   function rbUnsure(r){return !!r&&r.state==='failed'&&/It isn't known whether the new VM is off|^The application closed while this roll back ran/.test(r.message||'');}
+  // One name for the button in every place of the same record (tools lab, points X and Z).
+  function rbLabel(r){return r&&(rbUnsure(r)||r.state==='partial')?'Roll back again…':'Roll back…';}
   var rbReads={};
   function rbReadWait(b){b.disabled=true;b.textContent='Checking the VMs…';offWhy(b,'Reading the VMs on their hosts. A host that does not answer can take a minute.');}
   function rbUnsureBox(r){
@@ -17018,7 +17020,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(!r){return;}
     if(r.state==='done'){slot.appendChild(el('span','mp-chip','Rolled back '+rbWhen(r.finished)));return;}
     if(r.state==='running'){slot.appendChild(el('span','mp-chip warning','Rolling back…'));return;}
-    var b=el('button','secondary-button rb-button',rbUnsure(r)?'Roll back again…':'Roll back…');b.type='button';b.setAttribute('data-rb-open',r.id);b.title='Turn the new VM off and start the original '+r.source.name+' again';slot.appendChild(b);
+    var b=el('button','secondary-button rb-button',rbLabel(r));b.type='button';b.setAttribute('data-rb-open',r.id);b.title='Turn the new VM off and start the original '+r.source.name+' again';slot.appendChild(b);
   }
   function rbOpen(){
     if(rbGuidesList){renderRollbackGuide();return;}
@@ -17086,7 +17088,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function rbActionButton(r){
     if(r.state==='running'){var st=el('button','secondary-button','Stop after this step');st.type='button';st.setAttribute('data-rb-stop','');return st;}
     if(r.state==='done'){return null;}
-    var b=el('button','secondary-button danger-button','Roll back…');b.type='button';b.setAttribute('data-rb-open',r.id);b.title='Turn the new VM off and start the original '+r.source.name+' again';return b;
+    var b=el('button','secondary-button danger-button',rbLabel(r));b.type='button';b.setAttribute('data-rb-open',r.id);b.title='Turn the new VM off and start the original '+r.source.name+' again';return b;
   }
   var rbPaneId='';
   function rbPaneRender(records){
@@ -36785,7 +36787,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     // Plan-level actions sit in the plan's header line (rule 207). Each
     // posts the bulk action of the rows it applies to.
     if(p){[['sync','Sync plan','Start a round for every server of '+p.name+' that can copy now'],['pause','Pause plan','Pause every job and VM of '+p.name+' (a running cutover is never stopped)'],['resume','Resume plan','Resume every job and VM of '+p.name]].forEach(function(a){
-      var keys=asApplies(a[0],rows).map(function(r){return r.key;});if(a[0]==='resume'&&!keys.length){return;}if(a[0]==='pause'&&!keys.length&&asApplies('resume',rows).length){return;}
+      // The whole plan, also while a filter shows only some of its rows.
+      var keys=asApplies(a[0],mine).map(function(r){return r.key;});if(a[0]==='resume'&&!keys.length){return;}if(a[0]==='pause'&&!keys.length&&asApplies('resume',mine).length){return;}
       var b=el('button','secondary-button',a[1]);b.type='button';b.title=a[2];b.setAttribute('data-as-plan-act',a[0]);b.disabled=!keys.length||asBusy||asBulkRunning();
       if(b.disabled){offWhy(b,asBusy||asBulkRunning()?'A bulk action is running.':'No server of this plan can '+(a[0]==='sync'?'sync':'be paused')+' now.');}
       b.addEventListener('click',function(){asPost({action:a[0],keys:keys});});acts.appendChild(b);});}
@@ -38958,6 +38961,12 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var need=Math.round(nwUsedBytes()*1.05),vol=nwFreeFor(nw.copyRoot||nwStorage().vhdPath);
     if(!vol){add('unknown','Free space in '+(nw.copyRoot||'the host\'s default folder')+' is checked when each copy starts. The chosen VMs hold about '+formatBytesShort(nwUsedBytes())+'.');}
     else{add(vol.freeBytes<need?'block':'ok',(vol.freeBytes<need?'Not enough space: ':'Space: ')+'the chosen VMs hold about '+formatBytesShort(nwUsedBytes())+' and '+vol.path+' has '+formatBytesShort(vol.freeBytes)+' free.');}
+    // The new VMs' own files may go to another drive than the disks (rule 653): a full one failed the cutover with the old server off.
+    var cfgAt=nw.vmFolder||nwStorage().vmPath,cfg=nwFreeFor(cfgAt);
+    if(picked.length&&cfg&&cfg!==vol){
+      var cfgMB=picked.map(function(vm){return Number(vm.memoryMb)||0;}),cfgNeed=2*1073741824*picked.length+cfgMB.reduce(function(a,b){return a+b;},0)*1048576;
+      if(cfg.freeBytes<cfgNeed){add(cfg.freeBytes<2*1073741824?'block':'warn',(cfg.freeBytes<2*1073741824?'Not enough space for the VM configuration: ':'Little space for the VM configuration: ')+cfg.path+' has '+formatBytesShort(cfg.freeBytes)+' free, and the new VMs keep their settings and memory there, in '+cfgAt+'. That can take up to '+formatBytesShort(cfgNeed)+'. Choose a VM configuration folder on a drive with more room in Where.','where');}
+    }
     nwOldSpace(picked).forEach(function(b){var one=b.vms.length===1;add('warn',b.vms.slice(0,6).join(', ')+(b.vms.length>6?' and '+(b.vms.length-6)+' more':'')+' '+(one?'waits':'wait')+' for space on the old side: '+b.name+' has '+formatBytesShort(b.free)+' of '+formatBytesShort(b.cap)+' free. '+formatBytesShort(b.keep)+' is kept free for production, and the snapshot of a running VM may grow by '+formatBytesShort(b.grow)+'. The copy starts once there is room. Free some space there, or lower the space kept free in Settings.','space');});
     var tpmNote=nwRemote()&&nwHvr()&&Number(nwHvr().info.build)>0&&Number(nwHvr().info.build)<14393?'':vmTPMText(picked,false);if(tpmNote){add('warn',tpmNote,'bitlocker');}
     var dup=picked.filter(function(vm){return used[vm.id];});if(dup.length){add('block',dup.map(function(vm){return vm.name;}).join(', ')+' '+(dup.length===1?'is':'are')+' already in another migration. Take '+(dup.length===1?'it':'them')+' out in What.','what');}
@@ -42921,7 +42930,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       else if(fx==='secureBoot'){add('Correct Secure Boot and start it','data-mp-diagsb',function(){openMigrateDialog({title:'Correct the Secure Boot of '+v.name,path:'/api/plans',field:'confirm',expected:v.name,label:"Type the VM's name to confirm",button:'Correct it and start',understand:'I understand '+v.name+' is turned off if it is on without Windows, then started',paragraphs:['The new VM\'s Secure Boot is set up for Linux, so it refuses to start Windows. It is set up for Windows, and the VM is started.','A VM that is on is turned off first, only if Windows still does not answer and it has been on for three minutes or more. Nothing is copied again, and the fix-up that Windows missed runs once it has started.'],body:{action:'diagSecureBoot',id:planId,vmIds:[v.id]},after:after});},'Sets the new VM\'s Secure Boot up for Windows and starts it; nothing is copied again');}
       else if(fx==='start'){add('Start the new VM','data-mp-diagstart',function(){mpStartNewAsk(planId,v,after);},'Starts the new VM on the host it is on; the old VM stays off');}
       else if(fx==='newIdentity'){add('Give it its own hardware ID','data-mp-diagid',function(){openMigrateDialog({title:'Give '+v.name+' its own hardware ID',path:'/api/plans',field:'confirm',expected:v.name,label:"Type the VM's name to confirm",button:'Give it its own hardware ID',understand:'I understand '+v.name+' gets a new BIOS UUID and serial number while it is off',paragraphs:['The new VM has the old VM\'s BIOS UUID and serial number; test VMs, which start, never do. It gets a new BIOS UUID and serial number of its own, as Hyper-V gives any new VM. It must be off.','Monitoring and backup agents may then list it as a new machine. Start it afterwards to see whether Windows starts.'],body:{action:'diagNewIdentity',id:planId,vmIds:[v.id]},after:after});},'Sets a new BIOS UUID and serial number on the new VM while it is off');}
-      else if(fx==='rollback'){var rb=document.querySelector('[data-rb-slot="'+String(v.name).replace(/"/g,'\\"')+'"] button');if(rb&&!rb.disabled){add('Roll back…','data-mp-diagrb',function(){rb.click();},'Turns the new VM off and starts the old VM again; then Migrate again makes a new copy');}}
+      else if(fx==='rollback'){var rb=document.querySelector('[data-rb-slot="'+String(v.name).replace(/"/g,'\\"')+'"] button');if(rb&&!rb.disabled){add(rb.textContent,'data-mp-diagrb',function(){rb.click();},'Turns the new VM off and starts the old VM again; then Migrate again makes a new copy');}}
     });
     var again=el('button','secondary-button','Diagnose again');again.type='button';again.setAttribute('data-mp-diagnose',v.id);again.title='Reads the new VM and, while it is off, its disk again. Nothing is changed.';again.addEventListener('click',run('diagnose'));row.appendChild(again);
     if(d.at){row.appendChild(el('span','vm-note','Checked '+mpTime(d.at)));}
@@ -43639,7 +43648,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     // failure, so Roll back is never put forward for it.
     if(rc.state==='unreached'){it.state='warn';it.unreached=true;it.text=acFirst(rc.message)+(mpTime(rc.finished)?' Tried '+fmtClock(rc.finished)+'.':'');it.action=run('Check again');return it;}
     var rb=rbFor(c.name);it.state='fail';it.text=acFirst(rc.message);
-    if(rb&&rb.state!=='done'&&rb.state!=='running'){it.action=acAct('Roll back…','data-ac-rolerollback',c.name,function(){rbOpenDialog(rb.id);},'Turns the new VM off and starts the old one again. The old VM was not renamed or changed, so it is ready.');}
+    if(rb&&rb.state!=='done'&&rb.state!=='running'){it.action=acAct(rbLabel(rb),'data-ac-rolerollback',c.name,function(){rbOpenDialog(rb.id);},'Turns the new VM off and starts the old one again. The old VM was not renamed or changed, so it is ready.');}
     else{it.action=run('Run the role checks again');}
     return it;
   }
@@ -43828,7 +43837,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(r.newVM){add('console-new','New VM console',function(){return consoleButton(r.newVM,'New VM console');});}
     if(r.test){add('console-test','Test VM console',function(){return testConsoleButton(r.test.planId,r.test.vmId,r.test.test,r.test.host);});}
     if(r.name){add('log','Log',function(){return vmLogButton(r.name);});}
-    if(r.rb&&r.rb.state!=='done'&&r.rb.state!=='running'&&!(r.pvm&&mpRolledBack(r.pvm)&&rbHalf(r.pvm.rolledBack))){add('rollback','Roll back…',function(){var s=rbOnlySlot(r.name);return s;});}
+    if(r.rb&&r.rb.state!=='done'&&r.rb.state!=='running'&&!(r.pvm&&mpRolledBack(r.pvm)&&rbHalf(r.pvm.rolledBack))){add('rollback',rbLabel(r.rb),function(){var s=rbOnlySlot(r.name);return s;});}
     var go=function(label,title,run){return function(){var b=el('button','secondary-button',label);b.type='button';b.title=title;b.addEventListener('click',function(e){e.stopPropagation();run();});return b;};};
     // A plan VM's one home is its Jobs row (rule 324), so Open in Jobs is the one way to it; Plan settings is in that row's details.
     if(r.plan&&r.pvm&&r.view!=='servers'){add('open-servers','Open in Jobs',go('Open in Jobs','Shows '+r.name+' with every other job and server',function(){vaOpenServers('plan:'+r.plan.id+'|'+r.pvm.id);}));}
