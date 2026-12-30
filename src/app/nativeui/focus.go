@@ -138,6 +138,9 @@ func (u *UI) pressPart(e *Event) bool {
 	if len(parts) == 0 {
 		return false
 	}
+	if !u.keepPart() {
+		return true // the place it was on is gone: nothing else is started
+	}
 	r := parts[u.partAt(parts)]
 	at, w := Point{r.X + r.W/2, r.Y + r.H/2}, u.focus
 	w.Event(&u.Ctx, &Event{Kind: MouseDown, Pos: at, Button: ButtonLeft, Clicks: 1, Time: e.Time})
@@ -146,6 +149,45 @@ func (u *UI) pressPart(e *Event) bool {
 		u.capture = nil
 	}
 	return true
+}
+
+// PartNamer is a KeyParter whose parts can change while one has the focus,
+// such as the tasks of a server that a read brings up to date. The focus
+// stays on the part of that name; once it is gone Enter starts nothing, never
+// the part that took its place (rule 641).
+type PartNamer interface{ PartName(part int) string }
+
+// setPart moves the focus to a part of the focused control.
+func (u *UI) setPart(part int) {
+	u.part, u.partName = part, ""
+	if n, ok := u.focus.(PartNamer); ok {
+		if parts := keyParts(u.focus); len(parts) > 0 {
+			u.partName = n.PartName(u.partAt(parts))
+		}
+	}
+}
+
+// keepPart finds the focused part again after its control changed; false
+// when it is gone.
+func (u *UI) keepPart() bool {
+	n, ok := u.focus.(PartNamer)
+	if !ok || u.partName == "" {
+		return true
+	}
+	parts := keyParts(u.focus)
+	if len(parts) == 0 {
+		return false
+	}
+	if n.PartName(u.partAt(parts)) == u.partName {
+		return true
+	}
+	for i := range parts {
+		if n.PartName(i) == u.partName {
+			u.part = i
+			return true
+		}
+	}
+	return false
 }
 
 func (u *UI) partAt(parts []Rect) int {
@@ -188,14 +230,17 @@ func (u *UI) movePart(forward bool) bool {
 	if len(parts) == 0 {
 		return false
 	}
+	here := u.keepPart()
 	to := u.partAt(parts) - 1
 	if forward {
-		to += 2
+		if to += 2; !here {
+			to-- // the next one stands in its place now
+		}
 	}
 	if to < 0 || to >= len(parts) {
 		return false
 	}
-	u.part = to
+	u.setPart(to)
 	return true
 }
 
@@ -269,9 +314,9 @@ func (u *UI) paintLayer(x *Ctx, c Canvas, layer Widget) {
 	m, asked := u.ring, u.ringAsked
 	u.painting, u.ring = false, nil
 	if u.focus != nil && x.FocusVisible(u.focus) && contains(layer, u.focus) {
-		if parts := keyParts(u.focus); len(parts) > 0 {
+		if parts := keyParts(u.focus); len(parts) > 0 && u.keepPart() {
 			m = &focusMark{parts[u.partAt(parts)].Inset(Uniform(-2)), 7, x.Theme.Accent}
-		} else if m == nil && !asked {
+		} else if len(parts) == 0 && m == nil && !asked {
 			// One that draws no focus of its own gets the usual ring, as
 			// every control of the page has (:focus-visible).
 			m = &focusMark{u.focus.Base().Bounds.Inset(Uniform(-3)), 9, x.Theme.Accent}

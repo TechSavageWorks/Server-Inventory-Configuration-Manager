@@ -930,6 +930,19 @@ func (l *TaskList) KeyParts() []Rect {
 	return out
 }
 
+// PartName is a task's words without its count.
+func (l *TaskList) PartName(part int) string {
+	for _, s := range l.spots {
+		if !s.task.off() && s.task.run() != nil {
+			if part--; part < 0 {
+				name, _, _ := strings.Cut(s.task.Label(), " (")
+				return name
+			}
+		}
+	}
+	return ""
+}
+
 // ShowPart scrolls the column to a task.
 func (l *TaskList) ShowPart(_ *Ctx, r Rect) {
 	if r.Y < l.Bounds.Y+4 {

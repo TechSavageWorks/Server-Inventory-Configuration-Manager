@@ -517,6 +517,15 @@ func (b *accBuild) focus(w Widget) func() {
 	}
 }
 
+// focusPart focuses one part of w (KeyParter) and shows it.
+func (b *accBuild) focusPart(w Widget, part int) func() {
+	return func() {
+		b.u.SetFocus(w)
+		b.u.setPart(part)
+		b.focus(w)()
+	}
+}
+
 // control starts a node for w itself.
 func (b *accBuild) control(p *AccNode, w Widget, role AccRole, name string) *AccNode {
 	n := w.Base()
@@ -862,7 +871,7 @@ func (b *accBuild) parts(p *AccNode, w Widget, name string) {
 		at, i := r, i
 		n := b.put(p, &AccNode{Role: AccButton, Name: s, Bounds: r, Focusable: true,
 			Act:   b.press(w, func() Rect { return at }),
-			Focus: func() { u.part = i; b.focus(w)() }}, s)
+			Focus: b.focusPart(w, i)}, s)
 		if u.focus == w && u.partAt(parts) == i {
 			b.tree.Focus = n
 		}
@@ -935,7 +944,7 @@ func (b *accBuild) own(p *AccNode, w Widget, parts []AccPart) bool {
 				}
 			}
 			if n.Focusable || len(keys) > 0 {
-				k.Focusable, k.Focus = true, func() { b.u.part = i; b.focus(w)() }
+				k.Focusable, k.Focus = true, b.focusPart(w, i)
 			}
 			on := a.Active || len(parts) == 1 || a.Picked && len(keys) == 0
 			if len(keys) > 0 && b.u.focus == w {
@@ -968,7 +977,7 @@ func (b *accBuild) tasks(p *AccNode, l *TaskList) {
 			at, i0 := s.r, i
 			n.Focusable = true
 			n.Act = b.press(l, func() Rect { return at })
-			n.Focus = func() { b.u.part = i0; b.focus(l)() }
+			n.Focus = b.focusPart(l, i0)
 		}
 		b.put(g, n, n.Name)
 		if !n.Disabled {
@@ -1210,7 +1219,7 @@ func (b *accBuild) mini(p *AccNode, t *MiniTable) {
 		i, at := i, r
 		n := b.put(g, &AccNode{Role: AccButton, Name: s, Bounds: r, Focusable: true,
 			Act:   b.press(t, func() Rect { return at }),
-			Focus: func() { u.part = i; b.focus(t)() }}, s)
+			Focus: b.focusPart(t, i)}, s)
 		if u.focus == t && u.partAt(parts) == i {
 			b.tree.Focus = n
 		}

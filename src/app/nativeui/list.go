@@ -1302,6 +1302,16 @@ func (l *List) key(x *Ctx, e *Event) bool {
 		if l.pressSpot(x) {
 			return true
 		}
+		if k := l.spotKey; k != "" && x.UI != nil && x.UI.focus == Widget(l) {
+			// The button went away since: its row has the keyboard, and the
+			// press starts nothing (rule 641).
+			l.toSpot(nil)
+			if l.index(k) >= 0 {
+				l.Select(k)
+			}
+			x.Invalidate()
+			return true
+		}
 	case KeyArrowDown, KeyArrowUp, KeyPageDown, KeyPageUp, KeyHome, KeyEnd:
 		l.toSpot(nil)
 	}

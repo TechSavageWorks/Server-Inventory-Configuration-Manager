@@ -393,6 +393,15 @@ func (p *actPop) KeyParts() []ui.Rect {
 	return parts
 }
 
+// PartName is Open Jobs or a row's own name.
+func (p *actPop) PartName(part int) string {
+	items, _, _ := p.a.Items()
+	if part <= 0 || part > len(items) {
+		return "Open Jobs"
+	}
+	return "row " + items[part-1].Name
+}
+
 // ShowPart scrolls a row into view.
 func (p *actPop) ShowPart(x *ui.Ctx, r ui.Rect) {
 	if r == p.link {

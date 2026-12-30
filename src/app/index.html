@@ -9504,7 +9504,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
               </div>
             </div>
             <p class="vm-note" id="mpCutWho"></p>
-            <p class="migrate-help">Each VM's guest is shut down through VMware Tools (or the Hyper-V shutdown service), its last changes are copied and verified, and the Hyper-V VM is created on the copies. VMs cut over in wave order, each on its own: one failing never stops the others, and a VM whose final copy fails is never created. Test first: a test VM runs on differencing disks with its network disconnected, so production is untouched, and syncs for that VM wait until you end the test.</p>
+            <p class="migrate-help">Each VM's Windows or Linux is shut down cleanly, never by force, its last changes are copied and verified, and the Hyper-V VM is created on the copies. VMs cut over in wave order, each on its own: one failing never stops the others, and a VM whose final copy fails is never created. Test first: a test VM runs on differencing disks with its network disconnected, so production is untouched, and syncs for that VM wait until you end the test.</p>
             <div class="ce-box hidden" id="mpCutEstBox" aria-live="polite"></div>
             <label class="vm-field">At (this computer's time), only to schedule<input id="mpCutAt" type="datetime-local"></label>
             <div class="cut-foot"><label class="vm-field">Type the plan name to confirm<input id="mpConfirm" type="text" spellcheck="false" autocomplete="off"></label>
@@ -9520,7 +9520,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       <div class="restore-wrap"><div class="card">
         <div class="card-header"><div><div class="card-title">Roll back</div><div class="card-subtitle">Bring the original server back when the migrated one does not work. The new VM is shut down and disconnected first, and only once it is confirmed off does the original start again, with its own disks, addresses and network.</div></div></div>
         <div class="card-body rb-body dock-list">
-          <details class="rb-why"><summary>Why the original still works</summary><div class="migrate-help"> A cutover only shuts the original down (through VMware Tools or the Hyper-V shutdown service) and, when ticked, sets its network adapters to not connect so it cannot clash with the new VM. Unless you untick it, it is renamed MIGRATED - DO NOT POWER ON with a note saying where it moved. Nothing else about it changes: it is not deleted or edited inside, and its disks stay where they were. The IP settings, VMware Tools removal and other fix-ups happen only in the new VM. Roll back gives it its own name back, puts the adapters back exactly as they were and starts it. Nothing is deleted: the new VM stays for review.</div></details>
+          <details class="rb-why"><summary>Why the original still works</summary><div class="migrate-help"> A cutover only shuts the original down cleanly and, when ticked, sets its network adapters to not connect so it cannot clash with the new VM. Unless you untick it, it is renamed MIGRATED - DO NOT POWER ON with a note saying where it moved. Nothing else about it changes: it is not deleted or edited inside, and its disks stay where they were. The IP settings, VMware Tools removal and other fix-ups happen only in the new VM. Roll back gives it its own name back, puts the adapters back exactly as they were and starts it. Nothing is deleted: the new VM stays for review.</div></details>
           <div class="restore-alert danger hidden" id="rbError" role="alert"></div>
           <div class="rb-headrow"><h3 class="rb-heading">Cutovers you can roll back</h3><label class="rb-sort" for="rbSort">Sort by <select id="rbSort"><option value="new">Newest cutover first</option><option value="old">Oldest cutover first</option><option value="name">Name</option><option value="state">State, problems first</option></select></label></div>
           <table class="vm-table dp-table rb-table" data-nosort title="Sorted by the Sort by box above"><thead><tr><th>Server</th><th>State</th><th>How it moved</th><th>Cut over</th></tr></thead><tbody id="rbList" aria-live="polite"></tbody></table><div class="vm-note hidden" id="rbEmpty">No cutover has been made from this computer yet. Each cutover made with Move VMs, a migration plan, New migration, a move to HyperCore, Nutanix AHV or Proxmox VE, or a production VM started from copies appears here with its Roll back button. For any other way of moving, pick it below for its steps.</div><div class="hidden" id="rbLive"><div class="rb-line">Moves into a running computer</div><div id="rbLiveList"></div></div>
@@ -9937,7 +9937,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
           </div></dialog>
           <dialog class="shortcuts-dialog act-dialog as-form hidden" id="asFormCutover" aria-labelledby="asCutTitle">
             <div class="shortcuts-head"><h2 id="asCutTitle">Cut over the selected servers</h2><button class="secondary-button" data-as-cancel type="button">Close</button></div><div class="about-body">
-            <p class="migrate-help"><strong>Agent replication:</strong> the services you listed stop, a final round copies the last changes and the server shuts down if the job says so; a failure restarts the services and replication carries on. <strong>Migration plans:</strong> the guest shuts down through VMware Tools or the Hyper-V shutdown service, a final verified copy runs and the Hyper-V VM is created; a VM whose final copy fails is never created. Test first.</p>
+            <p class="migrate-help"><strong>Agent replication:</strong> the services you listed stop, a final round copies the last changes and the server shuts down if the job says so; a failure restarts the services and replication carries on. <strong>Migration plans:</strong> Windows or Linux in the VM is shut down cleanly, never by force, a final verified copy runs and the Hyper-V VM is created; a VM whose final copy fails is never created. Test first.</p>
             <div class="as-three">
               <label class="vm-field">When<select id="asCutWhen"><option value="now">Now</option><option value="at">At a time I choose</option></select></label>
               <label class="vm-field hidden" id="asCutAtField">First wave at (this computer's time)<input id="asCutAt" type="datetime-local"></label>
@@ -11895,6 +11895,23 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // window (inside the left rail on wide windows), so the workspace never moves. Plain news hides itself after a
   // while (not while the pointer or focus is on it); errors stay until Dismiss.
   var noticeTimer=null;
+  // focusKeep remembers which row or button of a list has the keyboard, for a
+  // list a poll draws again (a poll must never drop the focus). It returns
+  // what puts it back: the same button, else its row, else the row in its place.
+  // Never another button: a second Enter must not start something else.
+  function focusKeep(box,rowSel,rowKey){
+    var a=document.activeElement;if(!a||a===box||!box.contains(a)){return function(){};}
+    var sig=function(e){return Array.prototype.filter.call(e.attributes,function(x){return x.name.indexOf('data-')===0;}).map(function(x){return x.name+'='+x.value;}).sort().join('|')||trimText(e.textContent);};
+    var row=a.closest(rowSel),key=row?rowKey(row):'',nr=Array.prototype.indexOf.call(box.querySelectorAll(rowSel),row),self=row===a,want=self?'':sig(a),at=box.scrollTop;
+    return function(){
+      box.scrollTop=at;if(!row){return;}
+      var rows=box.querySelectorAll(rowSel),same=Array.prototype.filter.call(rows,function(r){return rowKey(r)===key;})[0],now=same||rows[Math.min(nr,rows.length-1)];if(!now){return;}
+      var to=null;
+      if(same&&!self){var all=Array.prototype.filter.call(now.querySelectorAll('button,input,select,a[href]'),function(e){return !e.disabled;});to=all.filter(function(e){return sig(e)===want;})[0];}
+      if(!to){to=now;if(now.tabIndex<0&&!now.hasAttribute('tabindex')){now.tabIndex=-1;}}
+      to.focus({preventScroll:true});
+    };
+  }
   function noticeAutoHide(on){clearTimeout(noticeTimer);noticeTimer=null;if(!on){return;}var nb=byId('appNotice'),wait=function(){noticeTimer=setTimeout(function(){if(nb.matches(':hover')||nb.contains(document.activeElement)){wait();return;}if(!nb.classList.contains('error')){nb.classList.add('hidden');}},9000);};wait();}
   function choices(){var inv=getCheckedValues('input[data-inventory]'),days=Number(byId('eventDays').value);if(inv.indexOf('EventLogs')<0&&(!Number.isInteger(days)||days<1||days>365)){days=30;}return {outputRoot:byId('outputPath').value.trim(),inventoryCategories:inv,exportCategories:getCheckedValues('input[data-export]'),eventLogDays:days,aclExportTimeoutSeconds:Number(byId('aclExportTimeout').value),includeSensitive:byId('includeSensitive').checked,migrationBundle:byId('migrationBundle').checked,bundleWebContent:byId('bundleWebContent').checked,bundleContentLimitGB:Number(byId('bundleContentLimit').value)};}
   function markChoicesDirty(){var invalid=document.querySelectorAll('#configBody [aria-invalid]');for(var i=0;i<invalid.length;i++){invalid[i].removeAttribute('aria-invalid');}preferencesDirty=true;byId('preferencesStatus').textContent='Unsaved choices';updateRevertButton();}
@@ -36614,7 +36631,13 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function asAge(sec){sec=Number(sec)||0;if(sec<60){return 'under a minute';}if(sec<3600){return Math.round(sec/60)+' min';}if(sec<172800){var m=Math.round(sec%3600/60);return Math.floor(sec/3600)+' h'+(m?' '+m+' min':'');}return Math.round(sec/86400)+' days';}
   function asSetFilter(name){asFilter=(asFilter===name||name==='all')?'':name;renderAs();}
   function asBadge(){var b=byId('serversBadge'),st=(asState&&asState.summary&&asState.summary.states)||{},busy=(st.seeding||0)+(st.cuttingover||0);b.classList.toggle('hidden',!st.failed&&!busy);b.textContent=st.failed?st.failed+' failed':busy+' copying';}
-  function asPaneHead(shown){sdPaneHead(asSelected().length>1?null:shown.filter(function(x){return x.key===asPaneKey;})[0]||null);}
+  // With several rows ticked the details are about all of them, until a row is
+  // clicked: then they are that row's own, with a way back to the ticked ones.
+  // Ticking or unticking anything ends that, as in the other lists.
+  var asPaneOne='';
+  function asTickSig(){return JSON.stringify(Object.keys(asChosen).sort());}
+  function asPaneSel(){var sel=asSelected();if(asPaneOne!==asTickSig()){asPaneOne='';}return sel.length>1&&asPaneOne?[]:sel;}
+  function asPaneHead(shown){sdPaneHead(asPaneSel().length>1?null:shown.filter(function(x){return x.key===asPaneKey;})[0]||null);}
   function renderAs(){bwDrawSoon('asBwBox');
     if(!asState){return;}
     var rows=asRows(),keys={},sum=asState.summary||{},states=sum.states||{};
@@ -36637,10 +36660,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     bar.classList.toggle('hidden',!(asFilter||asMethodFilter||asText||custFilterValue||asPlanPick));
     renderAsCustomers(sum);
     renderAsSelectBy(rows);
-    var body=byId('asRows'),fa=document.activeElement,fk=fa&&fa.matches&&fa.matches('#asRows tr[data-dp-id]')?fa.getAttribute('data-dp-id'):'';body.textContent='';
+    var body=byId('asRows'),keep=focusKeep(body,'tr',function(r){return r.hasAttribute('data-dp-id')?'r'+r.getAttribute('data-dp-id'):'p'+r.getAttribute('data-as-plan');});body.textContent='';
     asDrawGrouped(body,shown,sum);
-    // A redraw keeps the keyboard on the row it was on (a poll must never drop the focus).
-    if(fk){var ft=Array.prototype.filter.call(body.querySelectorAll('tr[data-dp-id]'),function(t){return t.getAttribute('data-dp-id')===fk;})[0];if(ft){if(!ft.hasAttribute('tabindex')){ft.tabIndex=-1;}ft.focus({preventScroll:true});}}
+    keep();
     asPaneRender(shown);
     asPaneHead(shown);
     sdFixesRender(rows);sdServersRender(rows);
@@ -36921,8 +36943,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function asMpVm(r){if(!r||r.kind!=='plan'){return null;}if(!mpState){if(typeof mpLoad==='function'&&Date.now()-mpLastPoll>2000){mpLoad();}return null;}var p=vmArr(mpState.plans).filter(function(x){return x.id===r.plan;})[0];var v=p&&vmArr(p.vms).filter(function(x){return x.id===r.vm;})[0];if(!(p&&v)&&typeof mpLoad==='function'&&Date.now()-mpLastPoll>2000){mpLoad();}return p&&v?{p:p,v:v}:null;}
   function asPaneRender(shown){
     var d=dpPane('as',{id:'asPane',label:'Details of the selected server',bar:byId('asBar'),click:asListClick});
-    dpRows(byId('asRows'),d,function(k,byHand){asPaneKey=k;if(byHand){place.pick.asrow=k;placeSave();sdHand(k);}var now=asShown();asPaneRender(now);asPaneHead(now);});
-    var keys=shown.map(function(r){return r.key;}),want=asPaneKey||place.pick.asrow||'',sel=asSelected(),selKeys=sel.map(function(x){return x.key;});
+    dpRows(byId('asRows'),d,function(k,byHand,menu){asPaneKey=k;if(byHand){asPaneOne=menu?'':asTickSig();place.pick.asrow=k;placeSave();sdHand(k);}var now=asShown();asPaneRender(now);asPaneHead(now);});
+    var keys=shown.map(function(r){return r.key;}),want=asPaneKey||place.pick.asrow||'',ticks=asSelected().length,sel=asPaneSel(),selKeys=sel.map(function(x){return x.key;});
     // Ticked rows (rule 207): one ticked row shows its own details with the
     // actions for it; several show "N selected" and the actions for all.
     if(keys.indexOf(want)<0){var att=shown.filter(function(r){return r.state==='failed'||r.state==='unreachable'||r.leftover||r.rolledBack;})[0];want=(att||shown[0]||{}).key||'';asPickedAnew=want;}
@@ -36955,9 +36977,10 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       closeDriveInspector();
     }
     var mpx=r.kind==='plan'?asMpVm(r):null;
-    var sig=JSON.stringify([r,fx,typeof rbFor==='function'?rbFor(r.name):null,tcSigFor(r.name),vaSig(),selKeys,jobPlan,jobAgErr,isJob?rpJournalSig(r.agent,r.job,rpShortJournals(r.jobStatus)):'',mpx?[mpx.v,mpx.p.paused,mpx.p.settings,rckSigFor(mpx.v),cxOf(mpx.v.name),rcStatusOf(mpx.v.name),mpBusy]:null]);
+    var sig=JSON.stringify([r,fx,typeof rbFor==='function'?rbFor(r.name):null,tcSigFor(r.name),vaSig(),selKeys,ticks,jobPlan,jobAgErr,isJob?rpJournalSig(r.agent,r.job,rpShortJournals(r.jobStatus)):'',mpx?[mpx.v,mpx.p.paused,mpx.p.settings,rckSigFor(mpx.v),cxOf(mpx.v.name),rcStatusOf(mpx.v.name),mpBusy]:null]);
     dpShow(d,r.name,dpChips((r.state==='cutover'||asHalfRow(r))&&rbRunsNow(r.name)?el('span','mp-chip warning','Rolling back'):el('span','as-chip '+asChipClass(r),r.stateText),r),sig,function(f,lead){
       f.appendChild(asStagePath(r));
+      if(ticks>1){lead.appendChild(dpBackToTicked(ticks,'servers',function(){asPaneOne='';asPaneRender(asShown());asPaneHead(asShown());}));}
       // A plan VM shows the plan's own per-VM details and tools here (one home, James 2026-12-17), with the Jobs actions for it below.
       if(mpx){
         lead.appendChild(vmLogButton(r.name));
@@ -38067,6 +38090,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(pillText){pillText.textContent=summary;}
     pill.classList.toggle('is-attn',act.attention>0);
     if(popTitle){popTitle.textContent='Moving now'+(custFilterValue?' for '+custFilterText():'');}
+    var popKeep=focusKeep(popList,'.act-pop-item',function(b){return b.getAttribute('data-act-filter')||b.querySelector('.act-pop-name').textContent;});
     popList.textContent='';
     act.items.forEach(function(it){
       var b=el('button','act-pop-item');
@@ -38090,6 +38114,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       b.addEventListener('click',function(){setActivityPopOpen(false);it.run();});
       popList.appendChild(b);
     });
+    popKeep();
   }
 
   // Only saved notification settings and delivery results belong on the bell.
@@ -46117,7 +46142,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var rowOf=function(){var tb=(tbId&&byId(tbId))||tbody;return tb.querySelector('tr[data-dp-id="'+CSS.escape(id)+'"]');};
     var cb=tr.querySelector('td input[type=checkbox]'),auto=false;
     if(cb&&!cb.checked&&!cb.disabled&&!ctxBoxes(scope).filter(function(c){return c.checked;}).length){cb.click();auto=true;}
-    tbody.dpPick(id,true);
+    tbody.dpPick(id,true,true);
     tr=rowOf()||tr;cb=tr.querySelector('td input[type=checkbox]');
     var ticked=function(){return ctxBoxes(scope).filter(function(c){return c.checked;});},n=ticked().length;
     // With several rows ticked the details in Jobs are about all of them, so

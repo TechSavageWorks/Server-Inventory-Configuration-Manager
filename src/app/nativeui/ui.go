@@ -143,6 +143,7 @@ type Overlay struct {
 	restore Widget
 	// restoreAt is the part of it that was used (KeyParter), where it was.
 	restoreAt      Rect
+	restorePart    string
 	pressedOutside bool
 	enter          *Transition
 	shifted        Point // the offset the widget is laid out at now
@@ -178,6 +179,8 @@ type UI struct {
 	explorerNotice *explorerCopyNotice
 
 	part int // the focused part of a KeyParter
+	// partName is that part's name when the focus got there (PartNamer).
+	partName string
 	// ring is the focus ring the layer being painted left for its end.
 	ring       *focusMark
 	ringAsked  bool // the focused control looked for its focus as it was drawn
@@ -338,7 +341,7 @@ func (u *UI) Open(o *Overlay) (close func()) {
 	}
 	o.restore = u.focus
 	if parts := keyParts(u.focus); len(parts) > 0 {
-		o.restoreAt = parts[u.partAt(parts)]
+		o.restoreAt, o.restorePart = parts[u.partAt(parts)], u.partName
 	}
 	u.overlays = append(u.overlays, o)
 	u.hideTooltip()
@@ -372,7 +375,10 @@ func (u *UI) CloseOverlay(o *Overlay) {
 			}
 			if o.restore != nil {
 				u.SetFocus(o.restore)
-				u.part = nearestPart(keyParts(o.restore), o.restoreAt)
+				u.setPart(nearestPart(keyParts(o.restore), o.restoreAt))
+				if o.restorePart != "" {
+					u.partName = o.restorePart
+				}
 			}
 			u.Ctx.Invalidate()
 			return
@@ -465,7 +471,7 @@ func (u *UI) SetFocus(w Widget) {
 	if u.focus != nil {
 		u.focus.Event(x, &Event{Kind: FocusOut})
 	}
-	u.focus = w
+	u.focus, u.partName = w, ""
 	if w != nil {
 		w.Event(x, &Event{Kind: FocusIn})
 	}
@@ -564,10 +570,10 @@ func (u *UI) Dispatch(e *Event) {
 		if preserve == nil || !preserve.KeepFocusOnMouseDown(e) {
 			if f, part := u.pressedPart(target, e.Pos); f != nil {
 				u.SetFocus(f)
-				u.part = part
+				u.setPart(part)
 			} else if f := focusTarget(u, target); f != nil {
 				u.SetFocus(f)
-				u.part = 0
+				u.setPart(0)
 			}
 		}
 		u.capture = target
@@ -981,9 +987,10 @@ func (u *UI) moveFocus(forward bool) {
 	if l, ok := list[idx].(*List); ok {
 		l.tabInto(&u.Ctx, forward)
 	}
-	u.focusIdx, u.part = idx, 0
+	u.focusIdx = idx
+	u.setPart(0)
 	if !forward {
-		u.part = math.MaxInt32
+		u.setPart(math.MaxInt32)
 	}
 }
 

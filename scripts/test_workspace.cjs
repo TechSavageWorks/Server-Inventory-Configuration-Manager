@@ -11931,6 +11931,11 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(await f.page.locator('#migrationNav [data-tool="servers"] .tool-name').evaluate(e=>e.firstChild.textContent),'Jobs');
   assert(await f.page.locator('#asRows tr[data-as-plan=""]').isVisible(),'jobs no plan holds sit under Not in a plan');
   assert(await f.page.locator('#asRows tr[data-as-plan="p1"] [data-as-plan-act="sync"]').isVisible(),'the plan header holds Sync plan');
+  // A redraw keeps the keyboard on the plan's button, also right after its click.
+  {const sel=f.page.locator('#asRows tr[data-as-plan="p1"] [data-as-plan-select]');const here=()=>f.page.evaluate(()=>{const a=document.activeElement,r=a.closest('#asRows tr');return !!r&&r.getAttribute('data-as-plan')==='p1'&&a.hasAttribute('data-as-plan-select');});
+   await sel.focus();await f.page.keyboard.press('Enter');assert(await here(),'Select keeps the keyboard after its click');
+   await sel.evaluate(e=>{e.__old=true;});await f.page.waitForFunction(()=>!document.querySelector('#asRows tr[data-as-plan="p1"] [data-as-plan-select]').__old,null,{timeout:20000});assert(await here(),'a poll keeps the keyboard on Select');
+   for(const b of await f.page.locator('#asRows [data-as-row]:checked').all()){await b.uncheck();}}
   await f.page.locator('#asRows tr[data-as-plan="p1"] [data-as-plan-act="sync"]').click();
   for(let i=0;i<100&&!f.serverCalls.some(c=>c.body.action==='sync');i++){await new Promise(r=>setTimeout(r,50));}
   {const c=f.serverCalls.filter(c=>c.body.action==='sync').pop();assert.deepEqual(c.body.keys,['plan:p1|vm-10'],'Sync plan syncs that plan\'s rows');}
@@ -11938,6 +11943,11 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   // Unticking the first of two shows the one that stays ticked, never the other one's actions.
   const title=t=>f.page.waitForFunction(x=>(document.querySelector('#asPane .dp-title')||{}).textContent===x,t,{timeout:10000});
   await f.page.locator('[data-as-row="job:a1|j1"]').check();await title('APP01');await f.page.locator('[data-as-row="job:a2|j2"]').check();await title('2 servers selected');
+  // A click on a row shows that row's own details, and the way back shows the ticked ones; ticks stay.
+  await f.page.locator('#asRows tr[data-as-key="job:a1|j1"] .as-name').click();await title('APP01');
+  assert.equal(await f.page.locator('#asRows [data-as-row]:checked').count(),2,'the ticks stay');
+  await viaTask(f,'#asPane [data-dp-back]');await title('2 servers selected');
+  await f.page.locator('#asRows tr[data-as-key="plan:p1|vm-10"] .as-name').click();await title('DC01');
   await f.page.locator('[data-as-row="job:a1|j1"]').uncheck();await title('SQL01');
   await f.page.locator('[data-as-row="job:a1|j1"]').check();await f.page.locator('[data-as-row="job:a2|j2"]').check();
   await f.page.waitForFunction(()=>/2 servers selected/.test(document.querySelector('#asPane .dp-title,#asPane').textContent));
@@ -12585,6 +12595,10 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await f.page.waitForSelector('#activityPill:not(.hidden)',{timeout:15000});
   await f.page.locator('#activityPill').click();await f.page.waitForSelector('#activityPopover:not(.hidden)');
   assert((await f.page.locator('#activityPopList').textContent()).includes('1 copying'));
+  // Drawing the panel again keeps the keyboard on its row.
+  {const last=f.page.locator('#activityPopList .act-pop-item').last();await last.focus();const name=await last.textContent();await last.evaluate(e=>{e.__old=true;});
+   await f.page.waitForFunction(()=>{const all=document.querySelectorAll('#activityPopList .act-pop-item');return all.length&&!all[all.length-1].__old;},null,{timeout:20000});
+   assert.equal(await f.page.evaluate(()=>document.activeElement.classList.contains('act-pop-item')?document.activeElement.textContent:''),name,'the panel keeps the keyboard on its row');}
   await f.page.keyboard.press('Escape');assert(await f.page.locator('#activityPopover').isHidden());
   await f.page.locator('#alertsBell').click();await f.page.waitForSelector('#alertsDrawer[open]');
   assert(await f.page.locator('#tabAlerts.in-drawer').isVisible(),'Alerts drawer hosts #tabAlerts');

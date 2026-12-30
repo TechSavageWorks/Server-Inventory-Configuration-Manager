@@ -161,7 +161,9 @@ func (j *Jobs) planHead(id string) *ui.Box {
 	add := func(text, tip string, run func()) *ui.Button {
 		b := ui.SecondaryButton(text, "", run)
 		b.Small, b.Height, b.ExactHeight, b.PadX, b.FontSize, b.Weight, b.Tooltip = true, 22, true, 9, 11.5, 500, tip
-		b.ClassicLook = true
+		// Its own name, so that a heading made anew never hands the keyboard
+		// to another plan's button (rule 641).
+		b.ClassicLook, b.ID = true, "plan:"+id+":"+text
 		acts.Children = append(acts.Children, b)
 		return b
 	}

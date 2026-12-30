@@ -128,7 +128,10 @@ type Jobs struct {
 	// actErr is the last action's refusal, shown at the top of the details
 	// pane until the next action or another row is picked.
 	actErr string
-	said   string // actErr and note as last shown
+	// paneOne is asPaneOne: a clicked row's details show while these rows are
+	// ticked (rule 641).
+	paneOne string
+	said    string // actErr and note as last shown
 	// planBusy is mpBusy: a plan action is on its way.
 	planBusy bool
 	// note is the last action's plain answer (Install agents), shown the
@@ -285,6 +288,7 @@ func NewJobs(api API) *Jobs {
 	j.list.OnSelect = func(key string) {
 		j.actErr, j.note = "", ""
 		j.hand(key)
+		j.paneOne = j.tickSig()
 		j.showPane()
 	}
 	j.list.OnChecked = func() {
@@ -320,6 +324,15 @@ func NewJobs(api API) *Jobs {
 	j.pane.Remember(&placePane{places: func() *Places { return j.Places }, key: "as"}, j.relayout)
 	rowMenus{ctx: func() *ui.Ctx { return j.ctx }, list: j.list, pane: j.pane, std: stdJobs, tickFirst: true, arrange: j.menuOrder, def: regexp.MustCompile(`^Open\b`), consoles: j.Consoles, shared: func(key string) string { return j.row(key).Name },
 		fix: func(key string) (string, func()) { return j.rowFix(j.row(key)) }}.attach()
+	menu := j.list.OnContext
+	j.list.OnContext = func(key string, at ui.Point) {
+		if j.paneOne != "" && len(j.ticked()) > 1 {
+			// The menu acts on the ticked rows, so the details stay theirs.
+			j.paneOne = ""
+			j.showPane()
+		}
+		menu(key, at)
+	}
 
 	gap := func(h float64) ui.Widget { g := ui.Spacer(); g.Base().Grow, g.Base().FixedH = 0, h; return g }
 	j.cpb = newCpBanner(func() { j.OpenCheckpoints(j.ctx) })
@@ -1080,6 +1093,18 @@ func actionName(act string) string {
 	return ""
 }
 
+// tickSig is asTickSig: which rows are ticked.
+func (j *Jobs) tickSig() string {
+	var keys []string
+	for k, on := range j.list.Checked {
+		if on {
+			keys = append(keys, k)
+		}
+	}
+	sort.Strings(keys)
+	return strings.Join(keys, "\n") + "\n"
+}
+
 func (j *Jobs) showPane() {
 	if j.OnRead != nil {
 		defer j.OnRead()
@@ -1087,8 +1112,12 @@ func (j *Jobs) showPane() {
 	j.syncDock()
 	j.markServer()
 	j.pane.BodyLeast = 0
-	if sel := j.ticked(); len(sel) > 1 {
-		j.showBulk(sel)
+	ticks := len(j.ticked())
+	if j.paneOne != j.tickSig() {
+		j.paneOne = ""
+	}
+	if ticks > 1 && j.paneOne == "" {
+		j.showBulk(j.ticked())
 		return
 	}
 	r, ok := j.byKey[j.list.Selected]
@@ -1160,8 +1189,19 @@ func (j *Jobs) showPane() {
 
 	// Ticking only this row changes nothing for a plan VM (its own tools
 	// already act on it); another row's actions stand under its name.
-	sel := j.ticked()
+	var sel []JobRow
+	if ticks == 1 {
+		sel = j.ticked()
+	}
 	list := j.rowTasks(r, len(sel) == 0 || r.Kind == "plan")
+	if ticks > 1 {
+		b := backToTicked(ticks, "servers", func() {
+			j.paneOne = ""
+			j.showPane()
+			j.relayout()
+		})
+		list = append(list, paneTask{Task: &ui.Task{Text: b.Label, Tooltip: b.Tooltip, OnClick: b.OnClick}, group: b.Group, order: 90})
+	}
 	if len(sel) == 1 && (sel[0].Key != r.Key || r.Kind != "plan") {
 		g := "Selected"
 		if sel[0].Key != r.Key {
