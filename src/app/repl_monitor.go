@@ -265,6 +265,13 @@ func rmStep(st rmStatus, s rmSettings, job replJobView, beat rmBeat, now time.Ti
 		}
 		return st, rmDoNothing
 	}
+	if (job.Status.State == replStateCutover || job.Status.State == replStateCutDone) && st.State != rmDown && st.State != rmFailFailed {
+		// The cutover shuts the server down itself (rule 671).
+		st.Missed, st.DownSince = 0, time.Time{}
+		st.State = rmWatching
+		st.Detail = "The job is cut over or cutting over, which shuts the server down. It is not counted as down."
+		return st, rmDoNothing
+	}
 	if beat.HostUp {
 		// The server runs; only the agent is out. A failover now would give
 		// two servers one name and address.

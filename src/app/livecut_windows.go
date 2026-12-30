@@ -55,6 +55,8 @@ type lcWindowsOps struct {
 	originalSource func() string
 	// offMore are the checks that still run while Prepare works (rule 403).
 	offMore *lcOffMore
+	// sureOff: this cutover confirmed the old server off earlier (rule 673).
+	sureOff bool
 	// restartLast restarts this computer after the last report (rule 441).
 	restartLast func(delay int) *userMsg
 	// Only this attempt may request service recovery. Never reactivate a
@@ -1109,6 +1111,14 @@ func (o *lcWindowsOps) Prepared() bool {
 	return rec != nil && !rec.Removed && rec.Job == o.job && !lcPrepStale(o.a.vsPlanCopy(), rec.PreparedAt)
 }
 
+// Rearm: with a restart step the restart does it, right before it happens.
+func (o *lcWindowsOps) Rearm() error {
+	if o.plan != nil && o.plan.Restart {
+		return nil
+	}
+	return o.a.lcArmKept(o.job)
+}
+
 func (o *lcWindowsOps) Prepare() error {
 	o.sourceCutover, o.liveAttempt = time.Time{}, ""
 	lcPreparedHere.Store(o.job, true)
@@ -1341,6 +1351,7 @@ func (a *application) startLiveCutover(client replAgentAPI, agent, job string, p
 		a.vsDropOldMarks(job)
 	}
 	a.vsMarkRecompare()
+	sureOff := carried["shutdown"] && lcSureOff(a.livecut.View(), agent, job)
 	if err := a.livecut.Begin(agent, job, plan, time.Now()); err != nil {
 		return err
 	}
@@ -1361,7 +1372,7 @@ func (a *application) startLiveCutover(client replAgentAPI, agent, job string, p
 	}
 	a.livecut.SetFinalVerify(mode)
 	timed, began := a.lcTimeStarted(agent, job), time.Now()
-	ops := &lcWindowsOps{a: a, client: client, agent: agent, job: job, plan: plan, verify: mode, verifyAuto: strings.TrimSpace(choice) == ""}
+	ops := &lcWindowsOps{a: a, client: client, agent: agent, job: job, plan: plan, sureOff: sureOff, verify: mode, verifyAuto: strings.TrimSpace(choice) == ""}
 	took("checking and saving the cutover's start")
 	go func() {
 		defer a.endCriticalOperation()

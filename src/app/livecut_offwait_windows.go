@@ -77,18 +77,47 @@ func (o *lcWindowsOps) askOldAgent() (func(string) string, func(string) (bool, b
 // has answered again since then.
 func (o *lcWindowsOps) guardWait(gone bool, back time.Time) (string, error) {
 	_, restarted := o.askOldAgent()
-	note, still := lcWaitOffWatch(lcOffWatch{Probe: o.originalSource, Progress: o.progress, Stage: o.stageFn, Name: "guard", Window: lcOffWait, Every: lcOffEvery, Gone: gone, BackAt: back, Restarted: restarted, Stopped: o.a.livecut.Stopped, Sleep: time.Sleep, Now: time.Now})
+	note, still := lcWaitOffWatch(lcOffWatch{Probe: o.originalSource, Progress: o.progress, Stage: o.stageFn, Name: "guard", Window: lcOffWait, Every: lcOffEvery, Gone: gone, BackAt: back, Off: o.sureOff, Restarted: restarted, Stopped: o.a.livecut.Stopped, Sleep: time.Sleep, Now: time.Now})
 	if still != nil {
 		return "", still
 	}
 	return note, nil
 }
 
+// lcWatchOld looks for the old server while this computer waits, prepared, for
+// a person's restart (rule 673). One that was turned on and off again before
+// that press left no trace, and what was saved on it meanwhile was lost.
+func (a *application) lcWatchOld() {
+	if !a.lcOldWatch.TryLock() {
+		return
+	}
+	defer a.lcOldWatch.Unlock()
+	v := a.lcViewNow()
+	if !lcWaitsForRestart(v) || !v.Armed || !v.NeverStarted || permIsNativeVHDBoot() {
+		return
+	}
+	plan := a.lcBoundPlan(v.Agent, v.Job)
+	if plan == nil {
+		return
+	}
+	probe := (&lcWindowsOps{a: a, agent: v.Agent, job: v.Job, plan: plan}).sourceProbe()
+	if probe == nil || probe() == "" {
+		return
+	}
+	what := probe()
+	if what == "" || !a.livecut.OldOnAgain(v.Agent, v.Job, what, time.Now()) {
+		return
+	}
+	a.lcReports.Again(v.Started)
+	a.lcDisarmKept(v.Job)
+	a.jobLog(v.Job, "Live cutover of %s: %s.", plan.Source, lcOnAgainText(what))
+}
+
 // noteBack records in the cutover that the old server came back.
 func (o *lcWindowsOps) noteBack(err error) error {
 	var still *lcStillOn
 	if errors.As(err, &still) && still.Back {
-		o.a.livecut.cameBack(time.Now())
+		o.a.livecut.cameBack(time.Now(), still.Started || still.WasOff)
 	}
 	return err
 }

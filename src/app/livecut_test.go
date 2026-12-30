@@ -438,3 +438,28 @@ func TestAContinuedCutoverCountsEveryRun(t *testing.T) {
 		t.Fatal(s, n)
 	}
 }
+
+// Rule 671: a stopped cutover holds the checks ahead of it until its job copied again.
+func TestCutoverHoldsUntilItsJobCopiedAgain(t *testing.T) {
+	end := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	v := &lcView{Agent: "a", Job: "j", Error: "stopped", Finished: end}
+	plan := func(started time.Time) *vsPlan {
+		return &vsPlan{Agent: "a", Job: "j", Pairs: []vsPair{{Letter: "C", StartedAt: started}}}
+	}
+	if lcCopiedSince(v, end.Add(-time.Hour), plan(end.Add(-time.Minute))) {
+		t.Fatal("copies from before the stop let it go")
+	}
+	if !lcCopiedSince(v, end.Add(time.Minute), nil) || !lcCopiedSince(v, time.Time{}, plan(end.Add(time.Minute))) {
+		t.Fatal("a later round or pass still leaves it held")
+	}
+	other := plan(end.Add(time.Minute))
+	other.Job = "other"
+	if lcCopiedSince(v, time.Time{}, other) {
+		t.Fatal("another job's copy counted")
+	}
+	for _, w := range []lcView{{Agent: "a", Job: "j", Running: true}, {Agent: "a", Job: "j", Done: true, Finished: end}} {
+		if lcCopiedSince(&w, end.Add(time.Hour), plan(end.Add(time.Hour))) {
+			t.Fatalf("let go: %+v", w)
+		}
+	}
+}

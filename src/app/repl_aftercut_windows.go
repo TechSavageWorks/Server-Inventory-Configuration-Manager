@@ -621,6 +621,7 @@ func (a *application) handleReplLiveRollback(response http.ResponseWriter, reque
 				return
 			}
 		}
+		go a.lmReadRolesAgain(client, input.Agent, input.Job)
 		console.RefreshOne(context.Background(), record.ID)
 		st = lmReadState(ctx, client, input.Job)
 		prepare(&st)
@@ -670,6 +671,22 @@ func (a *application) lmTargetView(ctx context.Context, console *replConsole, ag
 		}
 	}
 	return a.lcViewNow()
+}
+
+// lmReadRolesAgain reads the old server's roles once its services run again.
+// The last reading was made during the cutover, when SQL Server and others
+// were stopped, and the Cut over window would go on saying so (rule 672).
+func (a *application) lmReadRolesAgain(client replAgentAPI, agent, job string) {
+	for i := 0; i < 30; i++ {
+		time.Sleep(10 * time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		st := lmReadState(ctx, client, job)
+		cancel()
+		if st.Error == "" && !st.Restoring && st.JobState != "cut-over" {
+			a.lrKick(agent, job, true)
+			return
+		}
+	}
 }
 
 func lmReadState(ctx context.Context, client replAgentAPI, job string) lmState {
