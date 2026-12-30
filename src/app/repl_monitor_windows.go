@@ -94,6 +94,14 @@ func (a *application) rmViewFor(store *rmStore, row replAgentRow, job replJobVie
 		v.NextBeat = v.Status.LastCheck.Add(time.Duration(s.Beat) * time.Second)
 	}
 	rmSummarize(&v)
+	if v.CanFailNow && v.Kind == rmKindHere {
+		// The dialog shows this text before the copy becomes the server.
+		if plan := a.vsPlanCopy(); plan != nil && plan.Job == job.Spec.ID {
+			if half := vsPlanHalf(plan, true); half != "" {
+				v.Summary += " " + half + " Check those files after the failover, or restore them from a backup."
+			}
+		}
+	}
 	if v.Status.ReviewRoles {
 		v.Summary += " " + a.rmRoleEvidence(row.ID, job)
 	}
