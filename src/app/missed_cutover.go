@@ -42,13 +42,14 @@ func cutoverStoppedText(at time.Time, why string) string {
 }
 
 // mbKeepStoppedCutover keeps why the last cutover stopped when a copy round
-// has worked since. Before, that round took the reason off the row, so a
-// cutover refused at night looked as if nobody had asked for it.
+// starts after it. Before, that round took the reason off the row, so a
+// cutover refused at night looked as if nobody had asked for it. It runs at
+// the round's start, because a round that is held or stopped says it too.
 func mbKeepStoppedCutover(vm *mbVM) {
 	if vm.CutoverFailed.IsZero() || vm.CutoverWhy == "" || vm.Down != nil || !vm.CutoverAt.IsZero() {
 		return
 	}
-	vm.CutoverMissed = vm.CutoverFailed
+	vm.CutoverMissed, vm.CutoverFailed = vm.CutoverFailed, time.Time{}
 }
 
 // mbHoldMissedCutovers runs when the plans are loaded. A VM whose first copy
@@ -89,6 +90,21 @@ func (r *mbRunner) holdBlockedCutoversLocked(now time.Time) bool {
 		}
 	}
 	return held
+}
+
+// holdDueLocked runs before a pause ends. A cutover whose time passed during
+// the pause must not start because somebody resumed the copies: it is held
+// like one that passed while the application was closed (rule 654). Caller
+// holds r.mu.
+func (r *mbRunner) holdDueLocked(plan *mbPlan, resumed func(*mbVM) bool) {
+	now := r.now()
+	for _, vm := range plan.VMs {
+		if !plan.Paused && !vm.Paused || !resumed(vm) || vm.State == mbDone || vm.State == mbCutting || vm.CutoverAt.IsZero() || vm.CutoverAt.After(now) || r.active[plan.ID+"|"+vm.ID].VM != nil {
+			continue
+		}
+		vm.CutoverMissed, vm.CutoverAt, vm.CutoverWhy = vm.CutoverAt, time.Time{}, ""
+		r.logFor(vm.Name, "Its cutover's time passed while it was paused, so only the copies carry on. Choose Cut over now to start it.")
+	}
 }
 
 // startMissedLocked schedules a missed cutover for now, from the recovery

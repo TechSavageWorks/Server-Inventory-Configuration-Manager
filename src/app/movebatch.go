@@ -867,7 +867,8 @@ type mbLive struct {
 	Stage        string
 	StagePercent int
 	// Before is what a cutover does while the old server still runs:
-	// "checks" or "script" (the plan's script before cutover); empty once
+	// "checks", "sync" (one more sync while space is tight, rule 653) or
+	// "script" (the plan's script before cutover); empty once
 	// the final round reports its first step, the shutdown (rules 608, 610).
 	Before string
 }
@@ -880,7 +881,7 @@ type mbLiveView struct {
 	BytesPerSecond int64 `json:"bytesPerSecond"`
 	SecondsLeft    int64 `json:"secondsLeft"`
 	Elapsed        int64 `json:"elapsed"`
-	// Phase is what the round does now: checks or script (a cutover before
+	// Phase is what the round does now: checks, sync or script (a cutover before
 	// its old server is touched), shutdown (a cutover shutting the
 	// guest down before its final copy), copy, verify (reading the copy back,
 	// VerifyPercent) or create (making the new VM after a cutover).
@@ -959,6 +960,9 @@ func (l *mbLive) view(now time.Time) mbLiveView {
 		v.Phase = "shutdown"
 	default:
 		v.Phase = "copy"
+	}
+	if v.Phase == mbBeforeSync && chunks == 0 {
+		v.BytesPerSecond, v.SecondsLeft = 0, 0
 	}
 	return v
 }
@@ -1342,6 +1346,9 @@ func (r *mbRunner) SetPaused(id string, paused bool) error {
 	plan, err := r.planLocked(id)
 	if err != nil {
 		return err
+	}
+	if !paused {
+		r.holdDueLocked(plan, func(*mbVM) bool { return true })
 	}
 	plan.Paused = paused
 	if paused {
@@ -1830,6 +1837,7 @@ func (r *mbRunner) ScheduleCutoverAt(id string, ids []string, at, point time.Tim
 			point = time.Time{}
 		}
 	}
+	resumed := !at.IsZero() && !at.After(r.now()) && r.resumeForCutoverLocked(plan, chosen)
 	for _, vm := range chosen {
 		vm.CutoverAt, vm.CutoverPoint, vm.CutoverMissed = at.UTC(), point.UTC(), time.Time{}
 		if at.IsZero() {
@@ -1842,7 +1850,13 @@ func (r *mbRunner) ScheduleCutoverAt(id string, ids []string, at, point time.Tim
 	if !at.IsZero() {
 		r.log(fmt.Sprintf("%s: %d VM(s) scheduled to cut over at %s.", plan.Name, len(chosen), uiWhen(at)))
 	}
-	return r.saveLocked()
+	if err := r.saveLocked(); err != nil {
+		return err
+	}
+	if resumed && r.wake != nil {
+		r.wake(plan)
+	}
+	return nil
 }
 
 // Remove takes VMs out of a plan, or deletes the plan when ids is empty.
@@ -2024,12 +2038,18 @@ func (r *mbRunner) Sweep() {
 	}
 	for _, item := range work {
 		item.VM.State = mbCopying
+		before := ""
 		if item.Cutover {
-			item.VM.State = mbCutting
+			// The details said "shutting the guest down" until the first
+			// check reported itself (lab, 2026-12-30).
+			item.VM.State, before = mbCutting, "checks"
+		} else {
+			// Whatever this round does, why the cutover stopped stays.
+			mbKeepStoppedCutover(item.VM)
 		}
 		item.VM.LastAttempt, item.VM.SyncNow, item.VM.Error, item.VM.Waiting = now.UTC(), false, "", ""
 		mbDropRefusedPlacement(item.VM)
-		r.live[item.Plan.ID+"|"+item.VM.ID] = &mbLive{Started: now, Cutover: item.Cutover, Disks: map[string]vmCopyProgress{}}
+		r.live[item.Plan.ID+"|"+item.VM.ID] = &mbLive{Started: now, Cutover: item.Cutover, Before: before, Disks: map[string]vmCopyProgress{}}
 	}
 	// Each copy round's cancel is registered under the same lock that
 	// counts it running, so a pause or Stop copies that sees the round
@@ -2245,6 +2265,54 @@ func (r *mbRunner) run(ctx context.Context, item mbWork) {
 		}
 		return mbJudgeLeftover(&snapshot, &vmCopy, info, r.now()), true
 	}
+	// syncFirst is an ordinary sync inside a cutover, before the old server
+	// is touched (makeSureOfSpace).
+	syncFirst := func() error {
+		before(mbBeforeSync)
+		counted := func(disk string, p vmCopyProgress) {
+			r.mu.Lock()
+			copying = true
+			if live := r.live[key]; live != nil {
+				live.Disks[disk] = p
+			}
+			r.mu.Unlock()
+		}
+		roundCtx := vmWithResetCBT(vmWithFullRead(vmWithBeforeCutover(context.Background()), vmCopy.CBTUntrusted), vmCopy.ResetCBT)
+		done, syncErr := r.target.Round(vmWithCleanupReport(roundCtx, reportCleanup), &snapshot, &vmCopy, false, throttle, counted, log)
+		if syncErr != nil {
+			return syncErr
+		}
+		if fullWhy == vmCopy.CBTUntrusted {
+			fullWhy = ""
+		}
+		at := r.now().UTC()
+		r.mu.Lock()
+		copying = false
+		for _, v := range []*mbVM{vm, &vmCopy} {
+			v.CBTUntrusted, v.ResetCBT, v.LastSync = "", false, at
+			v.Rounds++
+			if done != nil && len(done.Disks) > 0 {
+				v.Disks = done.Disks
+			}
+		}
+		if live := r.live[key]; live != nil {
+			live.Disks, live.Started = map[string]vmCopyProgress{}, r.now()
+		}
+		r.mu.Unlock()
+		before("checks")
+		if vmCopy.CutoverPoint.IsZero() {
+			return nil
+		}
+		// The sync may have removed the chosen point to make room.
+		if points, read := r.readPoints(&snapshot, &vmCopy, done, false); read {
+			probe := vmCopy
+			probe.Points = points
+			if _, ok := mbPointKnown(&probe, vmCopy.CutoverPoint); !ok {
+				return errors.New("the recovery point of " + uiWhen(vmCopy.CutoverPoint) + " was removed to make room on the new host. Cut over to the newest copy, or choose another point")
+			}
+		}
+		return nil
+	}
 	func() {
 		defer func() {
 			if p := recover(); p != nil {
@@ -2285,6 +2353,11 @@ func (r *mbRunner) run(ctx context.Context, item mbWork) {
 				// A host without the memory to start the new VM stops the
 				// cutover too, while the source still runs.
 				err = errors.New(memoryShort)
+				return
+			}
+			// So does a host without the disk space, before the old server
+			// is shut down (movebatch_space.go).
+			if err = r.makeSureOfSpace(&snapshot, &vmCopy, log, syncFirst); err != nil {
 				return
 			}
 			// A SQL Server or domain controller is checked on its old
@@ -2343,7 +2416,21 @@ func (r *mbRunner) run(ctx context.Context, item mbWork) {
 		result, err = r.target.Round(ctx, &snapshot, &vmCopy, false, throttle, progress, log)
 		roundEnd = r.now()
 	}()
-	points, pointsRead := r.readPoints(&snapshot, &vmCopy, result, item.Cutover && err == nil)
+	if mbDiskFull(err) {
+		err = r.sayDiskFull(&snapshot, &vmCopy, item.Cutover, result, err, log)
+	}
+	pointsOf := result
+	if err != nil && len(vmCopy.Disks) > 0 {
+		// A round that failed names only the disks it reached, and as this
+		// computer reaches them.
+		pointsOf = nil
+	}
+	points, pointsRead := r.readPoints(&snapshot, &vmCopy, pointsOf, item.Cutover && err == nil)
+	if !pointsRead && err != nil && copying && len(vmCopy.Points) > 0 {
+		// It wrote into the copies, so the last whole copy may be gone:
+		// nothing is offered as usable until a read finds one.
+		points, pointsRead = nil, true
+	}
 	volumes, volumesRead := r.readVolumes(&snapshot, &vmCopy, result, item.Cutover || err != nil)
 	finished := r.now()
 	r.mu.Lock()

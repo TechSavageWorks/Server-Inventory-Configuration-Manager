@@ -374,6 +374,10 @@ func mbCutoverNeedsYou(name string, err error, roundStart, roundEnd time.Time, c
 	if createTried {
 		part, title = "vm-create", "The new VM of "+name+" was not created"
 	}
+	var full *errMBDiskFull
+	if !createTried && errors.As(err, &full) {
+		title = "The new host's disk is full, so the final copy of " + name + " did not finish"
+	}
 	f := cfBlockingFinding(part, "disk", title, err.Error())
 	if result != nil && result.ShutDown {
 		f.Evidence = "The source VM was shut down by this cutover."
