@@ -2,13 +2,21 @@
 
 This repository starts with 3.6.105. Links here and in the other notes to earlier releases, runs, commits, issues and pull requests lead to the repository before it and no longer open. Their numbers are kept as a record, and a number may now belong to something else.
 
+## 3.6.164 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.164](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.164) | [52838254653](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52838254653) | `3fb282776c52341b918593164809caa65c4a9833e2e02862886ff29d6b19167f` |
+
+3.6.164 was published 2026-12-30 at 21:09 UTC from commit `b11334d` (54,908,200 bytes). The update feed gave the version and the downloaded file had the checksum above. Faults 316 to 320 were checked in automatic tests, not yet again on real Hyper-V hosts.
+
 ## 3.6.163 published verification
 
 | Version | Release run | SHA-256 |
 | --- | --- | --- |
 | [3.6.163](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.163) | [52831660334](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52831660334) | `f27a3bbe392bfa770745d07ab4ccbc8ddc0436fa00caa54e6a38766fc0085b76` |
 
-3.6.163 was published 2026-12-30 at 20:29 UTC from commit `3f2f173` (54,898,984 bytes). The update feed gave the version and the downloaded file had the checksum above. Faults 313 to 315 were checked in automatic tests, not yet again on real Hyper-V hosts.
+3.6.163 was published 2026-12-30 at 20:29 UTC from commit `3f2f173` (54,898,984 bytes). The update feed gave the version and the downloaded file had the checksum above. The upgrade check of the published version passed. On real Hyper-V hosts the window for an old VM that is still on named its host and nothing was started (fault 313), and Jobs said that the roll back was not finished (fault 315). Fault 314, a host that doesn't answer, was fixed in one place more in 3.6.166.
 
 ## 3.6.162 published verification
 

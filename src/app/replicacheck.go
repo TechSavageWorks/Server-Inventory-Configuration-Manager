@@ -208,6 +208,7 @@ type rckVMInfo struct {
 	State     string   `json:"state"`
 	Seeded    bool     `json:"seeded"`
 	Scheduled bool     `json:"scheduled"`
+	Held      string   `json:"held,omitempty"`    // why nobody may touch its copies now
 	Network   string   `json:"network,omitempty"` // the test switch
 	Linux     bool     `json:"linux,omitempty"`
 	Roles     []string `json:"roles,omitempty"`
@@ -220,12 +221,25 @@ func rckEligibleWhy(v rckVMInfo) string {
 		return v.Name + " already has a test VM; end that test first"
 	case v.State == mbDone || v.State == mbCutting:
 		return v.Name + " is cut over; its copy is no longer a replica"
+	case v.Held != "":
+		return v.Name + "'s copy is not checked " + v.Held
 	case v.Scheduled:
 		return v.Name + " is scheduled to cut over"
 	case !v.Seeded:
 		return v.Name + " has no whole copy yet"
 	case v.State != mbReady:
 		return v.Name + " is not in sync; its last round must finish first"
+	}
+	return ""
+}
+
+// rckHeld says why the copies of vm can't be started as a test VM now, or "".
+func rckHeld(vm *mbVM) string {
+	if why := mbCopiesInUse(vm); why != "" {
+		return why
+	}
+	if mbAwaitsSync(vm) {
+		return "before its first sync after Migrate again"
 	}
 	return ""
 }
@@ -1366,7 +1380,7 @@ func (r *mbRunner) ReplicaTargets(roles func(plan *mbPlan, vm *mbVM) ([]string, 
 		list := []pair{}
 		for _, v := range p.VMs {
 			s := mbSettingsFor(p.Settings, v)
-			info.VMs = append(info.VMs, rckVMInfo{ID: v.ID, Name: v.Name, State: v.State, Seeded: v.Seeded, Scheduled: !v.CutoverAt.IsZero(), Network: s.TestSwitch})
+			info.VMs = append(info.VMs, rckVMInfo{ID: v.ID, Name: v.Name, State: v.State, Seeded: v.Seeded, Scheduled: !v.CutoverAt.IsZero(), Held: rckHeld(v), Network: s.TestSwitch})
 			list = append(list, pair{mbPlanFor(p, v), *v})
 		}
 		out = append(out, info)
