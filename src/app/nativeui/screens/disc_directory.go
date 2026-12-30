@@ -592,7 +592,12 @@ func (d *Directory) render() {
 		}
 	}
 	d.list.EmptyCard = nil
-	if len(d.rows) == 0 {
+	// Until the first answer nothing is known: no counts and no "Nothing read yet".
+	d.tiles.Hidden = !d.answered
+	if !d.answered {
+		d.list.Empty = ""
+		d.count.Text = "No sources yet."
+	} else if len(d.rows) == 0 {
 		d.list.EmptyCard = d.nothingRead
 		d.list.Empty = "Nothing read yet. Read a domain, an Exchange organization or a Microsoft 365 tenant."
 		d.count.Text = "No sources yet."

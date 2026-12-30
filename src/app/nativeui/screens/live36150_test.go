@@ -56,3 +56,15 @@ func TestMovedVMWithoutPlanRollBack(t *testing.T) {
 		}
 	}
 }
+
+// A failed step's error runs on, without the blank lines PowerShell left in it.
+func TestRollBackStepRunsOn(t *testing.T) {
+	v := NewRollback(&fakeAPI{})
+	r := RBRecord{ID: "r1", Name: "APP01", State: "failed", Message: "Stopped.\r\n\r\nTry again.", Steps: []RBStep{{Title: "Start.", State: "failed", Message: "HV01 refused.\r\n\r\nAccess denied."}}}
+	v.byID = map[string]RBRecord{"r1": r}
+	v.pick("r1", false)
+	said := hbTexts(ui.VBox(0, v.body.Children...))
+	if !strings.Contains(said, "Start: HV01 refused. Access denied.") || !strings.Contains(said, "Stopped. Try again.") {
+		t.Fatal(said)
+	}
+}

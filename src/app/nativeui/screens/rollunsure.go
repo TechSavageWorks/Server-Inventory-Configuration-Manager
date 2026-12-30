@@ -36,7 +36,7 @@ func rbCheckButton(reading bool, check func()) *ui.Button {
 func rbUnsureBox(r RBRecord, reading bool, again, check func()) ui.Widget {
 	title := rbTitle("This server may be down: the roll back did not finish")
 	title.ColorFn = mvColor("#9b2c22")
-	text := ui.Text(r.Message, 12.5, ui.WeightNormal, ui.ToneText)
+	text := ui.Text(flat(r.Message), 12.5, ui.WeightNormal, ui.ToneText)
 	text.FzMin, text.Wrap = 10.5, true
 	kids := []ui.Widget{title, text}
 	for _, s := range r.Steps {

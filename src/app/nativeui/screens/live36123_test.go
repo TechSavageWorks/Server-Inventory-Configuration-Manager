@@ -78,6 +78,8 @@ func TestSmallWindowDiscovery(t *testing.T) {
 	}
 
 	d := NewDirectory(newDxAPI())
+	d.answered = true
+	d.render()
 	u = ui.NewUI(ui.Light, nativeuitest.NewHost(), d)
 	u.Resize(size)
 	u.Layout()

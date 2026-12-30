@@ -719,14 +719,14 @@ func (v *RollbackView) pick(id string, byHand bool) {
 	if _, _, run := v.rbAction(r); rbUnsure(&r) && run != nil {
 		main = append(main, rbUnsureBox(r, v.reads[r.ID], run, func() { v.checkNew(r.ID) }))
 	} else if r.Message != "" {
-		main = append(main, detailText(r.Message))
+		main = append(main, detailText(flat(r.Message)))
 	}
 	if len(r.Steps) > 0 && r.State != "ready" {
 		var kids []*ui.Label
 		for _, s := range r.Steps {
 			t := s.Title
 			if s.Message != "" {
-				t = strings.TrimSuffix(t, ".") + ": " + s.Message
+				t = strings.TrimSuffix(t, ".") + ": " + flat(s.Message)
 			}
 			l := ui.Text(t, 12.5, ui.WeightNormal, ui.ToneText)
 			if ink := rbStepInk[s.State]; ink != "" {

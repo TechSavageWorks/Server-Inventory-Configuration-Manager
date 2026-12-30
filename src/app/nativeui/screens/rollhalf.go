@@ -94,6 +94,10 @@ func halfAdvice(p Plan) string {
 	return ""
 }
 
+// flat keeps one space for every run of blanks and line ends, as the page
+// draws them.
+func flat(s string) string { return strings.Join(strings.Fields(s), " ") }
+
 // halfBox is mpHalfBox. Its button stands in Tasks and in the row.
 func (j *Jobs) halfBox(v *PlanVMMore, more ...ui.Widget) ui.Widget {
 	red := mvColor("#9b2c22")
@@ -120,8 +124,6 @@ func (j *Jobs) halfBox(v *PlanVMMore, more ...ui.Widget) ui.Widget {
 		host = " on " + rb.Host
 	}
 	kids := []ui.Widget{line("Both VMs are off, so nobody can use this server now. The old VM was not started, and the new VM " + newName + " was turned off" + host + ". Nothing is lost.")}
-	// One space for every run of blanks and line ends, as the page draws them.
-	flat := func(s string) string { return strings.Join(strings.Fields(s), " ") }
 	if rec != nil {
 		for _, s := range rec.Steps {
 			if s.State == "failed" && s.Message != "" {
@@ -190,5 +192,5 @@ func (j *Jobs) rollbackOf(r JobRow) []ui.Widget {
 	if rec == nil || rec.State != "failed" || !strings.HasPrefix(rec.Message, "Nothing was rolled back") {
 		return nil
 	}
-	return []ui.Widget{heldLine("", FmtWhen(rec.Finished, j.Now(), false)+": "+rec.Message, nil)}
+	return []ui.Widget{heldLine("", FmtWhen(rec.Finished, j.Now(), false)+": "+flat(rec.Message), nil)}
 }
