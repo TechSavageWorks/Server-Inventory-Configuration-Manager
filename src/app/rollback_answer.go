@@ -113,6 +113,16 @@ func rbAnswerOpen(rec rbRecord) bool {
 	return rec.State == rbStateDone && strings.Contains(rec.Message, rbOldStarting)
 }
 
+// rbAnswerBad reports whether the roll back's closing words say that the old
+// VM does not work. That can change later, so it is read again after a start
+// and with Check now (lab fault 309).
+func rbAnswerBad(rec rbRecord) bool {
+	return rec.State == rbStateDone && (strings.Contains(rec.Message, rbOldSilent) || strings.Contains(rec.Message, rbOldOffNow)) && (rec.Source.Kind == "hyperv" || rec.Source.Kind == "vmware")
+}
+
+// rbAnswerAgain: an answer older than this is not read again by itself.
+const rbAnswerAgain = 14 * 24 * time.Hour
+
 // rbWatch reads until the system answers, and tells what changed. started is
 // when the roll back started the old VM. say returns false to stop.
 func rbWatch(started time.Time, read func() (string, error), sleep func(time.Duration), now func() time.Time, say func(string) bool) {
