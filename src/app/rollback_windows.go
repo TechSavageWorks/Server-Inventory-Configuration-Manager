@@ -259,6 +259,14 @@ func (a *application) handleRollback(response http.ResponseWriter, request *http
 			fail(http.StatusBadRequest, why)
 			return
 		}
+		// After a start the new VM's host may not be connected yet, or its
+		// plan is finished: it is connected here (fault 300).
+		if rec.New.Kind == "hyperv" && rec.New.Host != "" {
+			if err := a.guestFixReach(rec.Name, rec.New.Host); err != nil {
+				writeUserError(response, http.StatusBadRequest, err)
+				return
+			}
+		}
 		if why := a.rbReady(*rec, input.rbOptions); why != "" {
 			fail(http.StatusBadRequest, why)
 			return

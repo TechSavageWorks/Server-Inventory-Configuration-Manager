@@ -55,9 +55,9 @@ func (a *application) startHVRemoteConnect(host, user, password, auto string, wh
 	a.mu.Unlock()
 	switch {
 	case auto == hvAutoCurrent:
-		a.vmwareLog("Connecting to Hyper-V host %s again with this computer's Windows sign-in, so the migration plans that run against it can copy.", host)
+		a.vmwareLog("Connecting to Hyper-V host %s again with this computer's Windows sign-in, for the migration plans that go to it.", host)
 	case auto != "":
-		a.vmwareLog("Connecting to Hyper-V host %s again with the remembered account %s, so the migration plans that run against it can copy.", host, user)
+		a.vmwareLog("Connecting to Hyper-V host %s again with the remembered account %s, for the migration plans that go to it.", host, user)
 	default:
 		a.vmwareLog("Connecting to Hyper-V host %s through PowerShell remoting.", host)
 	}
@@ -220,12 +220,7 @@ func (a *application) connectPlanHostAgain(host string, force bool) {
 func (a *application) notePlanHostWaiting(host string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	for _, h := range a.hvWaitHosts {
-		if strings.EqualFold(h, host) {
-			return
-		}
-	}
-	a.hvWaitHosts = append(a.hvWaitHosts, host)
+	a.hvWaitHosts = hvHostsWith(a.hvWaitHosts, host)
 }
 
 // connectWaitingPlanHosts connects the Hyper-V host of every remote plan
@@ -236,12 +231,45 @@ func (a *application) connectWaitingPlanHosts() {
 		return
 	}
 	hosts := runner.WaitingRemoteHosts()
+	recent := runner.RecentRemoteHosts()
 	a.mu.Lock()
+	// A host whose account a roll back or fix-up asked for stays listed
+	// until it is connected.
+	for key, host := range a.hvAsked {
+		if a.hvConnLocked(host) != nil {
+			delete(a.hvAsked, key)
+		} else {
+			hosts = hvHostsWith(hosts, host)
+		}
+	}
 	a.hvWaitHosts = hosts
+	// The hosts of recent cutovers are tried once after a start: their new
+	// VMs can still be rolled back, fixed up and opened (fault 300).
+	finished := []string{}
+	for _, host := range recent {
+		if a.hvConnLocked(host) == nil && a.hvAuto[vcRememberKey(host)] == (hvAutoTry{}) {
+			finished = append(finished, host)
+		}
+	}
 	a.mu.Unlock()
 	for _, host := range hosts {
 		a.connectPlanHostAgain(host, false)
 	}
+	for _, host := range finished {
+		a.connectPlanHostAgain(host, false)
+	}
+}
+
+// askPlanHostAccount lists a host among those that need an account, so the
+// window for it opens from the message that names it.
+func (a *application) askPlanHostAccount(host string) {
+	a.mu.Lock()
+	if a.hvAsked == nil {
+		a.hvAsked = map[string]string{}
+	}
+	a.hvAsked[vcRememberKey(host)] = host
+	a.mu.Unlock()
+	a.notePlanHostWaiting(host)
 }
 
 // hvWaitViewsLocked lists the hosts plans wait for. Caller holds a.mu.
