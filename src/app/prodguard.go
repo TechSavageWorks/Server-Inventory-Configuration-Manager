@@ -304,6 +304,12 @@ func (g *pgGuard) Settings() pgSettings {
 func (g *pgGuard) SetSettings(s pgSettings) {
 	g.mu.Lock()
 	g.settings = s
+	// Waiting for space was judged by the old values; the next try says it anew.
+	for owner, hold := range g.holds {
+		if hold.Kind == "space" {
+			delete(g.holds, owner)
+		}
+	}
 	g.mu.Unlock()
 	g.global.SetSchedule(s.Bandwidth)
 }

@@ -535,3 +535,18 @@ func TestRunningVMsAreReadOneAtATimePerHostAndDatastore(t *testing.T) {
 		t.Fatalf("a file saved before the setting must keep the default, got %+v", got)
 	}
 }
+
+// New values of the space kept free end the wait that the old ones gave as
+// the reason: the next try says it anew (fault 261).
+func TestProductionNewSettingsForgetTheOldReason(t *testing.T) {
+	g := newPGGuard(defaultPGSettings())
+	if _, err := g.Admit("APP01", []pgVolume{{Key: "volume:c", Label: "C:", Free: 32 * pgGiB, Capacity: 99 * pgGiB, VMBytes: 10 * pgGiB}}); err == nil || len(g.View().Holds) != 1 {
+		t.Fatalf("32 of 99 GB free must wait: %v", err)
+	}
+	s := defaultPGSettings()
+	s.ReserveGB = 10
+	g.SetSettings(s)
+	if holds := g.View().Holds; len(holds) != 0 {
+		t.Fatalf("the reason of the old settings is still shown: %+v", holds)
+	}
+}

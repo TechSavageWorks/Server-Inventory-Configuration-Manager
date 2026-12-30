@@ -8087,6 +8087,15 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#nwSnapshots').click();assert(await f.page.locator('#migrateDialog').isVisible());assert(!await f.page.locator('#migrateConfirmInput').isVisible());assert((await f.page.locator('#migrateConfirmTickLabel').textContent()).includes('every snapshot of 1 VM'));assert(await f.page.locator('#migrateConfirmButton').isDisabled());await f.page.locator('#migrateDialogCancel').click();
   f.vm.inventory.vms[1].snapshots=[];f.state.vmware.inventorySerial=2;
   await f.page.waitForFunction(()=>!document.querySelector('#nwSnapshots'),null,{timeout:15000});
+  // Review names the space kept free on the old side, which the copy waits for, and a virtual TPM (faults 256, 261).
+  {const GB=1073741824,ds=f.vm.inventory.datastores.find(d=>d.name==='DS-SSD-01'),was=ds.freeBytes,vm=f.vm.inventory.vms.find(v=>v.name==='APP01'),old={vtpm:vm.vtpm,firmware:vm.firmware},prod=f.state.production;
+   const list=()=>f.page.locator('#nwChecks').textContent();
+   f.state.production=Object.assign({},prod||{},{settings:{reservePercent:10,reserveGB:50,stopPercent:5,stopGB:20,growthPercent:10,growthMinGB:4,maxCopies:4,bandwidth:{}}});
+   ds.freeBytes=Math.round(ds.capacityBytes/10)+GB;vm.vtpm=true;vm.firmware='efi';f.state.vmware.inventorySerial=3;
+   await f.page.waitForFunction(()=>/for space on the old side: DS-SSD-01 has/.test(document.querySelector('#nwChecks').textContent)&&/APP01 has a virtual TPM, and the new VM gets a new one/.test(document.querySelector('#nwChecks').textContent),null,{timeout:15000}).catch(async()=>{throw new Error(await list());});
+   assert(await f.page.locator('#nwChecks [data-nw-spaceset]').first().isVisible());assert(await f.page.locator('#nwChecks [data-nw-bitlocker]').isVisible());
+   ds.freeBytes=was;Object.assign(vm,old);if(prod){f.state.production=prod;}else{delete f.state.production;}f.state.vmware.inventorySerial=4;
+   await f.page.waitForFunction(()=>!/old side|virtual TPM/.test(document.querySelector('#nwChecks').textContent),null,{timeout:15000});}
   {const t=await f.page.locator('.nw-summary').textContent();assert(t.includes('VM-Servers to Isolated VLAN 20'),t);assert(/Size on Hyper-V[^:]*: 8\.0 GB of memory, 2 processors/.test(t),'Review names a changed size: '+t);}
   assert(await f.page.locator('#nwPreflight').evaluate(d=>d.open),'the optional SQL and DC checks open for a VM named like a SQL Server');assert.equal(await f.page.locator('#nwPreflight [data-pf-vm]').first().getAttribute('data-pf-vm'),'vm-sql01','likely ones first');assert(await f.page.locator('#pfNwRun').isVisible());
   const name=await f.page.locator('#nwName').inputValue();assert(name.startsWith('Migration '));
@@ -8103,6 +8112,17 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(await f.page.locator('#nwCutOpen').isDisabled());
   f.plans.plans[0].vms[0]=Object.assign(f.plans.plans[0].vms[0],{state:'ready',seeded:true,wave:1});f.plans.plans[0].vms[1]=Object.assign(f.plans.plans[0].vms[1],{state:'copying',wave:2,live:{percent:40,bytesRead:42949672960,bytesPerSecond:104857600,secondsLeft:600,elapsed:400}});f.plans.plans[0].summary=Object.assign(f.plans.plans[0].summary,{waiting:0,copying:1,ready:1});
   await f.page.waitForFunction(()=>document.querySelector('#nwStatusBody').textContent.includes('40%'),null,{timeout:15000});
+  // Progress of a copy never moves the list under the mouse (fault 262).
+  {const view=f.page.viewportSize();await f.page.setViewportSize({width:1024,height:480});
+   const at=()=>f.page.locator('#nwStatusBody [data-nw-row]').last().evaluate(e=>Math.round(e.getBoundingClientRect().top));
+   await f.page.locator('#nwStatusBody [data-nw-row]').last().focus();await f.page.locator('#nwStatusBody [data-nw-row]').last().evaluate(e=>e.scrollIntoView({block:'start'}));
+   const sum=()=>f.page.evaluate(()=>{let n=0;for(let e=document.querySelector('#nwStatusBody');e;e=e.parentElement){n+=e.scrollTop;}return n;});
+   const before=await at(),scrolled=await sum();assert(scrolled>0,'the step is scrolled');
+   f.plans.plans[0].vms[1].live={percent:41,bytesRead:42949672960,bytesPerSecond:104857600,secondsLeft:600,elapsed:400};
+   await f.page.waitForFunction(()=>document.querySelector('#nwStatusBody').textContent.includes('41%'),null,{timeout:15000});
+   assert.equal(await sum(),scrolled,'the step stays where it was scrolled to');assert.equal(await at(),before,'the row stays under the mouse');
+   assert(await f.page.evaluate(()=>document.activeElement.hasAttribute('data-nw-row')),'the keyboard stays on the row');
+   await f.page.setViewportSize(view);}
   // Sync now in this step did nothing (fault 245).
   {const id=f.plans.plans[0].vms[0].id,n=f.planCalls.filter(c=>c.body.action==='sync').length;await f.page.locator('#nwStatusBody [data-mp-syncnow="'+id+'"]').first().click();
    for(let i=0;i<100&&f.planCalls.filter(c=>c.body.action==='sync').length===n;i++){await f.page.waitForTimeout(50);}
@@ -11800,6 +11820,12 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#asSummary [data-as-filter="bucket:attention"]').click();await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr').length===1);
   assert.equal(await f.page.locator('#asPane .as-reason').textContent(),'The last round failed: the receiver went away & stopped answering.','reasons are text');
   await f.page.locator('#asFilterBar [data-as-showall]').click();await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr').length===7);
+  // Clearing a filter keeps the row the details are about in view.
+  {const view=f.page.viewportSize();await f.page.setViewportSize({width:1024,height:600});const last=f.page.locator('#asRows tr[data-dp-id]').last(),key=await last.getAttribute('data-dp-id'),name=(await last.locator('.as-name').textContent()).trim();
+   await f.page.locator('#asSearch').fill(name);await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr').length===1);await f.page.locator('#asRows .as-name').click();
+   await f.page.locator('#asFilterBar [data-as-showall]').click();await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr').length===7);
+   assert(await f.page.evaluate(k=>{const r=document.querySelector('#asRows tr[data-dp-id="'+CSS.escape(k)+'"]').getBoundingClientRect(),p=document.querySelector('#asPane').getBoundingClientRect(),h=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return !!h&&!!h.closest('tr')&&h.closest('tr').getAttribute('data-dp-id')===k;},key),'the row the details are about is in view');
+   await f.page.setViewportSize(view);await f.page.locator('#asRows tr[data-as-key="job:a2|j2"] .as-name').click();}
   assert((await f.page.locator('#asRows tr[data-as-key="plan:p1|vm-11"] [data-dp-pct]').textContent()).includes('100 MB/s'),'speed is stacked under the bar in the row');
   assert.equal(await f.page.locator('#asRows tr[data-as-key="plan:p1|vm-11"] [role="progressbar"]').getAttribute('aria-valuenow'),'40');
   // A cutover reading its new disks back fills Progress with the read-back, like the copy before it.

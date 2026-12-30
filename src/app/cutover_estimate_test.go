@@ -194,3 +194,22 @@ func TestCutoverEstimateMeasuredPhasesAndTogglesAndStale(t *testing.T) {
 		t.Fatalf("stale downgrade failed: %+v", staleEst)
 	}
 }
+
+// The .avhdx of a removed checkpoint is not a disk of the final copy.
+func TestCutoverEstimateLeavesOutDisksThatAreGone(t *testing.T) {
+	all := []mhDriveSummary{{Key: "APP01.vhdx"}, {Key: "APP01_0F1E.avhdx"}}
+	drive := func(keys ...string) []mhDriveSync {
+		out := []mhDriveSync{}
+		for _, k := range keys {
+			out = append(out, mhDriveSync{Key: k})
+		}
+		return out
+	}
+	syncs := []mhSyncRun{{Status: "ok", Drives: drive("APP01_0F1E.avhdx")}, {Status: "ok", Drives: drive("APP01.vhdx")}, {Status: "failed", Drives: drive("APP01_0F1E.avhdx")}}
+	if got := ceCurrentDisks(all, syncs); len(got) != 1 || got[0].Key != "APP01.vhdx" {
+		t.Fatalf("disks of the final copy: %+v", got)
+	}
+	if got := ceCurrentDisks(all, nil); len(got) != 2 {
+		t.Fatalf("without a good sync every disk stays: %+v", got)
+	}
+}
