@@ -186,8 +186,28 @@ func (r *mbRunner) CatchUpRollbacks(list []rbRecord) []string {
 		if r.markRolledBackLocked(rec.Plan, rec.New.ID, rec.New.Name, rec.New.Host, rec.Message, rec.State != rbStateDone, at, true) {
 			marked = append(marked, rec.Name)
 		}
+		if rec.State == rbStateDone && !rbAnswerOpen(rec) {
+			r.endRollbackAnswerLocked(rec)
+		}
 	}
 	return marked
+}
+
+// endRollbackAnswerLocked gives a plan VM that still says that its old VM is
+// starting the words its roll back ended with (up to 3.6.145 the plan kept
+// them when the application was closed during the check).
+func (r *mbRunner) endRollbackAnswerLocked(rec rbRecord) {
+	for _, plan := range r.plans {
+		if !strings.EqualFold(plan.Name, rec.Plan) {
+			continue
+		}
+		for _, vm := range plan.VMs {
+			if rb := vm.RolledBack; rb != nil && rec.New.ID != "" && strings.EqualFold(rb.NewID, rec.New.ID) && strings.Contains(rb.Message, rbOldStarting) {
+				rb.Message = rec.Message
+				_ = r.saveLocked()
+			}
+		}
+	}
 }
 
 // BeginRollbackAction starts Delete the new VM (again false) or Migrate

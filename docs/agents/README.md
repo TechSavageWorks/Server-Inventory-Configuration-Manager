@@ -824,3 +824,5 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [642](rules/641-650.md#rule-642) | Review says what the first copy will wait for, and what the first start will ask |
 | [643](rules/641-650.md#rule-643) | Started is not back: a roll back says whether the old VM answers |
 | [644](rules/641-650.md#rule-644) | A server is only called off when both hosts say so |
+| [645](rules/641-650.md#rule-645) | The check of a rolled back server goes on after the application was closed |
+| [646](rules/641-650.md#rule-646) | Records cut off while they are read are read again from the new beginning |

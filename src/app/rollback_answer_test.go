@@ -15,7 +15,7 @@ func TestRollBackSaysWhetherTheOldVMAnswers(t *testing.T) {
 		now := time.Date(2026, 12, 30, 4, 0, 0, 0, time.UTC)
 		began := now
 		var said []string
-		rbWatch(func() (string, error) { return read(now.Sub(began).Minutes()) }, func(d time.Duration) { now = now.Add(d) },
+		rbWatch(began, func() (string, error) { return read(now.Sub(began).Minutes()) }, func(d time.Duration) { now = now.Add(d) },
 			func() time.Time { return now }, func(a string) bool { said = append(said, a); return true })
 		return said
 	}
@@ -33,6 +33,9 @@ func TestRollBackSaysWhetherTheOldVMAnswers(t *testing.T) {
 		"off":         {func(float64) (string, error) { return rbAnswerOff, nil }, "off"},
 		"can't tell":  {func(float64) (string, error) { return rbAnswerUnknown, nil }, ""},
 		"unreachable": {func(float64) (string, error) { return "", errors.New("no answer") }, ""},
+		"heartbeat service off": {func(m float64) (string, error) {
+			return map[bool]string{true: rbAnswerYes, false: rbAnswerMute}[m >= 5], nil
+		}, "mute,yes"},
 		"off at first": {func(m float64) (string, error) {
 			return map[bool]string{true: rbAnswerYes, false: rbAnswerOff}[m >= 1], nil
 		}, "yes"},
@@ -44,7 +47,7 @@ func TestRollBackSaysWhetherTheOldVMAnswers(t *testing.T) {
 	}
 	for _, c := range []struct{ power, heartbeat, want string }{
 		{"poweredOn", "ok", rbAnswerYes}, {"poweredOn", "degraded", rbAnswerYes}, {"poweredOn", "noContact", rbAnswerNo}, {"poweredOn", "lostCommunication", rbAnswerNo},
-		{"poweredOn", "disabled", rbAnswerUnknown}, {"poweredOn", "", rbAnswerUnknown}, {"poweredOff", "", rbAnswerOff},
+		{"poweredOn", "disabled", rbAnswerMute}, {"poweredOn", "", rbAnswerUnknown}, {"poweredOff", "", rbAnswerOff},
 	} {
 		if got := rbAnswerOf(c.power, c.heartbeat); got != c.want {
 			t.Errorf("%s %q: %q", c.power, c.heartbeat, got)
@@ -54,14 +57,19 @@ func TestRollBackSaysWhetherTheOldVMAnswers(t *testing.T) {
 	for answer, want := range map[string]string{
 		rbAnswerStarting: "the old VM is starting", rbAnswerYes: "the old VM runs again", rbAnswerNo: "the old VM was started, but its system has not answered yet",
 		rbAnswerOff: "the old VM was started, but it is off now", rbAnswerUnknown: "the old VM was started",
+		rbAnswerMute: "the old VM was started, but the application can't tell whether its system answers",
 	} {
 		message := rbAnswerMessage(rbAnswerMessage(base, rbAnswerStarting), answer)
 		if got := rbOldVMNow(message); got != want || !strings.HasSuffix(message, " More.") {
 			t.Errorf("%q: %q from %q", answer, got, message)
 		}
 	}
-	// A roll back that was run again keeps its own words, and closing the
-	// application during the check leaves no "is being checked" behind.
+	// The time counts from the old VM's start, not from the end.
+	up := time.Date(2026, 12, 30, 3, 50, 0, 0, time.UTC)
+	if got := rbAnswerSince(rbRecord{Finished: up.Add(time.Hour), Steps: []rbStep{{Key: "start", State: rbStepOK, At: up}}}); !got.Equal(up) {
+		t.Error(got)
+	}
+	// A roll back that was run again keeps its own words.
 	finished := time.Date(2026, 12, 30, 4, 0, 0, 0, time.UTC)
 	rec := rbRecord{ID: "r1", State: rbStateDone, Finished: finished, Message: rbAnswerMessage(base, rbAnswerStarting), Source: rbSource{Kind: "hyperv", Name: "app01"}}
 	newer := rec
@@ -73,10 +81,58 @@ func TestRollBackSaysWhetherTheOldVMAnswers(t *testing.T) {
 	if err := store.save([]rbRecord{rec}); err != nil {
 		t.Fatal(err)
 	}
-	store.RecoverInterrupted()
-	list, _ := store.List()
-	if len(list) != 1 || list[0].State != rbStateDone || !strings.Contains(list[0].Message, rbOldStarted) {
-		t.Errorf("after a restart: %+v", list)
+	if open := store.RecoverInterrupted(); len(open) != 1 || open[0].ID != "r1" {
+		t.Errorf("after a restart the check must go on: %+v", open)
+	}
+	if _, err := store.Update("r1", func(r *rbRecord) error { return rbSetAnswer(r, &rec, rbAnswerNo) }); err != nil {
+		t.Fatal(err)
+	}
+	if open := store.RecoverInterrupted(); len(open) != 0 {
+		t.Errorf("a check that ended starts again: %+v", open)
+	}
+}
+
+// Lab fault 273: the application was closed 2.5 minutes after the old VM was
+// started, and said "is starting" for good.
+func TestRollBackCheckGoesOnAfterARestart(t *testing.T) {
+	run := func(ago time.Duration, read func(minute float64) (string, error)) (string, float64) {
+		began := time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)
+		now, said := began, []string{}
+		rbWatch(began.Add(-ago), func() (string, error) { return read(now.Sub(began).Minutes()) }, func(d time.Duration) { now = now.Add(d) },
+			func() time.Time { return now }, func(a string) bool { said = append(said, a); return true })
+		return strings.Join(said, ","), now.Sub(began).Minutes()
+	}
+	silent := func(float64) (string, error) { return rbAnswerNo, nil }
+	if said, took := run(20*time.Minute, silent); said != "no" || took != 40 {
+		t.Errorf("20 minutes later: %q after %v", said, took)
+	}
+	if said, took := run(9*time.Hour, silent); said != "no" || took != 0 {
+		t.Errorf("the next morning: %q after %v", said, took)
+	}
+	if said, _ := run(9*time.Hour, func(m float64) (string, error) {
+		if m < 1 {
+			return "", errors.New("not signed in yet")
+		}
+		return rbAnswerYes, nil
+	}); said != "yes" {
+		t.Errorf("a host that answers a minute later: %q", said)
+	}
+	if said, took := run(9*time.Hour, func(float64) (string, error) { return "", errors.New("no answer") }); said != rbAnswerUnknown || took != 2 {
+		t.Errorf("a host that can't be read: %q after %v", said, took)
+	}
+	// What 3.6.143 left in a plan is put right.
+	r := &mbRunner{path: filepath.Join(t.TempDir(), "plans.json"), now: time.Now}
+	vm := &mbVM{Name: "app01", RolledBack: &mbRollback{NewID: "ID-1", Message: rbOldStarting}}
+	r.plans = []*mbPlan{{Name: "Wave 1", VMs: []*mbVM{vm}}}
+	rec := rbRecord{Name: "app01", Plan: "wave 1", State: rbStateDone, Message: rbOldStarting, Method: rbMethodMove, New: rbNew{ID: "id-1"}}
+	r.CatchUpRollbacks([]rbRecord{rec})
+	if vm.RolledBack.Message != rbOldStarting {
+		t.Error("a check that still runs was ended")
+	}
+	rec.Message = rbOldStarted
+	r.CatchUpRollbacks([]rbRecord{rec})
+	if vm.RolledBack.Message != rbOldStarted {
+		t.Error(vm.RolledBack.Message)
 	}
 }
 

@@ -24,6 +24,7 @@ const (
 	replFsctlGetNtfsVolumeData    = 0x00090064
 	replFsctlCreateUsnJournal     = 0x000900E7
 	replErrorJournalNotActive     = windows.Errno(1179)
+	replErrorJournalEntryDeleted  = windows.Errno(1181)
 	// Change journal reasons for named streams (alternate data streams).
 	replUsnNamedData = 0x00000010 | 0x00000020 | 0x00000040
 )
@@ -128,27 +129,36 @@ func replReadJournal(ctx context.Context, volume windows.Handle, id uint64, from
 }
 
 // replOpenAt finds every changed file still open at a journal position, from
-// everything the journal still holds. With errReplOpenUnknown it returns those
-// it found, which may not be all.
-func replOpenAt(ctx context.Context, volume windows.Handle, mark replMark, started time.Time) (replOpenFiles, error) {
+// everything the journal still holds, and where that began. With
+// errReplOpenUnknown it returns those it found, which may not be all.
+func replOpenAt(ctx context.Context, volume windows.Handle, mark replMark, started time.Time) (replOpenFiles, int64, error) {
 	open, oldest := replOpenFiles{}, time.Time{}
-	err := replWalkJournal(ctx, volume, mark.ID, mark.First, mark.Next, func(r replUsnRecord) error {
-		if oldest.IsZero() {
-			oldest = r.At
+	first, err := replReadCutJournal(mark.First, func(first int64) error {
+		open, oldest = replOpenFiles{}, time.Time{}
+		return replWalkJournal(ctx, volume, mark.ID, first, mark.Next, func(r replUsnRecord) error {
+			if oldest.IsZero() {
+				oldest = r.At
+			}
+			open.note(r.File, r.Parent, r.Reasons)
+			if len(open) > replTrackMaxFiles {
+				return fmt.Errorf("more than %d files are open", replTrackMaxFiles)
+			}
+			return nil
+		})
+	}, func() (int64, error) {
+		now, err := replQueryJournal(volume)
+		if err == nil && now.ID != mark.ID {
+			err = errors.New("the change journal was made again")
 		}
-		open.note(r.File, r.Parent, r.Reasons)
-		if len(open) > replTrackMaxFiles {
-			return fmt.Errorf("more than %d files are open", replTrackMaxFiles)
-		}
-		return nil
+		return now.First, err
 	})
 	if err != nil {
-		return nil, err
+		return nil, first, err
 	}
-	if !replJournalReachesStart(mark.First, oldest, started) {
-		return open, errReplOpenUnknown
+	if !replJournalReachesStart(first, oldest, started) {
+		return open, first, errReplOpenUnknown
 	}
-	return open, nil
+	return open, first, nil
 }
 
 // replUsnRecord is what a round needs of one change journal record.
@@ -176,7 +186,9 @@ func replWalkJournal(ctx context.Context, volume windows.Handle, id uint64, from
 		binary.LittleEndian.PutUint64(in[24:], 0)
 		binary.LittleEndian.PutUint64(in[32:], id)
 		var returned uint32
-		if err := windows.DeviceIoControl(volume, replFsctlReadUsnJournal, &in[0], uint32(len(in)), &out[0], uint32(len(out)), &returned, nil); err != nil {
+		if err := windows.DeviceIoControl(volume, replFsctlReadUsnJournal, &in[0], uint32(len(in)), &out[0], uint32(len(out)), &returned, nil); errors.Is(err, replErrorJournalEntryDeleted) {
+			return errReplJournalCut
+		} else if err != nil {
 			return fmt.Errorf("reading the change journal: %w", err)
 		}
 		if returned < 8 {
@@ -939,16 +951,16 @@ func replPlanTrackedRound(ctx context.Context, trackDir, job string, numbers []i
 				}
 				volume.check, full = true, true // a full pass: a fresh starting point
 				if store != nil && haveMark {
-					open, openErr := replOpenFiles(nil), error(nil)
+					open, first, openErr := replOpenFiles(nil), mark.First, error(nil)
 					if live, err := replOpenVolume(strings.TrimSuffix(info.Name, `\`)); err != nil {
 						openErr = err
 					} else {
-						open, openErr = replOpenAt(ctx, live, mark, permOSStartedAt())
+						open, first, openErr = replOpenAt(ctx, live, mark, permOSStartedAt())
 						windows.CloseHandle(live)
 						// After the last round of a cutover nothing asks for
 						// the list, and the services wait.
 						if kind, _ := ctx.Value(replReadKey{}).(string); errors.Is(openErr, errReplOpenUnknown) && volume.locations != nil && kind != replReadFinal {
-							began, asked := time.Now(), replAskFiles(scan.Files, mark.First, mark.Next)
+							began, asked := time.Now(), replAskFiles(scan.Files, first, mark.Next)
 							log(fmt.Sprintf("%s: asking Windows which of its files are in use, because %s.", volume.label, replOpenUnknownText))
 							used, unanswered, err := replFilesInUse(ctx, strings.TrimSuffix(info.Name, `\`)+`\`, asked)
 							if err == nil {
