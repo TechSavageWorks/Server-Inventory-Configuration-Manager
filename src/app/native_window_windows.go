@@ -811,6 +811,7 @@ func (app *application) openNativeWindow(address string) bool {
 	// The "Needs you" drawer: fixes waiting on you, then Alerts (the bell,
 	// Alerts… in the app menu and Settings' Open Alerts…).
 	toasts = screens.NewToaster(ctxOf)
+	toasts.API, toasts.Post = client, func(f func()) { win.Post(f) }
 	var alerts *screens.Alerts
 	showBell := func(v screens.AlView) {
 		st.Bell, st.BellBad, st.BellTip = screens.BellProblems(v)

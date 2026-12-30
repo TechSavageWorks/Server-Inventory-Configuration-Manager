@@ -21,6 +21,16 @@ func waitButton(b *ui.Button, text, tip string) {
 	b.Disabled, b.Text, b.Tooltip = true, text, tip
 }
 
+// rbCheckButton is Check now of such a roll back.
+func rbCheckButton(reading bool, check func()) *ui.Button {
+	c := ui.SecondaryButton("Check now", "", check)
+	c.Tooltip = "Reads the VMs on their hosts again; nothing is changed"
+	if reading {
+		waitButton(c, "Checking the VMs…", "Reading the VMs on their hosts. A host that does not answer can take a minute.")
+	}
+	return c
+}
+
 // rbUnsureBox is rbUnsureBox. again opens Roll back and check reads the new
 // VM on its host again.
 func rbUnsureBox(r RBRecord, reading bool, again, check func()) ui.Widget {
@@ -37,11 +47,7 @@ func rbUnsureBox(r RBRecord, reading bool, again, check func()) ui.Widget {
 	}
 	a := ui.PrimaryButton(againText, again)
 	a.Tooltip = "Start the original " + r.Source.Name + " again once the new VM is off"
-	c := ui.SecondaryButton("Check now", "", check)
-	c.Tooltip = "Reads the VMs on their hosts again; nothing is changed"
-	if reading {
-		waitButton(c, "Checking the VMs…", "Reading the VMs on their hosts. A host that does not answer can take a minute.")
-	}
+	c := rbCheckButton(reading, check)
 	return rbPart("#fff4f3", "#f1b3ad", append(kids, stateRow(a, c))...)
 }
 

@@ -68,6 +68,14 @@ func NewMsgLine(m UserMsg) *MsgLine {
 	return l
 }
 
+// FixWidth is how wide the fix button wants to be, 0 without one.
+func (l *MsgLine) FixWidth(x *Ctx) float64 {
+	if l.fix.Hidden {
+		return 0
+	}
+	return l.fix.Measure(x, Size{W: 1000, H: 1000}).W
+}
+
 // detailsLink is the "Details ›" link that opens the raw text in a fold
 // drawer.
 type detailsLink struct {

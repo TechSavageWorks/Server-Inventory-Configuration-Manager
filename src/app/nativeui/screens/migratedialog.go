@@ -96,7 +96,7 @@ func openMigrateDialog(x *ui.Ctx, api API, onUI func(func()), relayout func(), o
 		kids = append(kids, t)
 	}
 	if o.Alert != "" {
-		kids = append(kids, warnAlert(o.Alert))
+		kids = append(kids, redAlert(o.Alert))
 	}
 	tick := ui.NewConfirmTick(o.Understand, nil)
 	label := o.Label
@@ -153,6 +153,13 @@ func warnAlert(text string) ui.Widget {
 	l := bodyText(text, 12, ui.WeightNormal, "#74551f")
 	nb := &NoteBox{Fill: ui.Hex("#fff9ea"), Line: ui.Hex("#f0cf8a"), Pad: ui.Insets{Top: 8, Right: 10, Bottom: 8, Left: 10}}
 	nb.Children = []ui.Widget{l}
+	return nb
+}
+
+// redAlert is .restore-alert.danger, the alert of openMigrateDialog.
+func redAlert(text string) ui.Widget {
+	nb := &NoteBox{Fill: ui.Hex("#fff2f2"), Line: ui.Hex("#f0b4b4"), Pad: ui.Insets{Top: 8, Right: 10, Bottom: 8, Left: 10}}
+	nb.Children = []ui.Widget{bodyText(text, 12, ui.WeightNormal, "#8c2626")}
 	return nb
 }
 

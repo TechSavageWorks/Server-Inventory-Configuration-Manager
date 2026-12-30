@@ -241,7 +241,7 @@ func (j *Jobs) planConfirm(title, button string, paras []string, understand stri
 	j.confirmTo("/api/plans", title, button, paras, understand, body)
 }
 
-// cfmAlert starts a confirmTo paragraph shown as the warning box.
+// cfmAlert starts a confirmTo paragraph shown as the red box.
 const cfmAlert = "\x00alert:"
 
 // cfmForce as a paragraph stands for data that is lost: with Don't ask the
@@ -263,7 +263,7 @@ func (j *Jobs) confirmTo(path, title, button string, paras []string, understand 
 		}
 		if w, ok := strings.CutPrefix(p, cfmAlert); ok {
 			// openMigrateDialog's alert: the warning box above the text.
-			kids = append(kids, warnAlert(w))
+			kids = append(kids, redAlert(w))
 			continue
 		}
 		kids = append(kids, formHelp(p))

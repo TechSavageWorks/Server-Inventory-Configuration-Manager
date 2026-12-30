@@ -54,3 +54,44 @@ func TestRollBackWindowFollowsTheRecord(t *testing.T) {
 		t.Errorf("%q %q", w.err.Text, w.tick.Text)
 	}
 }
+
+// A refused sign-in stands in the notice in plain words with its fix, not as
+// the whole Windows error.
+func TestNoticeExplainsARefusedSignIn(t *testing.T) {
+	long := "The new VM still can't be read: [192.0.2.9] Connecting to remote server 192.0.2.9 failed with the following error message : The WinRM client cannot process the request. If the authentication scheme is different from Kerberos, or if the client computer is not joined to a domain, then HTTPS transport must be used or the destination machine must be added to the TrustedHosts configuration setting."
+	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), ui.VBox(0))
+	u.Resize(ui.Size{W: 800, H: 560})
+	tt := NewToaster(func() *ui.Ctx { return &u.Ctx })
+	tt.API, tt.Post = &fakeAPI{}, func(f func()) { f() }
+	tt.Notice(long, true)
+	got := hbTexts(tt.card)
+	if !strings.Contains(got, "This computer cannot sign in to 192.0.2.9 yet.") || strings.Contains(got, "Kerberos") || findButton(tt.card, "Allow the sign-in to 192.0.2.9…") == nil {
+		t.Error(got)
+	}
+	if b := findButton(tt.card, "Allow the sign-in to 192.0.2.9…"); b != nil && b.Bounds.Right() > tt.card.Bounds.Right() {
+		t.Error("the button passes the notice's edge", b.Bounds, tt.card.Bounds)
+	}
+	nativeuitest.Render(t, u, ui.Size{W: 800, H: 560}, "toastfix")
+	u.Resize(ui.Size{W: 1366, H: 560})
+	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 560}, "toastfixwide")
+	tt.Notice("Pick a server first.", true)
+	if got := hbTexts(tt.card); !strings.Contains(got, "Pick a server first.") {
+		t.Error("a short one stands as it is:", got)
+	}
+}
+
+// Roll back's tasks for a roll back that did not finish.
+func TestUnfinishedRollBackTasks(t *testing.T) {
+	v := NewRollback(&fakeAPI{})
+	r := RBRecord{ID: "r1", Name: "APP01", State: "failed", Message: "It isn't known whether the new VM is off, because HV02 could not be read. The old VM was not started, so this server may be down."}
+	v.after = &AfterCutover{}
+	v.after.Rollback.Records = []RBRecord{r}
+	v.byID = map[string]RBRecord{"r1": r}
+	v.pick("r1", false)
+	if findButton(v.pane, againText) == nil || findButton(v.pane, "Roll back…") != nil {
+		t.Error("the main task")
+	}
+	if text, _ := v.rbHint(r); text != "It isn't known whether the new VM is off, because HV02 could not be read." {
+		t.Error(text)
+	}
+}

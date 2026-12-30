@@ -394,7 +394,7 @@ func (v *RollbackView) rbHint(r RBRecord) (string, ui.Tone) {
 		if m == "" {
 			m = "The roll back did not finish. See the details below."
 		}
-		return firstLine(m), ui.ToneBad
+		return acFirst(m), ui.ToneBad
 	case "done":
 		if rbOldBad(r.Message) != "" {
 			return "The" + strings.TrimPrefix(rbOldNow(r.Message), "the"), ui.ToneBad
@@ -402,13 +402,6 @@ func (v *RollbackView) rbHint(r RBRecord) (string, ui.Tone) {
 		return "Rolled back " + v.when(r.Finished), ui.ToneGood
 	}
 	return "", ui.ToneMuted
-}
-
-func firstLine(s string) string {
-	if i := strings.IndexAny(s, "\r\n"); i >= 0 {
-		return strings.TrimSpace(s[:i])
-	}
-	return strings.TrimSpace(s)
 }
 
 func rbChipTone(state string) ui.ChipTone {
@@ -699,7 +692,13 @@ func (v *RollbackView) pick(id string, byHand bool) {
 	// Roll back is what this screen is for, so it leads the tasks
 	// (data-dp-default) instead of standing with the dangerous ones.
 	if text, _, run := v.rbAction(r); run != nil {
+		if rbUnsure(&r) {
+			text = againText
+		}
 		tools = append(tools, ui.SecondaryButton(text, "", run))
+		if rbUnsure(&r) {
+			tools = append(tools, rbCheckButton(v.reads[r.ID], func() { v.checkNew(r.ID) }))
+		}
 	}
 	if r.LogPath != "" {
 		rid := r.ID
@@ -851,6 +850,15 @@ func (v *RollbackView) vmActions(r RBRecord) []*ui.Button {
 	return out
 }
 
+// say shows a refusal as the window's notice, as the page does.
+func (v *RollbackView) say(text string) {
+	if v.ctx != nil && v.ctx.UI != nil && v.ctx.UI.Notice != nil {
+		v.ctx.UI.Notice(text, true)
+		return
+	}
+	v.note = text
+}
+
 // checkNew reads the new VM of an unfinished roll back on its host again.
 func (v *RollbackView) checkNew(id string) {
 	if v.reads[id] {
@@ -866,7 +874,7 @@ func (v *RollbackView) checkNew(id string) {
 		v.onUI(func() {
 			delete(v.reads, id)
 			if err != nil {
-				v.note = err.Error()
+				v.say(err.Error())
 			}
 			v.render()
 		})
@@ -881,7 +889,7 @@ func (v *RollbackView) openKind(kind string) {
 		defer cancel()
 		err := api.Post(ctx, "/api/open", map[string]any{"kind": kind}, nil)
 		if err != nil {
-			v.onUI(func() { v.note = err.Error(); v.render() })
+			v.onUI(func() { v.say(err.Error()); v.render() })
 		}
 	}()
 }
@@ -893,7 +901,7 @@ func (v *RollbackView) stopRun() {
 		defer cancel()
 		err := api.Post(ctx, "/api/rollback/stop", map[string]any{}, nil)
 		if err != nil {
-			v.onUI(func() { v.note = err.Error(); v.render() })
+			v.onUI(func() { v.say(err.Error()); v.render() })
 		}
 	}()
 }
