@@ -45,6 +45,9 @@ func (j *Jobs) planMain(r JobRow) []ui.Widget {
 	main := []ui.Widget{&trackLine{States: planTrackStates(v, p, j.after), Next: planNext(v, p, j)}}
 	rolled := v.RolledBack != nil && !when(v.RolledBack.Again)
 	if v.State == "done" && v.Leftover == nil && !rolled {
+		if b := j.unsureBox(v.Name); b != nil {
+			main = append(main, b)
+		}
 		main = append(main, j.alertLines(r)...)
 	} else {
 		var chips []ui.Widget

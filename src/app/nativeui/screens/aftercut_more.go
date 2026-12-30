@@ -113,6 +113,8 @@ func (c *acCtx) cpItem() *acItem {
 	case c.fx != nil && (c.fx.State == "waiting" || c.fx.State == "running"):
 		// The way back stays the way back while a fix-up runs (rule 596).
 		it.state, it.wait, it.text = "run", true, "Kept until the fix-up finishes and passes."
+	case tcOfRolledBack(cp):
+		it.state, it.text = "skip", cp.Hold
 	case cp.Old:
 		age := ""
 		if t, err := time.Parse(time.RFC3339Nano, cp.Created); err == nil && when(cp.Created) {
@@ -264,7 +266,7 @@ func (j *Jobs) tcSlot(list []Checkpoint, vm string, now time.Time) ui.Widget {
 		chip.Tooltip = "Taken " + FmtWhen(cp.Created, now, true) + " on " + host + "."
 	}
 	kids := []ui.Widget{chip}
-	if cp.Busy == "" && !j.after.rollingBack(cp.VM) {
+	if cp.Busy == "" && !j.after.rollingBack(cp.VM) && !tcOfRolledBack(cp) {
 		when := FmtWhen(cp.Created, now, true)
 		back := ui.SecondaryButton("Go back to it…", "", func() {
 			j.confirmTo("/api/target-checkpoints", "Go back to \""+cn+"\"", "Shut down and go back", []string{

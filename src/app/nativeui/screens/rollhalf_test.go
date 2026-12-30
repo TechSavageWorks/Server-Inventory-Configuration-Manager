@@ -94,6 +94,32 @@ func TestPartlyRolledBackSaysBothAreOff(t *testing.T) {
 	if m := j.rowTrackStates(r); m[3] != trkFailed {
 		t.Error(m)
 	}
+	// New migration's Status has no Tasks: the box has the button there, and
+	// Roll back… stands beside the time.
+	j.after.Rollback.Records[0].Steps = []RBStep{{State: "failed", Message: "The old VM did not start: no memory\r\n\r\nis free."}}
+	cell, cut := j.PlanVMState(&u.Ctx, "p1", "v7")
+	if b := findButton(cell, againText); b == nil || b.Kind != ui.BtnPrimary {
+		t.Error("Status has no", againText, hbTexts(cell))
+	}
+	if len(cut) == 0 || findButton(cut[0], "Roll back…") == nil {
+		t.Error("no Roll back beside the time")
+	}
+	if txt := hbTexts(cell); !strings.Contains(txt, "The old VM did not start: no memory is free.\n"+halfStopped) {
+		t.Error("the reason comes first", txt)
+	}
+	v := &j.plansMore.Plans[0].VMs[0]
+	was7, full := v.RolledBack, *v.RolledBack
+	full.Partial, full.Message, full.NewID = false, "the old one is back: its system answers.", "n7"
+	v.RolledBack = &full
+	cell, _ = j.PlanVMState(&u.Ctx, "p1", "v7")
+	if findButton(cell, "Migrate again") == nil || findButton(cell, "Delete the new VM") == nil {
+		t.Error("a rolled back VM has no next step in Status", hbTexts(cell))
+	}
+	full.Step = "delete"
+	if cell, _ = j.PlanVMState(&u.Ctx, "p1", "v7"); !findButton(cell, "Migrate again").Disabled {
+		t.Error("Migrate again while it works")
+	}
+	v.RolledBack = was7
 	got, tasks = show("running")
 	if !strings.Contains(got, "Rolling back again") || tasks[againText]+tasks["Migrate again"] != 0 {
 		t.Error(got, tasks)

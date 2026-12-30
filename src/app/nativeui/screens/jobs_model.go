@@ -87,11 +87,13 @@ type JobRow struct {
 	Rebalance *RebalanceRun `json:"rebalance"`
 	// Work, PlanHint, PlanTone and PlanTitle are a plan VM's own running
 	// work and few words (rowWork, mpRowHint), filled from /api/plans.
-	Work       *Step  `json:"-"`
-	PlanHint   string `json:"-"`
-	PlanTone   string `json:"-"`
-	PlanTitle  string `json:"-"`
-	rollsNow   bool
+	Work      *Step  `json:"-"`
+	PlanHint  string `json:"-"`
+	PlanTone  string `json:"-"`
+	PlanTitle string `json:"-"`
+	rollsNow  bool
+	// boxActs keeps the rolled-back box's buttons in it, where there are no Tasks.
+	boxActs    bool
 	Actions    []string    `json:"actions"`
 	Customer   string      `json:"customer"`
 	Group      string      `json:"group"`

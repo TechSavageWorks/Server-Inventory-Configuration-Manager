@@ -930,6 +930,8 @@ func acHead(items []*acItem, where string, rc *RoleCheckNow, rb *RBRecord) (tone
 			}
 		}
 		return "warning", head, "Rolling back"
+	case rbUnsure(rb):
+		return "danger", "The roll back did not finish: this server may be down.", "Server may be down"
 	case rcBad != nil:
 		return "danger", "Needs attention: role checks failed on " + where + ". The old VM is unchanged, so Roll back is ready.", "Role checks failed"
 	case rcUnr != nil:

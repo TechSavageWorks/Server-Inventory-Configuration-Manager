@@ -33,6 +33,9 @@ type Leftover struct {
 	Error       string `json:"error"`
 	// Unread stands for a VM that may exist on a host that did not answer.
 	Unread bool `json:"unread"`
+	// Ran is true once this VM was seen on: removing it loses what was
+	// written in it since (rule 647).
+	Ran bool `json:"ran"`
 }
 
 // saidByDown is whether the down box already says that the new VM may be
@@ -83,14 +86,22 @@ func CleanupText(name string, lo Leftover) (paras []string, understand string) {
 	default:
 		first = "The Hyper-V VM named " + name + host + " is read first. It is removed only if this application made it (its recorded ID or its notes), it is off and its disks are " + name + "'s copies; otherwise nothing is changed and this row says why."
 	}
+	lost := "If someone started it and used it in the meantime, everything written in it since then is lost. "
+	if lo.Ran {
+		lost = ""
+	}
 	paras = []string{first,
-		"Its checkpoint files are discarded, not merged, so the copies stay as the plan made them. If it used the copies directly they are checked, so only what differs is copied.",
+		lost + "What the VM wrote is discarded, so the copies stay as the plan made them. If it used the copies directly they are checked, so only what differs is copied.",
 		"Then " + name + " is cut over at once: its guest is shut down, its last changes are copied and verified, and the new VM is created."}
 	left := " an earlier cutover left"
 	if lo.FromCutover {
 		left = " the last cutover made"
 	}
 	understand = "I understand the unfinished VM " + name + left + " is removed and " + name + " is shut down and cut over now"
+	if lo.Ran {
+		paras = append([]string{cfmForce, cfmAlert + "The new VM " + name + " has run" + host + ". Everything written in it since it started (files, database changes, mail) is lost for good. To keep it, use this VM and finish the cutover instead."}, paras...)
+		understand = "I understand that everything written in the new VM " + name + " since it started is lost, and " + name + " is cut over again now"
+	}
 	return
 }
 
@@ -189,6 +200,9 @@ func (j *Jobs) leftoverBox(r JobRow, down bool) ui.Widget {
 	if lo.Error != "" && !busy {
 		bad("Clean-up stopped: " + lo.Error)
 	}
+	if !busy {
+		kids = append(kids, greenNote("Nothing is copied until this is settled, because the VM may run on the copies."))
+	}
 	if lo.Detail != "" {
 		kids = append(kids, detailLink(j, r.Name, lo.Detail))
 	}
@@ -230,6 +244,10 @@ func (j *Jobs) planConfirm(title, button string, paras []string, understand stri
 // cfmAlert starts a confirmTo paragraph shown as the warning box.
 const cfmAlert = "\x00alert:"
 
+// cfmForce as a paragraph stands for data that is lost: with Don't ask the
+// question still comes, with a tick (migrateStyle).
+const cfmForce = "\x00force"
+
 // confirmTo is planConfirm for another route (the role checks' own
 // confirmations post /api/rolecheck).
 func (j *Jobs) confirmTo(path, title, button string, paras []string, understand string, body map[string]any, more ...ui.Widget) {
@@ -237,7 +255,12 @@ func (j *Jobs) confirmTo(path, title, button string, paras []string, understand 
 		return
 	}
 	var kids []ui.Widget
+	force := false
 	for _, p := range paras {
+		if p == cfmForce {
+			force = true
+			continue
+		}
 		if w, ok := strings.CutPrefix(p, cfmAlert); ok {
 			// openMigrateDialog's alert: the warning box above the text.
 			kids = append(kids, warnAlert(w))
@@ -279,7 +302,13 @@ func (j *Jobs) confirmTo(path, title, button string, paras []string, understand 
 			j.load()
 		}()
 	}
-	startConfirm(d, j.ctx, tick, run, understand == "", &closeFn, &failed)
+	if force && ui.ConfirmStyle == "none" {
+		tick.Hidden, tick.Checked, tick.Auto = false, false, false // typedAs hid it
+		run.Disabled, failed = true, func() {}
+		closeFn = d.Open(j.ctx)
+	} else {
+		startConfirm(d, j.ctx, tick, run, understand == "", &closeFn, &failed)
+	}
 	j.planConfirmLast = &planConfirmUI{tick: tick, run: run}
 }
 
@@ -316,7 +345,7 @@ func (j *Jobs) askCleanup(r JobRow) {
 		lo = *r.Leftover
 	}
 	paras, understand := CleanupText(r.Name, lo)
-	body := map[string]any{"action": "cleanupCutover", "id": r.Plan, "vmIds": []string{r.VM}, "confirm": r.Name}
+	body := map[string]any{"action": "cleanupCutover", "id": r.Plan, "vmIds": []string{r.VM}, "confirm": r.Name, "discardNew": lo.Ran}
 	j.planConfirm("Clean up and cut over "+r.Name+" again", "Clean up and cut over again", paras, understand, body)
 }
 

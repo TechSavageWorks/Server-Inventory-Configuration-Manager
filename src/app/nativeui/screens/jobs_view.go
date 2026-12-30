@@ -134,6 +134,10 @@ type Jobs struct {
 	said    string // actErr and note as last shown
 	// planBusy is mpBusy: a plan action is on its way.
 	planBusy bool
+	// downRead is the VM whose Check now reads both hosts, and rbReads the
+	// roll backs whose new VM is read again (mpDownReads, rbReads).
+	downRead string
+	rbReads  map[string]bool
 	// note is the last action's plain answer (Install agents), shown the
 	// same way.
 	note string

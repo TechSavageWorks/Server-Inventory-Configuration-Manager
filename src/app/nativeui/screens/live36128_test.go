@@ -97,7 +97,7 @@ func TestAFailedRollBackSaysWhy(t *testing.T) {
 	}
 
 	kept := []Checkpoint{{VM: "DESK07", State: "kept", Hold: "The roll back is not finished"}}
-	if b, r := CpBannerText(kept, time.Now()); b != "Checkpoints are kept on purpose: DESK07. " || r != "The roll back is not finished. They are removed once the old VM runs again." {
+	if b, r := CpBannerText(kept, time.Now()); b != "Checkpoints are kept on purpose: DESK07. " || r != "The roll back is not finished. Choose Roll back again." {
 		t.Error(b, r)
 	}
 	kept = append(kept, Checkpoint{VM: "APP01", State: "kept", Hold: "The fix-up failed"})

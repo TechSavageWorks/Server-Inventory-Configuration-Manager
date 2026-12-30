@@ -36,12 +36,14 @@ type RollbackView struct {
 	// Know reads the inventory when nothing has read it yet.
 	Know func()
 
-	ctx    *ui.Ctx
-	stop   chan struct{}
-	after  *AfterCutover
-	live   []rbLiveRow
-	err    string
-	note   string
+	ctx   *ui.Ctx
+	stop  chan struct{}
+	after *AfterCutover
+	live  []rbLiveRow
+	err   string
+	note  string
+	// reads are the roll backs whose new VM is read again (rbReads).
+	reads  map[string]bool
 	sortBy string
 	guides []rbGuide
 	guide  string
@@ -710,7 +712,9 @@ func (v *RollbackView) pick(id string, byHand bool) {
 	if r.State != "done" && r.Window != "" {
 		main = append(main, discHelp(r.Window))
 	}
-	if r.Message != "" {
+	if _, _, run := v.rbAction(r); rbUnsure(&r) && run != nil {
+		main = append(main, rbUnsureBox(r, v.reads[r.ID], run, func() { v.checkNew(r.ID) }))
+	} else if r.Message != "" {
 		main = append(main, detailText(r.Message))
 	}
 	if len(r.Steps) > 0 && r.State != "ready" {
@@ -843,6 +847,29 @@ func (v *RollbackView) vmActions(r RBRecord) []*ui.Button {
 		out = append(out, b)
 	}
 	return out
+}
+
+// checkNew reads the new VM of an unfinished roll back on its host again.
+func (v *RollbackView) checkNew(id string) {
+	if v.reads[id] {
+		return
+	}
+	if v.reads == nil {
+		v.reads = map[string]bool{}
+	}
+	v.reads[id] = true
+	v.render()
+	go func() {
+		err := rbCheckNew(v.api, id)
+		v.onUI(func() {
+			delete(v.reads, id)
+			if err != nil {
+				v.note = err.Error()
+			}
+			v.render()
+		})
+		v.load()
+	}()
 }
 
 func (v *RollbackView) openKind(kind string) {

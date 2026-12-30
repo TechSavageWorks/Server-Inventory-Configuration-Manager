@@ -80,8 +80,22 @@ func (j *Jobs) rollbackBox(r JobRow) ui.Widget {
 	if p == nil || v == nil || v.RolledBack == nil || when(v.RolledBack.Again) {
 		return nil
 	}
+	var acts []ui.Widget
+	if r.boxActs {
+		for _, t := range j.rollbackTasks(p, v) {
+			b := ui.SecondaryButton(t.Text, "", t.OnClick)
+			if t.strong {
+				b = ui.PrimaryButton(t.Text, t.OnClick)
+			}
+			b.Tooltip, b.Disabled = t.Tooltip, t.Disabled
+			acts = append(acts, b)
+		}
+		if len(acts) > 0 {
+			acts = []ui.Widget{stateRow(acts...)}
+		}
+	}
 	if v.isHalfBack() {
-		return j.halfBox(v)
+		return j.halfBox(v, acts...)
 	}
 	rb, now := v.RolledBack, j.Now()
 	title := "Rolled back "
@@ -104,6 +118,9 @@ func (j *Jobs) rollbackBox(r JobRow) ui.Widget {
 	kids := []ui.Widget{rbTitle(title + FmtWhen(rb.At, now, false)), greenNote(t)}
 	if t := rbOldBad(rb.Message); t != "" {
 		kids = append(kids, inkErrLine(t, mpErrInk))
+	}
+	if busy := rbBusyText(rb, v.Name); r.boxActs && busy != "" {
+		kids = append(kids, ui.Text(busy, 12, ui.WeightNormal, ui.ToneText), &progressBar{Pct: rb.Percent})
 	}
 	if rb.Error != "" {
 		kids = append(kids, inkErrLine("Last try failed: "+rb.Error, mpErrInk))
@@ -131,7 +148,7 @@ func (j *Jobs) rollbackBox(r JobRow) ui.Widget {
 		}
 		kids = append(kids, ui.VBox(0, sk...))
 	}
-	return rbPart("#fff9ea", "#f0cf8a", kids...)
+	return rbPart("#fff9ea", "#f0cf8a", append(kids, acts...)...)
 }
 
 // rollbackTasks are the box's buttons, which stand in Tasks so that Migrate

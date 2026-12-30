@@ -103,6 +103,11 @@ func DownText(d *PlanDown, name string, now time.Time) string {
 	return name + " is off: " + why + ". Nobody can use this server. Finish the cutover, or start the old VM. Neither happens by itself."
 }
 
+const (
+	downReadText = "Checking both hosts…"
+	downReadTip  = "Reading the old VM and the new one. A host that does not answer can take a minute."
+)
+
 // downBox is mpDownBox. planName is the plan's name, which the server wants
 // back with a cutover; canCut offers Finish the cutover.
 func (j *Jobs) downBox(d *PlanDown, plan, planName, vm, name string, canCut bool) ui.Widget {
@@ -165,9 +170,15 @@ func (j *Jobs) downBox(d *PlanDown, plan, planName, vm, name string, canCut bool
 		if j.planBusy {
 			return
 		}
-		check.Disabled, check.Text = true, "Checking…"
+		j.downRead = vm
+		waitButton(check, downReadText, downReadTip)
 		j.relayout()
 		j.planPost(map[string]any{"action": "checkDown", "id": plan, "vmIds": []string{vm}})
+	}
+	// A host that is gone takes a minute to say so: the box is drawn again
+	// meanwhile, and still says that it reads.
+	if j.planBusy && j.downRead == vm {
+		waitButton(check, downReadText, downReadTip)
 	}
 	kids = append(kids, stateRow(append(row, check)...))
 	if runs {

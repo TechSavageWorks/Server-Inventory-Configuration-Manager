@@ -39,9 +39,14 @@ func (j *Jobs) PlanVMState(x *ui.Ctx, plan, vm string) (state ui.Widget, cut []u
 	p, v := j.planVM(r)
 	// The reason a Jobs row gives is not the cell's, only a failure is.
 	r.Reason = v.Error
+	// There are no Tasks here, so the rolled-back box keeps its buttons.
+	r.boxActs = true
 	acts := j.statusActs(r)
 	if v.State == "done" && v.Leftover == nil && !v.isRolledBack() {
 		kids := []ui.Widget{&trackLine{States: planTrackStates(v, p, j.after)}}
+		if b := j.unsureBox(v.Name); b != nil {
+			kids = append(kids, b)
+		}
 		if c := j.acContext(r); c != nil {
 			c.extra = acts
 			kids = append(kids, j.acPanelOf(c))
@@ -58,8 +63,7 @@ func (j *Jobs) PlanVMState(x *ui.Ctx, plan, vm string) (state ui.Widget, cut []u
 		state = ui.VBox(4, kids...)
 	}
 	if v.State == "done" {
-		// The half finished one has Roll back again.
-		if rb := j.rbSlot(v.Name); rb != nil && !v.isHalfBack() {
+		if rb := j.rbSlot(v.Name); rb != nil {
 			cut = append(cut, mpRow(rb))
 		}
 		if j.after != nil {

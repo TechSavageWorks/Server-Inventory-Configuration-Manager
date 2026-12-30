@@ -505,6 +505,10 @@ func (j *Jobs) bulkTasks(sel []JobRow, group string) []paneTask {
 		if nativeForms[act] {
 			t.Text += "…"
 			t.OnClick = func() { j.openForm(act, list) }
+			if act == "cutover" && len(sel) > 1 {
+				// The form for several, also when one of them alone can cut over.
+				t.OnClick = func() { j.openCutover(j.ctx, list) }
+			}
 		} else {
 			keys := keysOf(list)
 			t.OnClick = func() { j.runKeys(act, keys) }

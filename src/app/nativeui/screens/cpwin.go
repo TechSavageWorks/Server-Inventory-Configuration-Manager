@@ -61,6 +61,13 @@ func tcNeedsHand(c Checkpoint) bool {
 // tcHalfHold is why a checkpoint stays while a roll back stopped part way.
 const tcHalfHold = "roll back is not finished"
 
+// tcOfRolledBack: the checkpoint of a rolled back VM holds what was written
+// on it. Going back would delete that and start the VM beside the old one
+// (rule 649).
+func tcOfRolledBack(c Checkpoint) bool {
+	return strings.HasPrefix(c.Hold, "Kept with the rolled back VM") || strings.Contains(c.Hold, tcHalfHold)
+}
+
 // tcAgeText is tcAgeText: how long ago the checkpoint was taken.
 func tcAgeText(c string, now time.Time) string {
 	t := rbTime(c)
@@ -110,7 +117,7 @@ func CpBannerText(list []Checkpoint, now time.Time) (bold, rest string) {
 			half = half && strings.Contains(c.Hold, tcHalfHold)
 		}
 		if half {
-			rest = "The roll back is not finished. They are removed once the old VM runs again."
+			rest = "The roll back is not finished. Choose Roll back again."
 		}
 	}
 	var names []string

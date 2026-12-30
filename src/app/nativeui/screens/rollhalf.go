@@ -95,7 +95,7 @@ func halfAdvice(p Plan) string {
 }
 
 // halfBox is mpHalfBox. Its button stands in Tasks and in the row.
-func (j *Jobs) halfBox(v *PlanVMMore) ui.Widget {
+func (j *Jobs) halfBox(v *PlanVMMore, more ...ui.Widget) ui.Widget {
 	red := mvColor("#9b2c22")
 	line := func(s string) ui.Widget {
 		l := ui.Text(s, 12.5, ui.WeightNormal, ui.ToneText)
@@ -120,22 +120,24 @@ func (j *Jobs) halfBox(v *PlanVMMore) ui.Widget {
 		host = " on " + rb.Host
 	}
 	kids := []ui.Widget{line("Both VMs are off, so nobody can use this server now. The old VM was not started, and the new VM " + newName + " was turned off" + host + ". Nothing is lost.")}
-	if rb.Message != "" {
-		kids = append(kids, line(rb.Message))
-	}
+	// One space for every run of blanks and line ends, as the page draws them.
+	flat := func(s string) string { return strings.Join(strings.Fields(s), " ") }
 	if rec != nil {
 		for _, s := range rec.Steps {
 			if s.State == "failed" && s.Message != "" {
-				kids = append(kids, line(s.Message))
+				kids = append(kids, line(flat(s.Message)))
 				break
 			}
 		}
+	}
+	if rb.Message != "" {
+		kids = append(kids, line(flat(rb.Message)))
 	}
 	if rec != nil && len(rec.Manual) > 0 {
 		kids = append(kids, rbSteps(rec.Manual))
 	}
 	kids = append(kids, line("Roll back again tries the missing steps once more. If the old VM already runs because you started it by hand, choose it too: it notices that and finishes the roll back."))
-	return box("Partly rolled back "+FmtWhen(rb.At, j.Now(), false), kids...)
+	return box("Partly rolled back "+FmtWhen(rb.At, j.Now(), false), append(kids, more...)...)
 }
 
 // halfAgain is its one main action, nil while it can't be chosen.

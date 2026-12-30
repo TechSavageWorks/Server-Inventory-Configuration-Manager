@@ -18,6 +18,8 @@ type PlanVMMore struct {
 	Name   string `json:"name"`
 	State  string `json:"state"`
 	Seeded bool   `json:"seeded"`
+	// Source is hyperv for a VM on a Hyper-V host.
+	Source string `json:"source"`
 	// Method is how it is copied (offline: at its cutover, while shut
 	// down); Overrides its own settings (#ovDialog).
 	Method string `json:"method"`

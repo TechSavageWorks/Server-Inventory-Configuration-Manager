@@ -295,14 +295,18 @@ func (j *Jobs) planStateLines(r JobRow) []ui.Widget {
 		fail, _ := j.planFail(r, v.Attention, v.Test == nil && v.Method != "offline" && v.State != "cutting")
 		out = append(out, fail...)
 	}
-	if v.Seeded && v.State != "cutting" {
+	if v.Seeded && v.State != "cutting" && v.Leftover == nil {
 		if v.ResetCBT {
 			out = append(out, mvTopPx(8, mvNote("Change tracking is reset in the next round, which reads every block.")))
 		} else {
+			paras := []string{"In its next round, changed block tracking on the VMware VM " + name + " is turned off and on again. While it runs, one snapshot is taken and removed in between to apply it, which pauses the VM for a moment, as any copy round does. A record of the VM is saved first.", "That round reads every block of every disk and writes only the parts that differ, so it takes about as long as reading the disks. Nothing else on the VM changes. A VM moved from Hyper-V keeps its tracking and is read in full."}
+			understand := "I understand " + name + "'s change tracking is turned off and on again and its next round reads every block"
+			if v.Source == "hyperv" {
+				paras = []string{"The next round reads every block of every disk of the Hyper-V VM " + name + " and writes only the parts that differ, so it takes about as long as reading the disks. Nothing on the VM changes."}
+				understand = "I understand the next round of " + name + " reads every block"
+			}
 			b := ui.SecondaryButton("Reset change tracking and copy every block…", "", func() {
-				j.planConfirm("Reset change tracking of "+name, "Reset and copy every block",
-					[]string{"In its next round, changed block tracking on the VMware VM " + name + " is turned off and on again. While it runs, one snapshot is taken and removed in between to apply it, which pauses the VM for a moment, as any copy round does. A record of the VM is saved first.", "That round reads every block of every disk and writes only the parts that differ, so it takes about as long as reading the disks. Nothing else on the VM changes. A VM moved from Hyper-V keeps its tracking and is read in full."},
-					"I understand "+name+"'s change tracking is turned off and on again and its next round reads every block",
+				j.planConfirm("Reset change tracking of "+name, "Reset and copy every block", paras, understand,
 					map[string]any{"action": "resetCBT", "id": plan, "vmIds": []string{id}, "confirm": planName})
 			})
 			b.Disabled = v.State == "copying" || v.State == "testing" || v.Live != nil
