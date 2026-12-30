@@ -446,7 +446,7 @@ func (v *RollbackView) rbAction(r RBRecord) (string, bool, func()) {
 		return "", false, nil
 	}
 	id := r.ID
-	return "Roll back…", true, func() { v.open(id) }
+	return rbLabel(&r), true, func() { v.open(id) }
 }
 
 // rbRoles is rbRoles: the roles of the plan or inventory VM of the record's

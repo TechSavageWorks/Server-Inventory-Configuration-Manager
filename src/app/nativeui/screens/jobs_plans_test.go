@@ -91,6 +91,15 @@ func TestJobsPlanHeadings(t *testing.T) {
 	}
 	nativeuitest.SVG(u, ui.Size{W: 1366, H: 900})
 
+	// A filter that hides a row doesn't leave it out of Resume plan.
+	j.text = strings.ToLower(j.planRows("g1")[0].Name)
+	j.refresh()
+	if n := len(j.planRows("g1")); n != 1 {
+		t.Fatalf("the filter shows %d rows", n)
+	}
+	u.Layout()
+	nativeuitest.SVG(u, ui.Size{W: 1366, H: 900})
+
 	// A real press on Resume plan posts the plan's rows.
 	b := findButton(j.planHead("g1"), "Resume plan")
 	at := ui.Point{X: b.Bounds.X + 5, Y: b.Bounds.Y + 5}
@@ -104,6 +113,8 @@ func TestJobsPlanHeadings(t *testing.T) {
 		t.Fatalf("posted %v", last)
 	}
 
+	j.text = ""
+	j.refresh()
 	findButton(j.planHead("g1"), "Select").OnClick()
 	if n := len(j.ticked()); n != 2 {
 		t.Fatalf("%d ticked", n)

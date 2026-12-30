@@ -345,7 +345,7 @@ func (j *Jobs) diagBox(r JobRow) ui.Widget {
 		case "rollback":
 			if rb := j.after.rbFor(name); rb != nil && rb.State != "done" && rb.State != "running" {
 				id := rb.ID
-				add("Roll back…", "Turns the new VM off and starts the old VM again; then Migrate again makes a new copy", func() { j.openRollback(id) })
+				add(rbLabel(rb), "Turns the new VM off and starts the old VM again; then Migrate again makes a new copy", func() { j.openRollback(id) })
 			}
 		}
 	}

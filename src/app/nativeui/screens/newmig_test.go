@@ -317,6 +317,25 @@ func TestNewMigrationWhatWhere(t *testing.T) {
 	if got := reviewCounts(checks); !strings.HasPrefix(got, "Nothing to fix, 0 notes") {
 		t.Fatal(got)
 	}
+	// The VMs' own files on another drive than the disks (rule 653).
+	folder := m.vmFolder
+	m.vmFolder = `C:\VMs`
+	if c := m.freeFor(m.vmFolder); c == nil {
+		t.Fatal("no C:")
+	} else {
+		full := c.FreeBytes
+		for free, want := range map[float64]string{0: "block:Not enough space for the VM configuration: ", 3 << 30: "warn:Little space for the VM configuration: "} {
+			c.FreeBytes = free
+			if got := nwCheckText(m.reviewChecks()); !strings.Contains(got, want) || !strings.Contains(got, `keep their settings and memory there, in C:\VMs. That can take up to `) {
+				t.Error(free, got)
+			}
+		}
+		c.FreeBytes = full
+		if got := nwCheckText(m.reviewChecks()); strings.Contains(got, "for the VM configuration: ") {
+			t.Error(got)
+		}
+	}
+	m.vmFolder = folder
 	if m.foot.Why.Text != `Tick "I understand" to start `+m.name+"." || m.next.Text != "Start" {
 		t.Fatal(m.foot.Why.Text, m.next.Text)
 	}

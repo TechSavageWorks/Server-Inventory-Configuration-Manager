@@ -92,11 +92,14 @@ func (j *Jobs) planHead(id string) *ui.Box {
 	}
 	// A VM whose roll back runs isn't cut over any more (rule 621).
 	rolling, less, worstLeft, halfLeft := 0, 0, false, false
+	var mine []JobRow // every row of the plan, also those a filter hides
 	if j.state != nil {
 		for _, r := range j.state.Rows {
 			if r.Group != id {
 				continue
 			}
+			mine = append(mine, r)
+			fmt.Fprintf(&sig, "|%s %v", r.Key, r.Actions)
 			if (r.State == "cutover" || halfRow(r)) && j.after.runsNow(r.Name) {
 				rolling++
 				if r.State == "cutover" {
@@ -186,8 +189,8 @@ func (j *Jobs) planHead(id string) *ui.Box {
 			{"pause", "Pause plan", "Pause every job and VM of " + name + " (a running cutover is never stopped)", "be paused"},
 			{"resume", "Resume plan", "Resume every job and VM of " + name, ""},
 		} {
-			a, keys := a, keysOf(applies(a.act, rows))
-			if len(keys) == 0 && (a.act == "resume" || a.act == "pause" && len(applies("resume", rows)) > 0) {
+			a, keys := a, keysOf(applies(a.act, mine))
+			if len(keys) == 0 && (a.act == "resume" || a.act == "pause" && len(applies("resume", mine)) > 0) {
 				continue
 			}
 			b := add(a.text, a.tip, func() { j.runKeys(a.act, keys) })

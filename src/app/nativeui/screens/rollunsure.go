@@ -16,9 +16,9 @@ func rbUnsure(r *RBRecord) bool {
 		strings.HasPrefix(r.Message, "The application closed while this roll back ran"))
 }
 
-// rbLabel is what rbOnlySlot's button says.
+// rbLabel is the one name of a record's Roll back button, wherever it stands.
 func rbLabel(r *RBRecord) string {
-	if rbUnsure(r) {
+	if rbUnsure(r) || r != nil && r.State == "partial" {
 		return againText
 	}
 	return "Roll back…"

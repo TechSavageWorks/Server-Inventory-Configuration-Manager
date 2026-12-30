@@ -101,7 +101,7 @@ func TestPartlyRolledBackSaysBothAreOff(t *testing.T) {
 	if b := findButton(cell, againText); b == nil || b.Kind != ui.BtnPrimary {
 		t.Error("Status has no", againText, hbTexts(cell))
 	}
-	if len(cut) == 0 || findButton(cut[0], "Roll back…") == nil {
+	if len(cut) == 0 || findButton(cut[0], againText) == nil {
 		t.Error("no Roll back beside the time")
 	}
 	if txt := hbTexts(cell); !strings.Contains(txt, "The old VM did not start: no memory is free.\n"+halfStopped) {

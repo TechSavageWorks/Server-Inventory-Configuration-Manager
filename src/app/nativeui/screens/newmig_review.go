@@ -537,7 +537,8 @@ func (m *NewMigration) checks() []nwChk {
 	if root == "" {
 		root = m.storage().VHDPath
 	}
-	if vol := m.freeFor(root); vol == nil {
+	vol := m.freeFor(root)
+	if vol == nil {
 		where := m.copyRoot
 		if where == "" {
 			where = "the host's default folder"
@@ -547,6 +548,26 @@ func (m *NewMigration) checks() []nwChk {
 		add("block", "Not enough space: the chosen VMs hold about "+BytesShort(usedB)+" and "+vol.Path+" has "+BytesShort(vol.FreeBytes)+" free.", "", nil)
 	} else {
 		add("ok", "Space: the chosen VMs hold about "+BytesShort(usedB)+" and "+vol.Path+" has "+BytesShort(vol.FreeBytes)+" free.", "", nil)
+	}
+	// The new VMs' own files may go to another drive than the disks (rule
+	// 653): a full one failed the cutover with the old server off.
+	cfgAt := m.vmFolder
+	if cfgAt == "" {
+		cfgAt = m.storage().VMPath
+	}
+	if cfg := m.freeFor(cfgAt); len(picked) > 0 && cfg != nil && (vol == nil || cfg.Path != vol.Path) {
+		const least = 2 << 30
+		cfgNeed := least * float64(len(picked))
+		for _, vm := range picked {
+			cfgNeed += float64(vm.MemoryMB) * (1 << 20)
+		}
+		if cfg.FreeBytes < cfgNeed {
+			state, say := "warn", "Little space"
+			if cfg.FreeBytes < least {
+				state, say = "block", "Not enough space"
+			}
+			add(state, say+" for the VM configuration: "+cfg.Path+" has "+BytesShort(cfg.FreeBytes)+" free, and the new VMs keep their settings and memory there, in "+cfgAt+". That can take up to "+BytesShort(cfgNeed)+". Choose a VM configuration folder on a drive with more room in Where.", "where", nil)
+		}
 	}
 	for _, b := range m.oldSpace(picked) {
 		w := " wait"

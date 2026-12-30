@@ -851,7 +851,7 @@ func (c *acCtx) roleItem() *acItem {
 		it.state, it.text = "fail", acFirst(rc.Message)
 		if rb := c.j.after.rbFor(c.name); rb != nil && rb.State != "done" && rb.State != "running" {
 			id := rb.ID
-			it.action = &acAction{label: "Roll back…", key: "rolerollback|" + c.name, title: "Turns the new VM off and starts the old one again. The old VM was not renamed or changed, so it is ready.", fn: func() { c.j.openRollback(id) }}
+			it.action = &acAction{label: rbLabel(rb), key: "rolerollback|" + c.name, title: "Turns the new VM off and starts the old one again. The old VM was not renamed or changed, so it is ready.", fn: func() { c.j.openRollback(id) }}
 		} else {
 			it.action = c.roleRun("Run the role checks again")
 		}
