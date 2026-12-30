@@ -110,6 +110,23 @@ func (r *mbRunner) MarkRolledBack(planName, newID, newName, host, message string
 	return r.markRolledBackLocked(planName, newID, newName, host, message, partial, at, false)
 }
 
+// SetRollbackMessage gives a rolled-back plan VM the roll back's newer words.
+func (r *mbRunner) SetRollbackMessage(planName, newID, message string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, plan := range r.plans {
+		if !strings.EqualFold(plan.Name, planName) {
+			continue
+		}
+		for _, vm := range plan.VMs {
+			if vm.RolledBack != nil && newID != "" && strings.EqualFold(vm.RolledBack.NewID, newID) && vm.RolledBack.Message != message {
+				vm.RolledBack.Message = message
+				_ = r.saveLocked()
+			}
+		}
+	}
+}
+
 // markRolledBackLocked marks the plan VM; with onlyNew it leaves a VM that
 // already carries a rollback (or Migrate again) as it is.
 func (r *mbRunner) markRolledBackLocked(planName, newID, newName, host, message string, partial bool, at time.Time, onlyNew bool) bool {

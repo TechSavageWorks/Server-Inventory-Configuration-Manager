@@ -256,6 +256,10 @@ func (a *application) handleRollback(response http.ResponseWriter, request *http
 				started.OutOfPlan = !runner.PlanHasNew(started.Plan, started.New.ID)
 			}
 			ended := rbRun(ctx, started, options, &rbWindowsOps{a: a}, log)
+			watch := rbAnswerWatched(ended)
+			if watch {
+				ended.Message = rbAnswerMessage(ended.Message, rbAnswerStarting)
+			}
 			if started.New.Kind == "hyperv" && ended.State == rbStateFailed {
 				a.fixups.Release(started.New.ID, true)
 			} else if started.New.Kind == "hyperv" {
@@ -304,6 +308,9 @@ func (a *application) handleRollback(response http.ResponseWriter, request *http
 			}
 			a.mu.Unlock()
 			a.rbRefresh()
+			if watch {
+				go a.rbWatchAnswer(ended)
+			}
 		}()
 		writeJSON(response, http.StatusAccepted, map[string]any{"ok": true})
 	default:
@@ -545,6 +552,52 @@ func (o *rbWindowsOps) RenameSource(ctx context.Context, rec *rbRecord, log func
 	}
 	defer func() { options.Password = "" }()
 	return vmUnmarkSource(ctx, options, rec.Source.VMID, rec.Source.NameRecord, log)
+}
+
+// rbReadAnswer reads whether the system of an old VM answers its host.
+func (a *application) rbReadAnswer(ctx context.Context, rec *rbRecord) (string, error) {
+	if rec.Source.Kind == "vmware" {
+		options, err := (&rbWindowsOps{a: a}).vsphere(rec)
+		if err != nil {
+			return "", err
+		}
+		defer func() { options.Password = "" }()
+		reads, err := vmReadOldVMs(ctx, options, []string{rec.Source.VMID}, nil)
+		read, err := mbDownRead(reads, rec.Source.VMID, err)
+		if err != nil {
+			return "", err
+		}
+		return rbAnswerOf(read.PowerState, read.Heartbeat), nil
+	}
+	state, err := a.hypervSourceHostNow(ctx, rec, nil).State(ctx, rec.Source.VMID)
+	if err != nil {
+		return "", err
+	}
+	return rbAnswerOf(state.PowerState, state.Heartbeat), nil
+}
+
+// rbWatchAnswer looks whether the system of a rolled back old VM answers and
+// says so on the roll back and in its plan (rollback_answer.go).
+func (a *application) rbWatchAnswer(rec rbRecord) {
+	a.mu.Lock()
+	store := a.rbStoreLocked()
+	a.mu.Unlock()
+	rbWatch(func() (string, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		return a.rbReadAnswer(ctx, &rec)
+	}, time.Sleep, time.Now, func(answer string) bool {
+		saved, err := store.Update(rec.ID, func(r *rbRecord) error { return rbSetAnswer(r, &rec, answer) })
+		if err != nil {
+			return false
+		}
+		a.vmwareLogFor(rec.Name, "Roll back %s: %s.", rec.Name, rbOldVMNow(saved.Message))
+		if runner, _ := a.mbRunner(); runner != nil && saved.Plan != "" {
+			runner.SetRollbackMessage(saved.Plan, saved.New.ID, saved.Message)
+		}
+		a.rbRefresh()
+		return true
+	})
 }
 
 func (o *rbWindowsOps) StartSource(ctx context.Context, rec *rbRecord, log func(string)) error {
