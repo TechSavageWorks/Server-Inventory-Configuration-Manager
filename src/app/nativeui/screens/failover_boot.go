@@ -784,7 +784,7 @@ func (b *bootHere) openPerm() {
 	w.numsBox.Hidden = true
 	w.tick = ui.NewConfirmTick("", func(bool) { w.sync() })
 	w.tick.TypedLabel = "Type the target server's name to confirm"
-	w.why = formHelp("")
+	w.why = actWhy()
 	w.why.MinLines = 1
 	w.status = formHelp("")
 	w.status.Hidden = true

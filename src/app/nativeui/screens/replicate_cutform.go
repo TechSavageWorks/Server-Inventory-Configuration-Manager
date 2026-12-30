@@ -340,8 +340,7 @@ func (w *cutWin) build(j RpJob) {
 	atF := formField("At (this computer's time), only to schedule", w.at)
 	w.tick = ui.NewConfirmTick("I understand cutover stops the listed services on the server and, if the job is set to, shuts it down", func(bool) { w.sync() })
 	w.rdy = ui.VBox(6)
-	w.why = formHelp("")
-	w.why.MinLines = 1
+	w.why = actWhy()
 	w.iso = formHelp("")
 	w.status = ui.Text("", 12, ui.WeightNormal, ui.ToneMuted)
 	w.status.Wrap, w.status.Hidden = true, true

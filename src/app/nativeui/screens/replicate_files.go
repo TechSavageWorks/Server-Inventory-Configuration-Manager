@@ -152,7 +152,7 @@ func (e *rpEditor) buildFiles() {
 	f.realtime, f.rtNote = optFold("Real-time copy", "Not checked", f.fillRealtime)
 	f.network, f.netNote = optFold("Network adapters at cutover", "Automatic", f.fillNetwork)
 	more := ui.VBox(8, f.realtime.box, f.network.box)
-	f.why = formHelp("")
+	f.why = inked(formHelp(""), "#7a5410")
 
 	f.box = ui.VBox(10, f.readStatus, subhead("Where each drive's files go"), help, srcRow, f.sign.box, acct, f.table, actions, f.watchHint, more, f.why)
 	f.box.Hidden = true
@@ -883,10 +883,6 @@ func (f *rpFiles) render() {
 		}
 	}
 	f.why.Text, f.why.Hidden = why, why == ""
-	f.why.Tone = ui.ToneMuted
-	if st.Error != "" && why == st.Error {
-		f.why.Tone = ui.ToneBad
-	}
 }
 
 // destSelect is a drive's Goes to: the target's volumes (with their free

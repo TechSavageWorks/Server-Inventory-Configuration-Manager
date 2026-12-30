@@ -106,7 +106,7 @@ func (r *Replicate) openUninstall(id string) *unWin {
 	w.logBox = lightLogPane("Log", r.api, func() *ui.Ctx { return r.ctx }, r.onUI)
 	w.prog = ui.VBox(8, stepRow, &progressBar{}, w.logBox.box)
 	w.res = ui.VBox(8)
-	w.why = formHelp("")
+	w.why = actWhy()
 	w.goB = ui.PrimaryButton("Uninstall agent", w.start)
 	w.stopB = ui.SecondaryButton("Stop", "", func() {
 		go func() {

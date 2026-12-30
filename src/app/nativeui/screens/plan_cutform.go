@@ -149,8 +149,7 @@ func (j *Jobs) openPlanCutover(x *ui.Ctx, rows []JobRow) *planCutWin {
 	} else {
 		typedAs(w.tick, names[ids[0]], "Type the plan name to confirm")
 	}
-	w.why = formHelp("")
-	w.why.Tone, w.why.MinLines = ui.ToneWarn, 1
+	w.why = actWhy()
 	w.status = ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
 	w.status.Wrap, w.status.Hidden = true, true
 	w.now = ui.PrimaryButton("Cut over now", func() { w.ask(time.Time{}) })

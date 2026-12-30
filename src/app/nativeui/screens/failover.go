@@ -197,7 +197,7 @@ func (f *CopiesFailover) build() {
 	f.tick = ui.NewConfirmTick("", func(bool) { f.sync() })
 	f.tick.TypedLabel = "Type the VM name to confirm"
 	f.startBtn = ui.PrimaryButton("Create the VM", f.askStart)
-	f.why = formHelp("")
+	f.why = inked(formHelp(""), "#7a5410")
 	f.why.MinLines = 1
 	btnRow := ui.HBox(0, f.startBtn, ui.Spacer())
 	// Each row stands 8 px under the one before, a note 10 px.

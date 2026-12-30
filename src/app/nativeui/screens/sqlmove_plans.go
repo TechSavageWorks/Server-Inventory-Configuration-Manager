@@ -1185,8 +1185,7 @@ func (s *SqlMove) openCut(planID, act string) {
 	tick := ui.NewConfirmTick(sqUnderstand(act, p, names), nil)
 	typedAs(tick, strconv.Itoa(n), countLabel(n, "databases"))
 	tick.Hidden = ui.ConfirmStyle == "none" || ui.ConfirmStyle == "prompt"
-	why := bodyText("", 14, ui.WeightNormal, "#7a5410")
-	why.MinLines = 1
+	why := actWhy()
 	status := formHelp("")
 	status.Hidden = true
 	run := ui.PrimaryButton(map[string]string{"cutover": "Cut over now", "schedule": "Schedule cutover", "rollback": "Roll back"}[act], nil)

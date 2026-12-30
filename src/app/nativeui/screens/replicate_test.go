@@ -1177,6 +1177,7 @@ func TestReplicateJobLog(t *testing.T) {
 }
 
 func TestReplicateJobDetails(t *testing.T) {
+	nativeuitest.LoadIcons(t)
 	r, api, u, q := newRpTest(t)
 	r.ctx = &u.Ctx
 	was := ui.Motion.Setting
@@ -1225,6 +1226,11 @@ func TestReplicateJobDetails(t *testing.T) {
 	for _, want := range []string{"Run a refresh pass now", "Accept for now…", "Withdraw", "Check before cutover", "Open verification…", "Write closeout reports", "Record its controller"} {
 		if findButtonUI(u, want) == nil {
 			t.Fatalf("no %q button", want)
+		}
+	}
+	for label, icon := range map[string]string{"Open verification…": "open", "Write closeout reports": "report"} {
+		if b := findButtonUI(u, label); b.Icon != icon || !ui.HasIcon(icon) {
+			t.Errorf("%s: icon %q, the page shows %q", label, b.Icon, icon)
 		}
 	}
 	// The plan for the cutover stands with the checks.
@@ -1692,6 +1698,9 @@ func TestReplicateUninstall(t *testing.T) {
 	q.drain(func() bool { return false })
 	if !w.goB.Disabled {
 		t.Fatal("Uninstall must wait for the tick box")
+	}
+	if w.why.ColorFn == nil || w.why.ColorFn(&u.Ctx) != actWhy().ColorFn(&u.Ctx) {
+		t.Error("what the window waits for is in the page's amber")
 	}
 	w.tick.Checked = true
 	w.sign.current, w.sign.picked = true, true

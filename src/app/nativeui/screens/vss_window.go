@@ -233,8 +233,7 @@ func OpenVSSWindow(x *ui.Ctx, api API, onUI func(func()), relayout func(), agent
 	w.remList = ui.VBox(7)
 	w.remBox = vssSec(ui.VBox(6, vssCountsTitle("Checks needed after cutover"), w.remList))
 	w.tick = ui.NewConfirmTick("", func(bool) { w.sync(); w.relayout() })
-	w.why = ui.Text("", 12, ui.WeightNormal, ui.ToneMuted)
-	w.why.Wrap, w.why.MinLines = true, 1
+	w.why = actWhy()
 	w.status = ui.Text("", 12, ui.WeightNormal, ui.ToneMuted)
 	w.status.Wrap = true
 	w.apply = ui.PrimaryButton("Apply selected changes", w.doApply)

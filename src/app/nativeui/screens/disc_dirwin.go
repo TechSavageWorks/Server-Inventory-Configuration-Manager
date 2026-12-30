@@ -482,8 +482,7 @@ func (d *Directory) openFix(r DxSource, offer *DxOffer, record *DxRecord) {
 	w.tick = ui.NewConfirmTick("", nil)
 	w.tick.OnChange = func(bool) { w.sync() }
 	w.tick.Hidden = true
-	w.why = formHelp("")
-	w.why.Wrap = true
+	w.why = actWhy()
 	kids = append(kids, pr, w.preview, w.tick, w.why)
 	w.apply = ui.PrimaryButton("Apply changes", w.applyGo)
 	cancel := ui.SecondaryButton("Cancel", "", nil)

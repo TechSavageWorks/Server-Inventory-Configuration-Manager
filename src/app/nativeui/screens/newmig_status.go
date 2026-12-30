@@ -616,4 +616,8 @@ func actWho(names string) ui.Widget {
 }
 
 // actWhy is .fv-why: what an open window still waits for.
-func actWhy() *ui.Label { return bodyText("", 13, ui.WeightNormal, "#7a5410") }
+func actWhy() *ui.Label {
+	l := bodyText("", 14, ui.WeightNormal, "#7a5410")
+	l.MinLines = 1
+	return l
+}

@@ -260,7 +260,7 @@ func (r *Replicate) readinessCard(agent, id string, done bool, say func(string, 
 		}
 	}
 	var closeout *ui.Button
-	closeout = ui.SecondaryButton("Write closeout reports", "", func() {
+	closeout = ui.SecondaryButton("Write closeout reports", ui.IconFor("Write closeout reports"), func() {
 		closeout.Disabled = true
 		say("Writing the closeout reports...", false)
 		go func() {
@@ -282,7 +282,7 @@ func (r *Replicate) readinessCard(agent, id string, done bool, say func(string, 
 		}()
 	})
 	closeout.Tooltip = "Write the technical migration record and a separate client summary from this job's history, approvals, exceptions and measured outage."
-	open := ui.SecondaryButton("Open verification…", "", func() { r.openVerification(agent, id, "tests") })
+	open := ui.SecondaryButton("Open verification…", ui.IconFor("Open verification…"), func() { r.openVerification(agent, id, "tests") })
 	card := ivCard("Cutover readiness", outer)
 	rows := ui.VBox(0)
 	q := &rpcoSum{r: r, agent: agent, job: id, box: rows, ready: true, post: done}
