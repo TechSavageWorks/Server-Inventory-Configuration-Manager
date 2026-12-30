@@ -410,3 +410,38 @@ func TestARollBackShowsItsCleanUpAsRunning(t *testing.T) {
 		t.Fatalf("not started: %s", got)
 	}
 }
+
+// An old VM that ran again after its cutover is not called unchanged (lab,
+// 2026-12-29).
+func TestRollbackSaysThatTheOldVMRanAgain(t *testing.T) {
+	store := &rbStore{path: filepath.Join(t.TempDir(), "rollback.json")}
+	rec := rbSample()
+	rec.Source.Kind, rec.Source.Server = "hyperv", "hv01.example.com"
+	rec.CutoverAt = time.Now().Add(-3 * time.Hour)
+	if !strings.Contains(rbWindow(rec), "off and unchanged") || strings.Contains(rbDataWarning(rec, time.Now()), "ran again") {
+		t.Fatal(rbWindow(rec), rbDataWarning(rec, time.Now()))
+	}
+	if err := store.Add(rec); err != nil {
+		t.Fatal(err)
+	}
+	if rbOldVMRan(store, "APP01", "another", time.Now()) || rbOldVMRan(store, "APP01", "vm-42", rec.CutoverAt.Add(-time.Minute)) {
+		t.Fatal("another VM, or a read before the cutover, counted")
+	}
+	if !rbOldVMRan(store, "APP01", "vm-42", time.Now()) {
+		t.Fatal("not recorded")
+	}
+	list, err := store.List()
+	if err != nil || len(list) != 1 {
+		t.Fatal(list, err)
+	}
+	if text := rbWindow(list[0]) + rbDataWarning(list[0], time.Now()); strings.Contains(text, "unchanged") || !strings.Contains(text, "The old VM ran again after the cutover, last seen ") {
+		t.Fatal(text)
+	}
+	// A roll back starts the old VM itself.
+	if _, err := store.Update(list[0].ID, func(r *rbRecord) error { r.State = rbStateDone; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if rbOldVMRan(store, "APP01", "vm-42", time.Now()) {
+		t.Fatal("counted after a roll back")
+	}
+}

@@ -93,6 +93,9 @@ type rbSource struct {
 	// StartHeld is set when the cutover stopped the old Hyper-V VM from
 	// starting with its host (rule 634); starting it puts that back.
 	StartHeld bool `json:"startHeld,omitempty"`
+	// RanAt is when the old VM was last seen running after the cutover: it
+	// is no longer as the cutover left it.
+	RanAt *time.Time `json:"ranAt,omitempty"`
 	// Agent and Job name an agent replication job (kind agent).
 	Agent    string   `json:"agent,omitempty"`
 	Job      string   `json:"job,omitempty"`
@@ -251,7 +254,39 @@ const rbDCWarning = "This is a domain controller. Starting the old copy after th
 
 // rbDataWarning is shown before every rollback.
 func rbDataWarning(rec rbRecord, now time.Time) string {
-	return fmt.Sprintf("Anything written on the new %s since the cutover %s (%s ago) is not on the old one. Users' changes, mail, database rows and files saved there since then are left on the new VM's disks and must be copied back by hand.", vmNonEmpty(rec.New.Name, rec.Name), uiWhen(rec.CutoverAt), rbAge(now.Sub(rec.CutoverAt)))
+	return fmt.Sprintf("Anything written on the new %s since the cutover %s (%s ago) is not on the old one. Users' changes, mail, database rows and files saved there since then are left on the new VM's disks and must be copied back by hand.", vmNonEmpty(rec.New.Name, rec.Name), uiWhen(rec.CutoverAt), rbAge(now.Sub(rec.CutoverAt))) + rbRanText(rec)
+}
+
+// rbRanText says that the old VM ran again after the cutover.
+func rbRanText(rec rbRecord) string {
+	if rec.Source.RanAt == nil {
+		return ""
+	}
+	return " The old VM ran again after the cutover, last seen " + uiWhen(*rec.Source.RanAt) + ": what was saved on it in that time is still there, and not on the new one."
+}
+
+// rbUnchanged is how the old VM has to stay for a roll back.
+func rbUnchanged(rec rbRecord) string {
+	if rec.Source.RanAt == nil {
+		return "off and unchanged"
+	}
+	return "with its disks"
+}
+
+// rbOldVMRan records an old VM that was seen running after its cutover. It
+// answers whether a record changed. A roll back starts the old VM itself, so
+// only a cutover nobody rolled back counts.
+func rbOldVMRan(store *rbStore, name, vmID string, at time.Time) bool {
+	list, err := store.List()
+	if err != nil {
+		return false
+	}
+	rec := rbLatestFor(list, name)
+	if rec == nil || !strings.EqualFold(rec.Source.VMID, vmID) || rec.State != rbStateReady || !at.After(rec.CutoverAt) {
+		return false
+	}
+	_, err = store.Update(rec.ID, func(r *rbRecord) error { at = at.UTC(); r.Source.RanAt = &at; return nil })
+	return err == nil
 }
 
 func rbAge(d time.Duration) string {
@@ -270,15 +305,15 @@ func rbAge(d time.Duration) string {
 func rbWindow(rec rbRecord) string {
 	switch rec.Source.Kind {
 	case "vmware":
-		text := "Roll back works as long as the old VM stays in " + vmNonEmpty(rec.Source.Server, "vCenter") + " with its disks: it is off and unchanged. It ends when the old VM is deleted, removed from the inventory, or its datastore or host is reused."
+		text := "Roll back works as long as the old VM stays in " + vmNonEmpty(rec.Source.Server, "vCenter") + " with its disks" + map[bool]string{true: ": it is off and unchanged"}[rec.Source.RanAt == nil] + ". It ends when the old VM is deleted, removed from the inventory, or its datastore or host is reused."
 		if rec.RollingHost != "" {
 			text += " This plan rebuilds " + rec.RollingHost + ", the old VM's host: once that host is removed from " + vmNonEmpty(rec.Source.Server, "vCenter") + " or rebuilt, or its storage is reused, the old VM is gone and only the steps for a rolling conversion are left."
 		}
 		return text
 	case "hyperv":
-		return "Roll back works as long as the old VM stays on " + vmNonEmpty(rec.Source.Server, "the source Hyper-V host") + ", off and unchanged. It ends when the old VM or its disks are deleted, or the host is rebuilt."
+		return "Roll back works as long as the old VM stays on " + vmNonEmpty(rec.Source.Server, "the source Hyper-V host") + ", " + rbUnchanged(rec) + ". It ends when the old VM or its disks are deleted, or the host is rebuilt."
 	case vmSourceProxmox, vmSourceKVM, vmSourceNutanix, vmSourceHyperCore:
-		return "Roll back works as long as the old VM stays on " + vmNonEmpty(rec.Source.Server, "its host") + ", off and unchanged. It ends when the old VM or its disks are deleted, or the host is rebuilt."
+		return "Roll back works as long as the old VM stays on " + vmNonEmpty(rec.Source.Server, "its host") + ", " + rbUnchanged(rec) + ". It ends when the old VM or its disks are deleted, or the host is rebuilt."
 	case "agent":
 		return "Roll back works as long as the source server is kept: it was only stopped (or shut down) at the cutover. It ends when the server is rebuilt, wiped or retired."
 	}
