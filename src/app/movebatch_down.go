@@ -211,6 +211,29 @@ func mbDownUnread(d *mbDown) bool {
 	return d.State != mbDownOff && d.Problem == ""
 }
 
+// mbLeftoverGivenUp rewrites the new VM of a cutover that was given up: the
+// old VM is in use again, so the new one can only be removed, never used
+// (lab fault 317).
+func mbLeftoverGivenUp(vm *mbVM) {
+	lo := vm.Leftover
+	if lo == nil {
+		return
+	}
+	lo.FromCutover, lo.CreateError = false, ""
+	mbMarkAdoptable(vm, lo)
+	if lo.Ours {
+		lo.Why = "The cutover was given up and the old VM is in use again. The new VM " + lo.Name + " that it made is still on " + vmNonEmpty(lo.Host, "the Hyper-V host") + "."
+	}
+}
+
+// mbAwaitsSync says that vm migrates again after a roll back and was not
+// synced since: its copies still hold what the new VM wrote (lab fault 316).
+func mbAwaitsSync(vm *mbVM) bool {
+	return vm.Seeded && vm.State != mbDone && vm.RolledBack != nil && !vm.RolledBack.Again.IsZero() && vm.LastSync.Before(vm.RolledBack.Again)
+}
+
+const mbAwaitsText = "Its copies still hold what the new VM wrote until the first sync after Migrate again."
+
 // mbCopiesInUse says, after "X does not sync", why nobody may touch the
 // copies of vm now, or "". A new VM that runs on them has already changed
 // them, so a check would call a good copy damaged (rule 663).
@@ -399,6 +422,7 @@ func (r *mbRunner) startOld(target mbDownTarget, plan *mbPlan, vm *mbVM) {
 	} else {
 		row.Down, row.NeedsYou, row.CutoverFailed, row.Error = nil, nil, time.Time{}, ""
 		row.State = mbReadyOrWaiting(row)
+		mbLeftoverGivenUp(row)
 		row.Notes = append(row.Notes, uiWhen(r.now())+": the cutover was given up and the old VM was started again.")
 		r.logFor(row.Name, "The old VM was started again. Copies carry on; cut over again when you are ready.")
 	}

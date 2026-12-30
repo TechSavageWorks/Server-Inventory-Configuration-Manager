@@ -9791,6 +9791,18 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(f.opens.includes('planverify:p1|vm-a'),'the report opens by plan and VM: '+f.opens.join(','));
   assert.equal(await f.page.locator('[data-mp-verify="vm-a"]').count(),1,'a finished verification can be run again');
  }finally{await f.close();}});
+ await check('Migration plans: migrated again after a roll back, a VM waits for its first sync before Test, and a running cutover shows no buttons for the VM left before it (rule 665)',async()=>{const f=await fixture(browser);try{
+  const ago=m=>new Date(Date.now()-m*60000).toISOString(),vm={id:'vm-a',name:'APP01',wave:1,state:'ready',seeded:true,failures:0,lastSync:ago(90),nextSync:ago(-30),rolledBack:{at:ago(30),again:ago(5)}};
+  f.plans.plans=[{id:'p1',name:'Wave 1',server:'hv01',paused:false,settings:{syncMinutes:60,concurrency:2},throttle:'no limit',summary:{total:1,waiting:1,copying:0,ready:0,testing:0,scheduled:0,done:0,failed:0},vms:[vm]}];
+  await goPlanVms(f);const pane=f.page.locator('#asPane'),has=x=>f.page.waitForFunction(t=>document.querySelector('#asPane').textContent.includes(t),x,{timeout:15000});
+  await has('Its copies still hold what the new VM wrote');assert.equal(await f.page.locator('[data-mp-test]').count(),0,'no test of the new VM\'s own writes');
+  assert(!/In sync/.test(await pane.locator('.mp-chip').first().textContent()),await pane.textContent());
+  vm.lastSync=ago(1);await has('test it, then cut over');assert.equal(await f.page.locator('[data-mp-test="vm-a"]').count(),1,'tested as before once it was synced');
+  vm.leftover={found:ago(1),id:'n-1',name:'APP01',host:'HV02',state:'Off',ours:true,canClean:true,adoptable:true,why:'The new VM APP01 is still on HV02.'};
+  await f.page.waitForSelector('#asPane [data-lo-clean]',{timeout:15000});vm.state='cutting';
+  await f.page.waitForFunction(()=>!document.querySelector('[data-lo-clean],[data-lo-adopt],[data-lo-check]'),null,{timeout:15000});
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('Migration plans: a VM an earlier cutover left is recognised, explained in one line and cleaned up with one confirmation before the cutover runs again',async()=>{const f=await fixture(browser);try{
   f.plans.plans=[{id:'p1',name:'Wave 1',server:'vc01.example.com',paused:false,settings:{syncMinutes:60,concurrency:2},throttle:'no limit',summary:{total:1,waiting:0,copying:0,ready:1,testing:0,scheduled:0,done:0,failed:0},vms:[
    {id:'vm-a',name:'SQL01',wave:1,state:'ready',seeded:true,failures:0,leftover:{found:new Date().toISOString(),id:'aaaaaaaa-1111-2222-3333-444444444444',name:'SQL01',host:'HV02',state:'Off',ours:true,canClean:true,why:'An earlier cutover left the Hyper-V VM SQL01 (off, made 2026-11-30 22:17) on HV02, so this cutover did not start and nothing was changed.',detail:'It is this application\'s own VM: its notes say this application moved it, and its disks are this plan\'s copies.'}}]}];

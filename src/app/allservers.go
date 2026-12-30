@@ -1059,6 +1059,11 @@ func asPlanRow(plan mbPlanView, vm mbVMView, now time.Time) asRow {
 		if plan.Blocked != "" {
 			row.Reason += " " + plan.Blocked
 		}
+	case mbAwaitsSync(&vm.mbVM):
+		row.State, row.Reason = asBehind, mbAwaitsText+" Test it after that."
+		if plan.Blocked != "" {
+			row.Reason += " " + plan.Blocked
+		}
 	case plan.Blocked != "":
 		// A plan that can't copy is not kept in sync (rule 501). The first
 		// minutes after a start are left for the hosts to be read again.
@@ -1078,6 +1083,9 @@ func asPlanRow(plan mbPlanView, vm mbVMView, now time.Time) asRow {
 	if row.State == asRolledBack && rbHalfDone(vm.RolledBack.Partial, vm.RolledBack.Message) {
 		row.StateText = asHalfBack
 	}
+	if row.State == asBehind && mbAwaitsSync(&vm.mbVM) {
+		row.StateText = "Waits for its sync"
+	}
 	if row.State == asBehind && plan.Blocked != "" {
 		row.StateText = "Not copying"
 	}
@@ -1094,7 +1102,7 @@ func asPlanRow(plan mbPlanView, vm mbVMView, now time.Time) asRow {
 		} else {
 			acts = append(acts, asActPause)
 		}
-		if vm.Test == nil && vm.State == mbReady && mbCopiesInUse(&vm.mbVM) == "" {
+		if vm.Test == nil && vm.State == mbReady && mbCopiesInUse(&vm.mbVM) == "" && !mbAwaitsSync(&vm.mbVM) {
 			acts = append(acts, asActTest)
 		}
 		if vm.Test != nil && !vm.Test.Ending {
