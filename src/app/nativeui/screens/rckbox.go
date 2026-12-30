@@ -86,7 +86,7 @@ func (j *Jobs) rckBox(r JobRow) ui.Widget {
 		box.Children = append(box.Children, mvTopPx(4, rckTable(run)))
 	}
 	var row []ui.Widget
-	if act == nil && !queued && can && !v.isDown() {
+	if act == nil && !queued && can && !v.isDown() && v.Leftover == nil && !v.awaitsSync() {
 		label := "Run replica check now"
 		if last != nil {
 			label = "Run the replica check again"

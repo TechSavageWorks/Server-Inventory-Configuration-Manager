@@ -38,10 +38,14 @@ func (j *Jobs) planBody(r JobRow) []ui.Widget {
 	return out
 }
 
-// pastCutover is a VM that is cut over and shown as such. A note about a VM
-// in the way never hides a roll back that did not finish (fault 323).
-func (j *Jobs) pastCutover(v *PlanVMMore) bool {
-	return v.State == "done" && !v.isRolledBack() && (v.Leftover == nil || j.after.backOpen(v.Name))
+// pastCutover is a VM that is cut over and shown as such, whatever an old
+// note about a VM in the way says (rule 668).
+func (v *PlanVMMore) pastCutover() bool { return v.State == "done" && !v.isRolledBack() }
+
+// inTheWay is a VM that a VM of its name on the new host holds up: nothing
+// is copied, tested or cut over beside it (rule 668).
+func (v *PlanVMMore) inTheWay() bool {
+	return v.Leftover != nil && v.Leftover.Step == "" && v.State != "done" && v.State != "cutting" && v.State != "copying"
 }
 
 // planMain is mpStateCell without its row of actions, which Jobs shows in
@@ -50,7 +54,7 @@ func (j *Jobs) planMain(r JobRow) []ui.Widget {
 	p, v := j.planVM(r)
 	main := []ui.Widget{&trackLine{States: planTrackStates(v, p, j.after), Next: planNext(v, p, j)}}
 	rolled := v.RolledBack != nil && !when(v.RolledBack.Again)
-	if j.pastCutover(v) {
+	if v.pastCutover() {
 		if b := j.unsureBox(v.Name); b != nil {
 			main = append(main, b)
 		}

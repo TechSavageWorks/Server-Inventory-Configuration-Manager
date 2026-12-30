@@ -358,6 +358,11 @@ func planTrackStates(v *PlanVMMore, p *PlanMore, a *AfterCutover) []string {
 		if v.Down.off() && !v.Down.newRuns() && !v.Down.newMaybe() {
 			st[3] = trkFailed
 		}
+	} else if v.inTheWay() {
+		if v.Seeded {
+			st[1] = trkWarn
+		}
+		st[3] = pick(failed && v.Seeded, trkFailed)
 	}
 	return st
 }

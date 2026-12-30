@@ -60,7 +60,7 @@ func diagOffered(v *PlanVMMore, after *AfterCutover) bool {
 	if v.Diag != nil {
 		return true
 	}
-	if v.State == "done" && v.Leftover == nil && !v.isRolledBack() && after != nil {
+	if v.pastCutover() && after != nil {
 		for _, f := range after.Fixups {
 			if strings.EqualFold(f.VM, v.Name) && (f.State == "done" || f.State == "warning" || f.State == "running") {
 				return false

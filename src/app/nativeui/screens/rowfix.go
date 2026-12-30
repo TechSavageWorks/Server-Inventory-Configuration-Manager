@@ -73,7 +73,7 @@ func (j *Jobs) planFix(r JobRow) (string, func()) {
 		}
 		return "", nil
 	}
-	if j.pastCutover(v) {
+	if v.pastCutover() {
 		return j.acFix(r)
 	}
 	if v.CutoverBlocked != "" && (p.Paused || v.Paused) {
@@ -113,7 +113,7 @@ func (j *Jobs) planFix(r JobRow) (string, func()) {
 	if v.Error == "" || noRoom || v.isDown() && v.Down.Interrupted || v.Leftover != nil && v.Leftover.FromCutover && v.Leftover.CreateError != "" {
 		return "", nil
 	}
-	retry := v.State == "failed" && !v.isDown() && v.Test == nil && v.Method != "offline"
+	retry := v.State == "failed" && !v.isDown() && v.Leftover == nil && v.Test == nil && v.Method != "offline"
 	if e := ErrorExplain(v.Error); e != nil && !(e.Fix == "retry" && !retry) && !(e.Fix == "leftover" && v.Leftover != nil) {
 		if run := j.errFix(r, e.Fix); run != nil {
 			return e.FixText, run

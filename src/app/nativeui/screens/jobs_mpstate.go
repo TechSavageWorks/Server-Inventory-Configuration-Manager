@@ -171,11 +171,6 @@ func (j *Jobs) planStateLines(r JobRow) []ui.Widget {
 		return nil
 	}
 	if v.State == "done" {
-		// A cut-over VM whose old copy still stands in the way.
-		if v.Leftover != nil {
-			r.Leftover = v.Leftover
-			return []ui.Widget{j.leftoverBox(r, false)}
-		}
 		return nil
 	}
 	var out []ui.Widget
@@ -336,7 +331,7 @@ func (j *Jobs) planStateLines(r JobRow) []ui.Widget {
 		out = append(out, tb)
 	}
 	if v.Error != "" && !placing && !(v.isDown() && v.Down.Interrupted) && !(v.Leftover != nil && v.Leftover.FromCutover && v.Leftover.CreateError != "") {
-		can := v.State == "failed" && !v.isDown() && v.Test == nil && v.Method != "offline"
+		can := v.State == "failed" && !v.isDown() && v.Leftover == nil && v.Test == nil && v.Method != "offline"
 		fail, fixed := j.planFail(r, v.Error, can)
 		out = append(out, fail...)
 		var acts []ui.Widget

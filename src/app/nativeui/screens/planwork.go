@@ -470,7 +470,7 @@ func PlanRowHint(v PlanVMMore, p *PlanMore, after *AfterCutover, now time.Time) 
 		text, tone = downHint(v.Down)
 		return text, tone, ""
 	}
-	if v.Leftover != nil {
+	if v.Leftover != nil && v.State != "done" {
 		return "A VM is in the way", "bad", ""
 	}
 	if v.State == "failed" && v.Error != "" {
@@ -565,6 +565,9 @@ func planTrackWords(v PlanVMMore, p *PlanMore, now time.Time) (short, next strin
 	if v.isDown() {
 		short, _ = downHint(v.Down)
 		return short, downNext(v.Down)
+	}
+	if v.inTheWay() {
+		return "A VM is in the way", "Nothing is copied while a VM named " + v.Name + " is on the Hyper-V host. Next: settle that below."
 	}
 	switch v.State {
 	case "failed":
