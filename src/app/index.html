@@ -36938,6 +36938,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // the facts the row leaves out.
   var asPaneKey='',asPickedAnew='';
   // The row picked because the last one is gone is shown, wherever the list was left.
+  // The row the details are about, in view: after a filter is cleared it can be anywhere in the longer list.
+  function asShowRow(){var tr=byId('asRows').querySelector('tr.dp-selected');if(tr){dockReveal(tr);}}
   function asShowPicked(){if(!asPickedAnew||asPickedAnew!==asPaneKey){return;}var tr=byId('asRows').querySelector('tr.dp-selected');if(tr){tr.scrollIntoView({block:'nearest'});}}
   // asMpVm: the Migration plans record of a plan row (its plan and VM), loading the plans when none are read yet.
   function asMpVm(r){if(!r||r.kind!=='plan'){return null;}if(!mpState){if(typeof mpLoad==='function'&&Date.now()-mpLastPoll>2000){mpLoad();}return null;}var p=vmArr(mpState.plans).filter(function(x){return x.id===r.plan;})[0];var v=p&&vmArr(p.vms).filter(function(x){return x.id===r.vm;})[0];if(!(p&&v)&&typeof mpLoad==='function'&&Date.now()-mpLastPoll>2000){mpLoad();}return p&&v?{p:p,v:v}:null;}
@@ -38460,7 +38462,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   byId('asJobFolder').addEventListener('input',asFormSync);
   byId('asSummary').addEventListener('click',function(e){var b=e.target.closest('[data-as-filter]');if(b){asSetFilter(b.getAttribute('data-as-filter'));}});
   byId('asSelCount').addEventListener('click',function(e){if(e.target.closest('[data-as-drophidden]')){asSelected().forEach(function(r){if(!asMatches(r)){delete asChosen[r.key];}});renderAs();}});
-  byId('asFilterBar').addEventListener('click',function(e){if(e.target.closest('[data-as-showall]')){asPlanPick=null;asFilter='';asMethodFilter='';asText='';byId('asSearch').value='';byId('asMethod').value='';var sf=byId('asStateFilter');if(sf){sf.value='';sf.classList.remove('has-filter');}if(custFilterValue){custSetFilter('');}else{renderAs();}}});
+  byId('asFilterBar').addEventListener('click',function(e){if(e.target.closest('[data-as-showall]')){asPlanPick=null;asFilter='';asMethodFilter='';asText='';byId('asSearch').value='';byId('asMethod').value='';var sf=byId('asStateFilter');if(sf){sf.value='';sf.classList.remove('has-filter');}if(custFilterValue){custSetFilter('');}else{renderAs();}asShowRow();}});
   byId('asSearch').addEventListener('input',function(){asText=trimText(this.value);renderAs();});
   byId('asMethod').addEventListener('change',function(){asMethodFilter=this.value;renderAs();});
   byId('asSelectBy').addEventListener('change',function(){

@@ -11820,6 +11820,12 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#asSummary [data-as-filter="bucket:attention"]').click();await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr').length===1);
   assert.equal(await f.page.locator('#asPane .as-reason').textContent(),'The last round failed: the receiver went away & stopped answering.','reasons are text');
   await f.page.locator('#asFilterBar [data-as-showall]').click();await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr').length===7);
+  // Clearing a filter keeps the row the details are about in view.
+  {const view=f.page.viewportSize();await f.page.setViewportSize({width:1024,height:600});const last=f.page.locator('#asRows tr[data-dp-id]').last(),key=await last.getAttribute('data-dp-id'),name=(await last.locator('.as-name').textContent()).trim();
+   await f.page.locator('#asSearch').fill(name);await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr').length===1);await f.page.locator('#asRows .as-name').click();
+   await f.page.locator('#asFilterBar [data-as-showall]').click();await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr').length===7);
+   assert(await f.page.evaluate(k=>{const r=document.querySelector('#asRows tr[data-dp-id="'+CSS.escape(k)+'"]').getBoundingClientRect(),p=document.querySelector('#asPane').getBoundingClientRect(),h=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return !!h&&!!h.closest('tr')&&h.closest('tr').getAttribute('data-dp-id')===k;},key),'the row the details are about is in view');
+   await f.page.setViewportSize(view);await f.page.locator('#asRows tr[data-as-key="job:a2|j2"] .as-name').click();}
   assert((await f.page.locator('#asRows tr[data-as-key="plan:p1|vm-11"] [data-dp-pct]').textContent()).includes('100 MB/s'),'speed is stacked under the bar in the row');
   assert.equal(await f.page.locator('#asRows tr[data-as-key="plan:p1|vm-11"] [role="progressbar"]').getAttribute('aria-valuenow'),'40');
   // A cutover reading its new disks back fills Progress with the read-back, like the copy before it.
