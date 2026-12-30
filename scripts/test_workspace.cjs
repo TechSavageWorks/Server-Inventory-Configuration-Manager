@@ -8616,8 +8616,18 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>/Not enough space for the VM configuration: C:\\ has .* free, .*ProgramData/.test(document.querySelector('#nwStep').textContent),null,{timeout:15000});
   // Read again in Where fills an empty folder in beside the disks.
   await f.page.locator('#nwStep [data-nw-step="1"]',{hasText:'Choose the folder in Where'}).first().click();assert.equal(await f.page.locator('#nwVMFolder').inputValue(),'');
-  await f.page.locator('#nwHvReread').click();f.state.vmware.hvRemote=Object.assign({},f.state.vmware.hvRemote,{serial:2});
-  await f.page.waitForFunction(()=>(document.querySelector('#nwVMFolder')||{}).value==='D:\\Hyper-V\\VMs',null,{timeout:15000});
+  const cfg=()=>f.page.locator('#nwVMFolder').inputValue(),read=(serial,cFree)=>{const h=f.state.vmware.hvRemote;f.state.vmware.hvRemote=Object.assign({},h,{serial,info:Object.assign({},h.info,{volumes:h.info.volumes.filter(v=>v.path!=='T:\\').concat([{path:'T:\\',label:'',freeBytes:1099511627776,totalBytes:4398046511104,csv:false}]).map(v=>v.path==='C:\\'?Object.assign({},v,{freeBytes:cFree}):v)})});};
+  const becomes=v=>f.page.waitForFunction(x=>(document.querySelector('#nwVMFolder')||{}).value===x,v,{timeout:15000});
+  read(2,0);await becomes('D:\\Hyper-V\\VMs');
+  // With room on C: the host's default is right again, on the drive picked by hand too (tools lab, 3.6.157).
+  read(3,99999999999);await becomes('');await f.page.locator('[data-nw-volume="T:\\\\"]').click();assert.equal(await cfg(),'');
+  // Read again fills nothing from the old read, and the new read fills it in beside the disks as they are now.
+  const n=f.vmwareCalls.filter(c=>c.action==='hvremote/connect').length;await f.page.locator('#nwHvReread').click();
+  for(let i=0;i<100&&f.vmwareCalls.filter(c=>c.action==='hvremote/connect').length===n;i++){await f.page.waitForTimeout(50);}
+  assert.equal(await cfg(),'');read(4,0);await becomes('T:\\Hyper-V\\VMs');
+  assert.equal(await f.page.locator('#nwCopyRoot').inputValue(),'T:\\Hyper-V\\Migrations');
+  // A folder typed by hand stays.
+  await f.page.locator('#nwVMFolder').fill('D:\\My VMs');read(5,0);await f.page.waitForTimeout(2500);assert.equal(await cfg(),'D:\\My VMs');
   assert.deepEqual(f.errors,[]);
  }finally{await f.close();}});
  await check('New migration: Review knows the free space of every drive of this Hyper-V host (rule 658)',async()=>{const f=await fixture(browser);try{
@@ -8625,7 +8635,10 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   const drive=(path,freeBytes)=>({path,label:'',freeBytes,totalBytes:4398046511104,csv:false}),big=2199023255552,store={known:true,vhdPath:'D:\\Hyper-V\\Disks',vmPath:'D:\\Hyper-V',clustered:false,volumes:[drive('D:\\Hyper-V\\Disks',big)],drives:[drive('C:\\',big),drive('D:\\',big),drive('S:\\',1395864371)],systemDrive:'C:',switches:['LAN']};
   f.state.vmware=Object.assign(vmwareIdle(),{status:'connected',server:'vc01.example.com',account:'administrator@vsphere.local',summary:vmwareSummaryFixture(),inventorySerial:1,canPrepare:true,hyperVHere:true,hostStorage:store});
   await goTool(f,'wizard');await f.page.locator('[data-nw-source="vms"]').click();await f.page.waitForSelector('#nwVmList [data-nw-pick]');await f.page.locator('[data-nw-pick="vm-app01"]').check();await f.page.locator('#nwNext').click();
+  // With the default drive full the VMs go beside the default disk folder, not into it (tools lab, 3.6.157).
+  store.drives[0].freeBytes=0;store.vmPath='C:\\HV-Config';await f.page.waitForTimeout(2500);
   await f.page.locator('[data-nw-target="here"]').click();await f.page.locator('#nwVMFolder').waitFor();
+  assert.equal(await f.page.locator('#nwVMFolder').inputValue(),'D:\\Hyper-V\\VMs');store.drives[0].freeBytes=big;store.vmPath='D:\\Hyper-V';
   for(const sel of await f.page.locator('[data-nw-switch]').all()){await sel.selectOption('Isolated');}
   assert.equal(await f.page.locator('[data-nw-volume^="S:"]').count(),0,'only the host default and shared volumes are offered as before');
   await f.page.locator('#nwVMFolder').fill('S:\\VMs');
