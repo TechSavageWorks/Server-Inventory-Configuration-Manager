@@ -9926,6 +9926,17 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   vm.down.step='start';await f.page.waitForSelector('#asPane .mp-down [role=progressbar]');assert.equal(await f.page.locator('#asPane [data-mp-startold]').count(),0,'not started twice');
   delete vm.down.step;delete vm.down.interrupted;vm.error='The switch was not found.';await said('after the old VM was shut down');
   await f.page.waitForFunction(()=>document.querySelector('#asPane').textContent.includes('The switch was not found'),null,{timeout:15000});
+  // Rule 644: while the new VM may run nobody says that the server is off, and one that runs is what the cutover is finished with.
+  const boxed=async s=>{await f.page.waitForFunction(x=>(document.querySelector('#asPane [data-mp-down]')||{textContent:''}).textContent.includes(x),s,{timeout:15000});};
+  Object.assign(vm.down,{state:'off',new:'unknown',newHost:'HV02',newProblem:'the connection timed out'});vm.leftover={found:new Date().toISOString(),name:'APPSRV2',host:'HV02',ours:false,canClean:false,unread:true,why:'The new VM may have been made.'};
+  await boxed('The new VM may be running on HV02');await boxed('HV02 could not be read: the connection timed out');
+  const words=await f.page.locator('#asPane').innerText();assert(!words.includes('This server is off')&&!words.includes('Nobody can use this server')&&!words.includes('is already on the Hyper-V host'),words);
+  assert.equal(await f.page.locator('#asPane [data-mp-startold],#asPane [data-mp-finishcut],#asPane [data-lo-check]').count(),0,'one way on: Check now');
+  assert.equal(await f.page.locator('#asPane [data-mp-checkdown]').getAttribute('class'),'primary-button');
+  Object.assign(vm.down,{new:'runs'});delete vm.down.newProblem;vm.leftover={found:new Date().toISOString(),id:'aaaaaaaa-1111-2222-3333-444444444444',name:'APPSRV2',host:'HV02',state:'Running',ours:true,canClean:false,fromCutover:true,adoptable:true,why:'The stopped cutover made the new VM APPSRV2 on HV02, and it is running.'};
+  await boxed('the new VM runs on HV02');assert.equal(await f.page.locator('#asPane .mp-down').count(),0,'not red');
+  assert.equal(await f.page.locator('#asPane [data-lo-adopt]').getAttribute('class'),'primary-button');assert.equal(await f.page.locator('#asPane [data-mp-startold],#asPane [data-mp-finishcut]').count(),0);
+  assert.equal((await f.page.locator('#asPane [data-mp-checkdown],#asPane [data-lo-check]').allTextContents()).join(),'Check now','one check reads both');
  }finally{await f.close();}});
  await check('Migration plans: a VM whose copy round left a snapshot chain on vSphere needs attention, says why in its details and offers the fix',async()=>{const f=await fixture(browser);try{
   f.plans.plans=[{id:'p1',name:'Wave 1',server:'vc01.example.com',settings:{syncMinutes:60,concurrency:2},throttle:'no limit',summary:{total:2,waiting:0,copying:0,ready:2,testing:0,scheduled:0,done:0,failed:0},vms:[
