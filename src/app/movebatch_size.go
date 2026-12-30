@@ -78,10 +78,8 @@ func mbCheckSize(s mbSize) (mbSize, error) {
 type vmDynamicMemory struct {
 	MinMB int64
 	MaxMB int64
-	// Buffer in percent and Weight (0 to 10000) of a Hyper-V VM's old host;
-	// 0 leaves the new host's own.
+	// Buffer in percent of a Hyper-V VM's old host; 0 leaves the new host's.
 	Buffer int
-	Weight int
 }
 
 // vmSourceDynamic is the Dynamic Memory range a Hyper-V VM has on its old
@@ -99,7 +97,7 @@ func vmSourceDynamic(m vmMachine) *vmDynamicMemory {
 	if max < m.MemoryMB {
 		max = m.MemoryMB
 	}
-	return &vmDynamicMemory{MinMB: min + min%2, MaxMB: max + max%2, Buffer: m.MemoryBuffer, Weight: m.MemoryWeight}
+	return &vmDynamicMemory{MinMB: min + min%2, MaxMB: max + max%2, Buffer: m.MemoryBuffer}
 }
 
 // mbSized is the VM as it is created on Hyper-V: the source with the plan's
@@ -142,7 +140,7 @@ func mbSized(m vmMachine, s *mbSize) (vmMachine, *vmDynamicMemory) {
 	}
 	dyn := &vmDynamicMemory{MinMB: min + min%2, MaxMB: max + max%2}
 	if own != nil {
-		dyn.Buffer, dyn.Weight = own.Buffer, own.Weight
+		dyn.Buffer = own.Buffer
 	}
 	return m, dyn
 }

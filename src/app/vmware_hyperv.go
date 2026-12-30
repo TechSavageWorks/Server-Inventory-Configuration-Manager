@@ -31,7 +31,7 @@ type vmHyperVPlan struct {
 	DynamicMinBytes    int64    `json:"dynamicMinBytes,omitempty"`
 	DynamicMaxBytes    int64    `json:"dynamicMaxBytes,omitempty"`
 	DynamicBuffer      int      `json:"dynamicBuffer,omitempty"`
-	DynamicPriority    int      `json:"dynamicPriority,omitempty"`
+	MemoryPriority     int      `json:"dynamicPriority,omitempty"`
 	SecureBoot         bool     `json:"secureBoot"`
 	SecureBootTemplate string   `json:"secureBootTemplate,omitempty"`
 	TPM                bool     `json:"tpm"`
@@ -190,9 +190,11 @@ func vmHyperVPlanFor(vm vmMachine, networks []vmNetwork, options vmHyperVOptions
 		if d.Buffer >= 5 && d.Buffer <= 2000 {
 			plan.DynamicBuffer = d.Buffer
 		}
-		if d.Weight >= 100 && d.Weight <= 10000 {
-			plan.DynamicPriority = d.Weight / 100
-		}
+	}
+	// The memory weight counts for fixed memory too (lab, 2026-12-29). The
+	// new VM has the middle, 5000, by itself.
+	if w := vm.MemoryWeight; vm.Source == vmSourceHyperV && w >= 100 && w <= 10000 && (plan.DynamicMinBytes > 0 || w != 5000) {
+		plan.MemoryPriority = w / 100
 	}
 
 	// Found here, before anything is copied or shut down: Hyper-V refuses
@@ -390,11 +392,11 @@ func (p *vmHyperVPlan) Script() string {
 		if p.DynamicBuffer > 0 {
 			line("  Hyper-V\\Set-VMMemory -VM $vm -Buffer %d", p.DynamicBuffer)
 		}
-		if p.DynamicPriority > 0 {
-			line("  Hyper-V\\Set-VMMemory -VM $vm -Priority %d", p.DynamicPriority)
-		}
 	} else {
 		line("  Hyper-V\\Set-VMMemory -VM $vm -DynamicMemoryEnabled $false")
+	}
+	if p.MemoryPriority > 0 {
+		line("  Hyper-V\\Set-VMMemory -VM $vm -Priority %d", p.MemoryPriority)
 	}
 	line("  Hyper-V\\Get-VMNetworkAdapter -VM $vm | Hyper-V\\Remove-VMNetworkAdapter")
 	if p.Generation == 1 {
