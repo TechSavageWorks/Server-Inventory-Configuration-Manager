@@ -252,6 +252,10 @@ const cfmAlert = "\x00alert:"
 // question still comes, with a tick (migrateStyle).
 const cfmForce = "\x00force"
 
+// cfmWait starts a paragraph with what the button says while the request runs
+// (openMigrateDialog's wait).
+const cfmWait = "\x00wait:"
+
 // confirmTo is planConfirm for another route (the role checks' own
 // confirmations post /api/rolecheck).
 func (j *Jobs) confirmTo(path, title, button string, paras []string, understand string, body map[string]any, more ...ui.Widget) {
@@ -259,8 +263,12 @@ func (j *Jobs) confirmTo(path, title, button string, paras []string, understand 
 		return
 	}
 	var kids []ui.Widget
-	force := false
+	force, wait := false, ""
 	for _, p := range paras {
+		if w, ok := strings.CutPrefix(p, cfmWait); ok {
+			wait = w
+			continue
+		}
 		if p == cfmForce {
 			force = true
 			continue
@@ -287,6 +295,9 @@ func (j *Jobs) confirmTo(path, title, button string, paras []string, understand 
 			return
 		}
 		ready := confirmSending(d, tick, run, cancel)
+		if wait != "" {
+			run.Label = wait
+		}
 		status.Clear()
 		api := j.api
 		go func() {
@@ -295,6 +306,7 @@ func (j *Jobs) confirmTo(path, title, button string, paras []string, understand 
 			err := api.Post(ctx, path, body, nil)
 			j.onUI(func() {
 				ready()
+				run.Label = button
 				if err != nil {
 					status.Show(err)
 					failed()

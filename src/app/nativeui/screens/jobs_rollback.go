@@ -57,11 +57,15 @@ func (j *Jobs) againButton(p *PlanMore, v *PlanVMMore) *ui.Button {
 			understand = "I understand the new VM " + newName + " and files saved only on it are deleted, and " + name + " syncs again"
 			paras = append(paras, newVMFilesLost(name))
 		}
-		j.planConfirm("Migrate "+name+" again", "Migrate again", append(paras, para), understand,
+		j.planConfirm("Migrate "+name+" again", "Migrate again", append(paras, cfmWait+checkingHost, para), understand,
 			map[string]any{"action": "migrateAgain", "id": plan, "vmIds": []string{id}, "confirm": name})
 	}
 	return again
 }
+
+// checkingHost is on the button while the new VM's host is looked at, and
+// connected when it isn't yet.
+const checkingHost = "Checking the host…"
 
 // newVMFilesLost warns before the new VM of a rolled-back move is deleted.
 func newVMFilesLost(name string) string {
@@ -194,7 +198,7 @@ func (j *Jobs) rollbackTasks(p *PlanMore, v *PlanVMMore) []paneTask {
 	if !gone {
 		del := ui.SecondaryButton("Delete the new VM", "", func() {
 			j.planConfirm("Delete the new VM "+newName, "Delete the new VM",
-				[]string{newVMFilesLost(name), "The Hyper-V VM " + newName + " is removed" + cl + ", only while it is off and still has that name. The checkpoint files it ran on go too; the plan's copies stay, so Migrate again later sends only what changed."},
+				[]string{cfmWait + checkingHost, newVMFilesLost(name), "The Hyper-V VM " + newName + " is removed" + cl + ", only while it is off and still has that name. The checkpoint files it ran on go too; the plan's copies stay, so Migrate again later sends only what changed."},
 				"I understand the new VM "+newName+" and files saved only on it are deleted",
 				map[string]any{"action": "deleteNewVM", "id": plan, "vmIds": []string{id}, "confirm": name})
 		})
