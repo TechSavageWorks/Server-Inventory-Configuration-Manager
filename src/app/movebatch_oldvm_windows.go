@@ -149,9 +149,24 @@ func (a *application) readPlanOldVMs(runner *mbRunner, due []mbOldVMCheck, force
 			if setErr := runner.SetOldVM(check.Plan, check.VMID, read); setErr != nil {
 				a.vmwareLog("Plan: %s: %v", check.Name, setErr)
 			}
+			a.noteOldVMRan(check, read)
 		}
 	}
 	return reads, err
+}
+
+// noteOldVMRan keeps in the cutover record that the old VM runs, so Roll
+// back doesn't call it unchanged later.
+func (a *application) noteOldVMRan(check mbOldVMCheck, read vmOldVMRead) {
+	if read.Missing || read.PowerState != "poweredOn" {
+		return
+	}
+	a.mu.Lock()
+	store := a.rbStoreLocked()
+	a.mu.Unlock()
+	if rbOldVMRan(store, check.Name, check.VMID, time.Now()) {
+		a.rbRefresh()
+	}
 }
 
 // checkPlanOldVM is Check the old VM on a plan row: it reads that one old

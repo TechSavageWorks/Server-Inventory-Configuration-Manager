@@ -71,6 +71,7 @@ func (a *application) fixHypervOldVM(runner *mbRunner, target mbOldVMCheck) erro
 	if !read.Missing {
 		host := a.hypervSourceHostNow(ctx, a.downRecord(target.Server, target.VMID, target.Name), log)
 		if read.PowerState != "poweredOff" {
+			a.noteOldVMRan(target, read)
 			log("Shutting down the old VM " + read.Name + " through Windows, because the new VM has taken over.")
 			state, err := host.Shutdown(ctx, target.VMID)
 			if err != nil || state != "poweredOff" {

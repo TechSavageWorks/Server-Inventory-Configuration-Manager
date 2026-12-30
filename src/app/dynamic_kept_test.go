@@ -41,8 +41,12 @@ func TestAHyperVVMKeepsItsDynamicMemory(t *testing.T) {
 		if !strings.Contains(script, c.want) {
 			t.Errorf("%s: no %q in\n%s", name, c.want, script)
 		}
-		if dynamic := strings.Contains(c.want, "Minimum"); dynamic != (strings.Contains(script, "-Buffer 35") && strings.Contains(script, "-Priority 80")) {
-			t.Errorf("%s: buffer and weight in\n%s", name, script)
+		if dynamic := strings.Contains(c.want, "Minimum"); dynamic != strings.Contains(script, "-Buffer 35") {
+			t.Errorf("%s: buffer in\n%s", name, script)
+		}
+		// The weight counts for fixed memory too.
+		if fromHyperV := c.vm.Source == vmSourceHyperV; fromHyperV != strings.Contains(script, "-Priority 80") {
+			t.Errorf("%s: weight in\n%s", name, script)
 		}
 	}
 	// A move without a plan goes the same way.
