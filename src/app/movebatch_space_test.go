@@ -18,10 +18,18 @@ type mbSpaceFake struct {
 	asked     []string
 	holdSync  error
 	marked    bool
+	reads     int
+	more      []mbSpace
+	moreLater []mbSpace
 }
 
 func (f *mbSpaceFake) CopySpace(ctx context.Context, plan *mbPlan, vm *mbVM) ([]mbSpace, error) {
-	return []mbSpace{{Where: `D:\Copies on HV-HOST02`, Free: f.free, Total: 100 << 30, Copies: true, MemoryMB: 2048}}, nil
+	more := f.more
+	if len(f.cutovers) > 0 || f.reads > 0 {
+		more = append(more, f.moreLater...)
+	}
+	f.reads++
+	return append([]mbSpace{{Where: `D:\Copies on HV-HOST02`, Free: f.free, Total: 100 << 30, Copies: true, MemoryMB: 2048}}, more...), nil
 }
 
 func (f *mbSpaceFake) Round(ctx context.Context, plan *mbPlan, vm *mbVM, cutover bool, throttle *vmThrottle, progress func(string, vmCopyProgress), log func(string)) (*vmMoveResult, error) {
@@ -286,6 +294,61 @@ func TestCutoverSpaceNotes(t *testing.T) {
 		}
 		if len(notes) != 1 || notes[0].Stops != c.stops || !strings.Contains(notes[0].Text, c.want) {
 			t.Fatalf("%d: %+v", c.free, notes)
+		}
+	}
+}
+
+// With earlier points kept and too little free, the window names the need.
+func TestCutoverSpaceNoteWithEarlierPoints(t *testing.T) {
+	vm := &mbVM{Name: "app01", Seeded: true, Points: []vmVMPoint{{Latest: true}, {}}}
+	text, stops := mbSpaceSay(vm, []mbSpace{{Where: `D:\Copies`, Free: 0, Copies: true}}, time.Now())
+	if stops || !strings.Contains(text, "nothing free") || !strings.Contains(text, "2.0 GB") || !strings.Contains(text, "keeps running") {
+		t.Fatalf("%v %q", stops, text)
+	}
+}
+
+// The new VM's own files may lie on another drive than its disks. When that
+// one is full the cutover stops, whatever recovery points are kept (lab,
+// 2026-12-30, fault 287: the old server was shut down and stayed off).
+func TestCutoverStopsWhenTheConfigurationDriveIsFull(t *testing.T) {
+	copies := mbSpace{Where: `V:\Copies on HV-HOST02`, Free: 42 << 30, Copies: true}
+	files := mbSpace{Where: `C:\ProgramData\Microsoft\Windows\Hyper-V on HV-HOST02`, Free: 0}
+	vm := &mbVM{Name: "app01", Seeded: true, Points: []vmVMPoint{{Latest: true}, {}, {}}}
+	text, stops := mbSpaceSay(vm, []mbSpace{copies, files}, time.Now())
+	if !stops || !strings.Contains(text, "ProgramData") || strings.Contains(text, "V:") {
+		t.Fatalf("%v %q", stops, text)
+	}
+	files.Unread = true
+	text, stops = mbSpaceSay(vm, []mbSpace{copies, files}, time.Now())
+	if stops || !strings.Contains(text, "could not be read") || !strings.Contains(text, "2.0 GB") {
+		t.Fatalf("%v %q", stops, text)
+	}
+
+	runner, target, now, plan := mbSpaceRunner(t)
+	target.more = []mbSpace{{Where: `C:\ProgramData\Microsoft\Windows\Hyper-V on HV-HOST02`, Free: 0}}
+	got := mbSpaceCutover(t, runner, plan, *now)
+	if len(target.cutovers) != 0 || got.Down != nil || !strings.Contains(got.Error, "ProgramData") {
+		t.Fatalf("%v %+v", target.cutovers, got)
+	}
+
+	// When it fills during the last copy, the words name that drive.
+	runner, target, now, plan = mbSpaceRunner(t)
+	target.fail["app01"] = errors.New("Failed to access configuration store: There is not enough space on the disk.")
+	target.moreLater = []mbSpace{{Where: `C:\ProgramData\Microsoft\Windows\Hyper-V on HV-HOST02`, Free: 0}}
+	got = mbSpaceCutover(t, runner, plan, *now)
+	if got.Down == nil || !strings.HasPrefix(got.Error, `there is not enough free space in C:\ProgramData`) {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestReadPathMayNameASystemFolder(t *testing.T) {
+	got, err := hvRemoteReadPath("HV-HOST02", `C:\ProgramData\Microsoft\Windows\Hyper-V\`)
+	if err != nil || got != `\\HV-HOST02\C$\ProgramData\Microsoft\Windows\Hyper-V` {
+		t.Fatalf("%q %v", got, err)
+	}
+	for _, bad := range []string{``, `ProgramData`, `\\other\share`, `C:\a\..\b`, `C:\a|b`} {
+		if got, err := hvRemoteReadPath("HV-HOST02", bad); err == nil {
+			t.Fatalf("%q gave %q", bad, got)
 		}
 	}
 }
