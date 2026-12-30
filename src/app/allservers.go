@@ -1003,7 +1003,7 @@ func asPlanRow(plan mbPlanView, vm mbVMView, now time.Time) asRow {
 	case mbDownShown(&vm.mbVM):
 		row.State, row.Reason, row.Down, row.Leftover = asFailed, mbDownText(&vm.mbVM), vm.Down, vm.Leftover
 		row.PlanName = plan.Name
-		if !vm.Down.Interrupted && vm.Error != "" {
+		if !vm.Down.Interrupted && vm.Error != "" && vm.Down.New != mbNewRuns && vm.Down.New != mbNewUnknown {
 			row.Reason = "The cutover failed after the old VM was shut down: " + vm.Error
 		}
 	case vm.Leftover != nil:

@@ -155,8 +155,10 @@ func TestStartOldVMAfterAStoppedCutover(t *testing.T) {
 
 // A cutover that fails after the shutdown says it as well, and Jobs too.
 func TestFailedCutoverAfterShutdownIsDown(t *testing.T) {
-	target := &mbFakeTarget{createErr: errors.New("not enough memory")}
-	r, now := mbTestRunner(t, target)
+	fake := &mbFakeTarget{createErr: errors.New("not enough memory")}
+	r, now := mbTestRunner(t, fake)
+	// The new host is read after the failure: no VM is there.
+	r.target = &mbLOFakeTarget{mbRBFakeTarget: &mbRBFakeTarget{mbFakeTarget: fake}, info: mbLeftoverInfo{Host: "HV02"}}
 	plan, err := r.Create("Wave 1", "vc", mbSettings{SyncMinutes: 5}, mbVMs("APP"))
 	if err != nil {
 		t.Fatal(err)
@@ -171,5 +173,45 @@ func TestFailedCutoverAfterShutdownIsDown(t *testing.T) {
 	vm := downVM(t, r, plan.ID)
 	if vm.State != mbFailed || vm.Down == nil || vm.Down.State != mbDownOff || !strings.Contains(mbDownText(&vm), "Nobody can use this server") {
 		t.Fatalf("%s %+v", vm.State, vm.Down)
+	}
+}
+
+// Lab fault 270: the network broke while the new VM was made. It ran, but
+// the row said that the server was off and nobody could use it.
+func TestStoppedCutoverLooksForTheNewVM(t *testing.T) {
+	r, target, plan, _ := downRunner(t)
+	r.SetDown(plan.ID, "vm-APP", vmOldVMRead{PowerState: "poweredOff"}, "")
+	look := func(info mbLeftoverInfo, err error) mbVM {
+		t.Helper()
+		failed := map[string]error{}
+		if err != nil {
+			vm := downVM(t, r, plan.ID)
+			failed[plan.ID+"|"+vm.Node+"|"+vm.StartedOn] = err
+		}
+		target.lmu.Lock()
+		target.info = info
+		target.lmu.Unlock()
+		r.ReadDownNew(context.Background(), plan.ID, "vm-APP", failed)
+		return downVM(t, r, plan.ID)
+	}
+	vm := look(mbLeftoverInfo{}, errors.New("the connection timed out"))
+	if text := mbDownText(&vm); vm.Down.New != mbNewUnknown || strings.Contains(text, "Nobody can use") || !strings.Contains(text, "may be running") || !strings.Contains(text, "The old VM is off.") || !strings.Contains(text, "the connection timed out") {
+		t.Fatalf("unread: %q %s", vm.Down.New, text)
+	}
+	made := mbLeftoverInfo{Found: true, Count: 1, ID: "new-1", Name: "APP", Host: "HV02", State: "Running", Notes: "Moved from hv01 by Server Inventory and Migration Manager", Disks: []mbLeftoverDisk{{Path: `C:\c.vhdx`, OnCopy: true}}}
+	vm = look(made, nil)
+	if text := mbDownText(&vm); vm.Down.New != mbNewRuns || vm.Down.NewProblem != "" || strings.Contains(text, "APP is off") || !strings.Contains(text, "the new VM runs on HV02") {
+		t.Fatalf("runs: %q %s", vm.Down.New, text)
+	}
+	if lo := vm.Leftover; lo == nil || !lo.Adoptable || lo.CanClean || strings.Contains(lo.Why, "nothing was changed") || !strings.Contains(lo.Why, "it is running") {
+		t.Fatalf("the running VM: %+v", vm.Leftover)
+	}
+	made.State = "Off"
+	vm = look(made, nil)
+	if text := mbDownText(&vm); vm.Down.New != mbNewOff || !strings.Contains(text, "APP is off") || !vm.Leftover.Adoptable || !vm.Leftover.CanClean {
+		t.Fatalf("off: %q %s %+v", vm.Down.New, text, vm.Leftover)
+	}
+	if vm = look(mbLeftoverInfo{Host: "HV02"}, nil); vm.Down.New != mbNewNone || vm.Leftover != nil || !strings.Contains(mbDownText(&vm), "Nobody can use this server") {
+		t.Fatalf("gone: %+v %+v", vm.Down, vm.Leftover)
 	}
 }

@@ -2517,6 +2517,12 @@ func (r *mbRunner) run(ctx context.Context, item mbWork) {
 			}
 			if result != nil && result.ShutDown {
 				vm.Down = &mbDown{Stopped: finished.UTC(), State: mbDownOff, Checked: finished.UTC()}
+				if vm.Leftover != nil {
+					vm.Down.New, vm.Down.NewHost = mbNewOf(vm.Leftover), vm.Leftover.Host
+					if vm.Leftover.Unread {
+						vm.Down.New = mbNewUnknown
+					}
+				}
 				vm.Notes = append(vm.Notes, uiWhen(finished)+": the cutover stopped after the source was shut down.")
 			}
 			if r.act != nil {
