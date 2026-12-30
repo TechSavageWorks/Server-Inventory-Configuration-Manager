@@ -222,7 +222,7 @@ func (j *Jobs) deletePlan(p JobsPlan) {
 		Path: "/api/servers", Field: "confirm", Body: map[string]any{"action": "deleteplan", "plan": p.ID},
 		After: func() { go j.load() },
 		Failed: func(why string) {
-			j.actErr = "Delete plan did not run: " + why
+			j.answer("Delete plan did not run: "+why, true)
 			j.showPane()
 			j.relayout()
 		},

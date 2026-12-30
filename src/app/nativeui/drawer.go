@@ -42,6 +42,10 @@ type Drawer struct {
 	// buttons; the box is left out while it is empty.
 	say    *Label
 	sayBox *Box
+	// cut holds what confirms a cutover, pinned over the buttons, and cutSay
+	// its answer line, left out while it is empty (KeepConfirm).
+	cut    *Box
+	cutSay *Label
 	// saidNothing is set while hideSay keeps the empty status line away.
 	saidNothing bool
 	// look is a larger window's own look (SetLook).
@@ -175,6 +179,19 @@ func (d *Drawer) Confirm(w float64) *Drawer {
 	if b := d.buttons.Children; len(b) == 2 {
 		d.buttons.Children = []Widget{b[1], b[0]}
 	}
+	return d
+}
+
+// KeepConfirm pins what a cutover still needs over the buttons of a center
+// window (.cut-foot, rule 639): the confirmation, what is missing and, last,
+// the answer. Only the text above them scrolls.
+func (d *Drawer) KeepConfirm(kids ...Widget) *Drawer {
+	d.cutSay, _ = kids[len(kids)-1].(*Label)
+	row := HBox(8, d.buttons, d.status)
+	row.Align = AlignCenter
+	d.cut = VBox(8, append(kids, row)...)
+	d.cut.Grow = 1
+	d.foot.Children = []Widget{d.cut}
 	return d
 }
 
@@ -544,6 +561,14 @@ func (d *Drawer) style() {
 		d.head.Style.Padding = Insets{Top: 9.8, Right: 12.6, Bottom: 9.8, Left: 12.6}
 		d.body.Style.Padding = Insets{Top: 9.8, Right: 12.6, Bottom: 9.8, Left: 12.6}
 		d.foot.Style.Padding = Insets{Top: 6.6, Right: 12.6, Bottom: 12.6, Left: 12.6}
+		if d.cut != nil {
+			d.foot.Style.Padding = Insets{Top: 7, Right: 12.6, Bottom: 9.8, Left: 12.6}
+			if l := d.cutSay; l != nil {
+				if l.Hidden = l.Text == ""; l.Tone == ToneBad {
+					l.Weight = WeightSemibold
+				}
+			}
+		}
 		if d.footRight || d.footEnd {
 			d.foot.Style.Padding = Insets{Top: 8, Right: 12.6, Bottom: 9.8, Left: 12.6}
 			d.buttons.Gap = 5.6
@@ -649,7 +674,7 @@ func (d *Drawer) paintCenter(x *Ctx, c Canvas) {
 	if d.look == nil || !d.look.NoLine {
 		c.FillRect(Rect{r.X + 1, d.head.Bounds.Bottom(), r.W - 2, 1}, line)
 	}
-	if (d.footRight || d.footEnd) && d.look == nil && !d.foot.Hidden {
+	if (d.footRight || d.footEnd || d.cut != nil) && d.look == nil && !d.foot.Hidden {
 		c.FillRect(Rect{r.X + 1, d.foot.Bounds.Y, r.W - 2, 1}, line)
 	}
 	if d.look != nil && !d.foot.Hidden {

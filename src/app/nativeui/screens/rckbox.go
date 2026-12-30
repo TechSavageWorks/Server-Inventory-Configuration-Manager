@@ -183,9 +183,9 @@ func (j *Jobs) rckRun(planID, vmID string) {
 		err := api.Post(ctx, "/api/replicachecks", map[string]any{"action": "run", "plan": planID, "vmIds": []string{vmID}, "only": true}, &out)
 		j.onUI(func() {
 			if err != nil {
-				j.note = err.Error()
+				j.answer(err.Error(), true)
 			} else {
-				j.note, _ = RckQueuedText(len(out.Queued), out.Skipped)
+				j.answer(RckQueuedText(len(out.Queued), out.Skipped))
 			}
 			j.refresh()
 		})

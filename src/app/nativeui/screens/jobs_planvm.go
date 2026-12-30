@@ -266,13 +266,13 @@ func (j *Jobs) roleFact(p *PlanMore, v *PlanVMMore) ui.Widget {
 				j.actErr, j.note = "", ""
 				switch {
 				case err != nil:
-					j.actErr = err.Error()
+					j.answer(err.Error(), true)
 				case role == "none":
-					j.note = name + " is copied and checked as an ordinary VM."
+					j.answer(name+" is copied and checked as an ordinary VM.", false)
 				case role != "":
-					j.note = name + " is now set as " + rcRolesText(strings.Split(role, ",")) + "."
+					j.answer(name+" is now set as "+rcRolesText(strings.Split(role, ","))+".", false)
 				default:
-					j.note = name + " follows what was found."
+					j.answer(name+" follows what was found.", false)
 				}
 				j.showPane()
 				j.relayout()
@@ -397,7 +397,7 @@ func (j *Jobs) takeOut(p *PlanMore, v *PlanVMMore) {
 		Path: "/api/plans", Field: "confirm", Body: map[string]any{"action": "remove", "id": p.ID, "vmIds": []string{v.ID}},
 		After: func() { go j.load() },
 		Failed: func(why string) {
-			j.actErr = why
+			j.answer(why, true)
 			j.showPane()
 			j.relayout()
 		},

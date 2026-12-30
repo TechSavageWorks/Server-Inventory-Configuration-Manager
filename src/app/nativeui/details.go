@@ -890,6 +890,9 @@ func (p *DetailsPane) Reveal(x *Ctx, w Widget) {
 	p.scroll.ScrollTo(x, math.Max(0, top), math.Max(0, top)+view.H)
 }
 
+// ToTop scrolls the pane's body back to its top.
+func (p *DetailsPane) ToTop() { p.scroll.Offset = 0 }
+
 // RevealNear scrolls the pane's body as little as shows w (scrollIntoView
 // with block nearest).
 func (p *DetailsPane) RevealNear(x *Ctx, w Widget) {

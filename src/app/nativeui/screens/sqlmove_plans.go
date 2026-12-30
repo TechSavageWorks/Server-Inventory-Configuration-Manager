@@ -1189,13 +1189,12 @@ func (s *SqlMove) openCut(planID, act string) {
 	why.MinLines = 1
 	status := formHelp("")
 	status.Hidden = true
-	kids = append(kids, tick, why, status)
 	run := ui.PrimaryButton(map[string]string{"cutover": "Cut over now", "schedule": "Schedule cutover", "rollback": "Roll back"}[act], nil)
 	if act == "rollback" {
 		run.Kind = ui.BtnDanger
 	}
 	cancel := ui.SecondaryButton("Cancel", "", nil)
-	d := ui.NewDrawer(title, ui.VBox(12, kids...), run, cancel).Center(520)
+	d := ui.NewDrawer(title, ui.VBox(12, kids...), run, cancel).Center(520).KeepConfirm(tick, why, status)
 	s.cutTick = tick
 	sync := func() {
 		ok := n > 0 && cfmOk(tick)

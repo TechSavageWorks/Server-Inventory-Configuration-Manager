@@ -69,12 +69,12 @@ func (j *Jobs) openTestConsole(planID, vmID, test, host string) {
 		j.onUI(func() {
 			j.note = ""
 			if err != nil {
-				j.actErr = "The test VM " + test + " could not be read on " + where + ": " + err.Error()
+				j.answer("The test VM "+test+" could not be read on "+where+": "+err.Error(), true)
 				j.relayout()
 				return
 			}
 			if out.VMID == "" {
-				j.actErr = "No test VM " + test + " made by this test was found on " + where + ". End test removes its test disks, then Test makes it again."
+				j.answer("No test VM "+test+" made by this test was found on "+where+". End test removes its test disks, then Test makes it again.", true)
 				j.relayout()
 				return
 			}

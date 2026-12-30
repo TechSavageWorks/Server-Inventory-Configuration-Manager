@@ -463,7 +463,7 @@ func (j *Jobs) planPost(body map[string]any) {
 			j.planBusy = false
 			j.actErr, j.note = "", ""
 			if err != nil {
-				j.actErr = err.Error()
+				j.answer(err.Error(), true)
 			}
 			j.showPane()
 			j.relayout()
@@ -477,7 +477,7 @@ func (j *Jobs) openKind(kind string) {
 	go func() {
 		err := discPost(j.api, "/api/open", map[string]any{"kind": kind}, nil)
 		if err != nil {
-			j.onUI(func() { j.actErr = err.Error(); j.showPane(); j.relayout() })
+			j.onUI(func() { j.answer(err.Error(), true); j.showPane(); j.relayout() })
 		}
 	}()
 }
@@ -510,7 +510,7 @@ func (j *Jobs) ejectAndRetry(plan, id, name, planName string) {
 			}
 			j.onUI(func() {
 				if err != nil {
-					j.actErr = err.Error()
+					j.answer(err.Error(), true)
 				}
 				j.showPane()
 				j.relayout()

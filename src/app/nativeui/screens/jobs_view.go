@@ -128,6 +128,7 @@ type Jobs struct {
 	// actErr is the last action's refusal, shown at the top of the details
 	// pane until the next action or another row is picked.
 	actErr string
+	said   string // actErr and note as last shown
 	// planBusy is mpBusy: a plan action is on its way.
 	planBusy bool
 	// note is the last action's plain answer (Install agents), shown the
@@ -1043,8 +1044,14 @@ func (j *Jobs) showBulk(sel []JobRow) {
 	j.arrange(j.bulkTasks(sel, "For the "+formatCount(len(sel))+" selected"))
 }
 
-// saidLines are the last action's answer (#asStatus).
+// saidLines are the last action's answer (#asStatus). The page's is in the
+// bar under the list; here a new one brings the details back to their top.
 func (j *Jobs) saidLines() []ui.Widget {
+	if s := j.actErr + j.note; s != j.said {
+		if j.said = s; s != "" {
+			j.pane.ToTop()
+		}
+	}
 	var out []ui.Widget
 	if j.actErr != "" {
 		l := ui.Text(j.actErr, 12, ui.WeightSemibold, ui.ToneBad)

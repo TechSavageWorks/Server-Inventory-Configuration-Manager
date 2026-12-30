@@ -164,7 +164,7 @@ func (j *Jobs) journalKids(row JobRow) []ui.Widget {
 		}
 		say := func(text string, bad bool) {
 			if bad {
-				j.actErr = text
+				j.answer(text, true)
 			}
 		}
 		growJournal(j.ctx, row.Agent, row.Job, drive, size, post, say, func() { j.refresh(); j.relayout() })

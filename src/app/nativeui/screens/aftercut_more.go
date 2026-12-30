@@ -180,7 +180,7 @@ func (j *Jobs) cxReviewDNS(vm string) {
 		j.onUI(func() {
 			x := out.Preview
 			if err != nil {
-				j.actErr = "The DNS server could not be read for " + vm + ": " + err.Error()
+				j.answer("The DNS server could not be read for "+vm+": "+err.Error(), true)
 				j.refresh()
 				return
 			}
@@ -197,12 +197,12 @@ func (j *Jobs) cxReviewDNS(vm string) {
 				lines = append(lines, op+ch.Type+" "+n+" → "+ch.Data)
 			}
 			if x.Block != "" {
-				j.actErr = "DNS for " + vm + " cannot be changed: " + x.Block
+				j.answer("DNS for "+vm+" cannot be changed: "+x.Block, true)
 				j.refresh()
 				return
 			}
 			if len(lines) == 0 {
-				j.note = "DNS for " + vm + " already holds the new records; nothing to change."
+				j.answer("DNS for "+vm+" already holds the new records; nothing to change.", false)
 				j.refresh()
 				return
 			}

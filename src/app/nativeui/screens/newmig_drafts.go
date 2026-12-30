@@ -345,6 +345,11 @@ func (m *NewMigration) draftSaveNamed() {
 			m.draftPost(map[string]any{"action": "delete", "ids": []string{"last"}}, nil)
 		}
 		m.draftNote = `Saved as "` + m.draftName + `". Continue it from the top of New migration at any time.`
+		if m.ctx != nil && m.ctx.UI != nil && m.ctx.UI.Notice != nil {
+			// A notice, in view from wherever the button was pressed.
+			m.ctx.UI.Notice(m.draftNote, false)
+			m.draftNote = ""
+		}
 		m.rerender()
 	})
 }

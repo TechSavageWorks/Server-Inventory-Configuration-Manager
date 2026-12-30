@@ -497,16 +497,13 @@ func (m *NewMigration) srvOpenAct() {
 		kids = append(kids, pageField("At (this computer's time)", w.cutAt))
 	}
 	w.statusTick = typedAs(ui.NewConfirmTick("I understand this applies to "+plural(len(rows), "server"), func(bool) { m.srvSyncRun() }), strconv.Itoa(len(rows)), "Type the number of servers to confirm")
-	if m.needBox() {
-		kids = append(kids, w.statusTick)
-	}
+	w.statusTick.Hidden = !m.needBox()
 	w.statusWhy = actWhy()
 	w.statusDrawerErr = formHelp("")
 	w.statusDrawerErr.Tone = ui.ToneBad
-	kids = append(kids, w.statusWhy, w.statusDrawerErr)
 	w.statusRun = ui.PrimaryButton(label, nil)
 	cancel := ui.SecondaryButton("Cancel", "", nil)
-	d := ui.NewDrawer(label+": "+plural(len(rows), "server"), ui.VBox(8, kids...), w.statusRun, cancel).Center(520)
+	d := ui.NewDrawer(label+": "+plural(len(rows), "server"), ui.VBox(8, kids...), w.statusRun, cancel).Center(520).KeepConfirm(w.statusTick, w.statusWhy, w.statusDrawerErr)
 	w.statusAction = action
 	var closeFn func()
 	cancel.OnClick = func() { closeFn() }

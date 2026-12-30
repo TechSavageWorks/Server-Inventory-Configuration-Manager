@@ -341,10 +341,7 @@ func (w *SizeWindow) check(now bool) {
 		d = 0
 	}
 	ask := func() {
-		var body = map[string]any{"action": "sizeInfo", "id": w.o.Plan, "server": w.o.Server, "vmIds": []string{w.o.VM}, "size": nil}
-		if !szEmpty(size) {
-			body["size"] = size
-		}
+		var body = map[string]any{"action": "sizeInfo", "id": w.o.Plan, "server": w.o.Server, "vmIds": []string{w.o.VM}, "size": size}
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		var out struct {

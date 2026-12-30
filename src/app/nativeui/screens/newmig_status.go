@@ -493,17 +493,14 @@ func (m *NewMigration) openCut() {
 	status.Wrap = true
 	kids := []ui.Widget{actWho(strings.Join(names, ", ")), say}
 	needBox := m.needBox()
-	if needBox {
-		kids = append(kids, tick)
-	}
+	tick.Hidden = !needBox
 	why := actWhy()
 	if needBox {
 		why.Text = nwCutTick
 	}
-	kids = append(kids, why, status)
 	run := ui.PrimaryButton("Cut over now", nil)
 	cancel := ui.SecondaryButton("Cancel", "", nil)
-	d := ui.NewDrawer("Cut over "+plural(len(ids), "VM"), ui.VBox(8, kids...), run, cancel).Center(520)
+	d := ui.NewDrawer("Cut over "+plural(len(ids), "VM"), ui.VBox(8, kids...), run, cancel).Center(520).KeepConfirm(tick, why, status)
 	var closeFn func()
 	run.Disabled = needBox
 	tick.OnChange = func(on bool) {

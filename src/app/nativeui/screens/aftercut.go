@@ -373,8 +373,12 @@ func (j *Jobs) postWithin(limit time.Duration, path string, body map[string]any)
 				j.answer(err.Error(), true)
 			} else if out.Message != "" {
 				j.answer(out.Message, false)
+			} else if path == "/api/checknow" && body["kind"] == "fixup" {
+				j.answer("Asking again now.", false)
 			} else if path == "/api/checknow" {
 				j.answer("Checking again now.", false)
+			} else if vm, ok := body["vm"].(string); ok && path == "/api/rolecheck" {
+				j.answer("Checking "+vm+" now.", false)
 			}
 			j.refresh()
 		})

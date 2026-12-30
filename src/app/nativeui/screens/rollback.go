@@ -183,7 +183,7 @@ type rbHost struct {
 func (j *Jobs) rbHost() rbHost {
 	return rbHost{ctx: j.ctx, api: j.api, after: func() *AfterCutover { return j.after }, confirmStyle: j.confirmStyle,
 		onUI: j.onUI, relayout: j.relayout, reload: j.load,
-		done: func(note string) { j.sayFor(note) }}
+		done: func(note string) { j.answer(note, false) }}
 }
 
 // newsFor is how long plain news of an action stays (noticeAutoHide).
@@ -229,7 +229,7 @@ func (j *Jobs) openRollback(id string) *RBWindow {
 		}
 	}
 	if rec == nil {
-		j.actErr = "That cutover is no longer listed."
+		j.answer("That cutover is no longer listed.", true)
 		j.refresh()
 		return nil
 	}

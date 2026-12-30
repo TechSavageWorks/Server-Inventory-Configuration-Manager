@@ -162,8 +162,8 @@ func (j *Jobs) openPlanCutover(x *ui.Ctx, rows []JobRow) *planCutWin {
 		safetyBanner("Production cutover — selected VMs will shut down in wave order", "Shuts down each guest cleanly, copies and verifies final changes, and creates the Hyper-V VM. Source VMs are kept intact for rollback."),
 		w.who,
 		formHelp("Each VM's guest is shut down through VMware Tools (or the Hyper-V shutdown service), its last changes are copied and verified, and the Hyper-V VM is created on the copies. VMs cut over in wave order, each on its own: one failing never stops the others, and a VM whose final copy fails is never created. Test first: a test VM runs on differencing disks with its network disconnected, so production is untouched, and syncs for that VM wait until you end the test."),
-		w.est, formField("At (this computer's time), only to schedule", w.at), w.tick, w.why, w.status)
-	d := ui.NewDrawer("Cut over the selected VMs", body, w.now, w.sched, cancel).Center(520)
+		w.est, formField("At (this computer's time), only to schedule", w.at))
+	d := ui.NewDrawer("Cut over the selected VMs", body, w.now, w.sched, cancel).Center(520).KeepConfirm(w.tick, w.why, w.status)
 	d.OnClose = func() {
 		w.closed = true
 		if j.planCut == w {

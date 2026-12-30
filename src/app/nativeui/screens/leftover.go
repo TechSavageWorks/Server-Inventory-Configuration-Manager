@@ -280,7 +280,7 @@ func (j *Jobs) planAsk(path, title, button, text string, body map[string]any) {
 			err := api.Post(ctx, path, body, nil)
 			j.onUI(func() {
 				if err != nil {
-					j.actErr = err.Error()
+					j.answer(err.Error(), true)
 					j.refresh()
 				}
 			})
