@@ -128,7 +128,9 @@ func (r *mbRunner) markRolledBackLocked(planName, newID, newName, host, message 
 			vm.NeedsYou = nil
 			vm.CutoverAt = time.Time{}
 			vm.HA = nil
-			r.logFor(vm.Name, "Rolled back: "+message)
+			if onlyNew { // A roll back that runs now wrote its end itself.
+				r.logFor(vm.Name, "Rolled back: "+message)
+			}
 			_ = r.saveLocked()
 			return true
 		}
