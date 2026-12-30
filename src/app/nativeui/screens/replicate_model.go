@@ -371,6 +371,11 @@ func rpBehind(j RpJob) bool {
 	case "cut-over", "paused", "held":
 		return false
 	}
+	return rpCopyOld(j)
+}
+
+// rpCopyOld is rpBehind whatever the job's state.
+func rpCopyOld(j RpJob) bool {
 	if r := j.Recovery; r != nil {
 		return r.AgeSeconds < 0 || r.Overdue || r.Stale
 	}
@@ -610,7 +615,8 @@ func rpJobTrack(j RpJob, stale bool) (states []string, next string) {
 		s1 = bad
 	case copying:
 		s1 = trkCurrent
-	case half || rpJobBucket(j) == "behind":
+	case half || rpJobBucket(j) == "behind" || st.State == "paused" && rpCopyOld(j):
+		// Pausing doesn't make an old copy a good one (live 3.6.168).
 		s1 = trkWarn
 	default:
 		s1 = trkDone
