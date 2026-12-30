@@ -1877,14 +1877,10 @@ func (m *NewMigration) startAsk() {
 		return
 	}
 	names := nwNames(m.pickedVMs())
-	body := ui.VBox(10, formHelp("Start saves the network map and waves, creates the migration and schedules the timed cutovers. Copies only read the VMs; nothing is shut down until a cutover."),
-		formHelp(nwIt(len(m.pickedVMs()), "This changes: ", "This changes all "+strconv.Itoa(len(m.pickedVMs()))+": ")+names+"."))
-	var dlg *ui.Dialog
-	goB := ui.PrimaryButton("Start", func() { dlg.Close(); m.start() })
-	cancel := ui.SecondaryButton("Cancel", "", func() { dlg.Close() })
-	dlg = ui.NewDialog("Start "+m.planName(), body, cancel, goB)
-	dlg.Width = 520
-	dlg.Show(m.ctx)
+	cfmAskAlways(m.ctx, "Start "+m.planName(), []string{
+		"Start saves the network map and waves, creates the migration and schedules the timed cutovers. Copies only read the VMs; nothing is shut down until a cutover.",
+		nwIt(len(m.pickedVMs()), "This changes: ", "This changes all "+strconv.Itoa(len(m.pickedVMs()))+": ") + names + ".",
+	}, "Start", m.start)
 }
 
 // startSettings is nwStart's settings.

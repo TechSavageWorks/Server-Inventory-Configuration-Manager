@@ -65,14 +65,8 @@ func (r *Replicate) askVerifyCopy(agent, job, name string) {
 	if r.ctx == nil {
 		return
 	}
-	var d *ui.Dialog
-	run := ui.PrimaryButton("Verify copy", func() {
-		d.Close()
-		r.jobAction(agent, job, "verify-copy", nil)
-	})
-	cancel := ui.SecondaryButton("Cancel", "", func() { d.Close() })
-	d = ui.NewDialog("Verify the primary disks of "+name+"?", ui.VBox(8,
-		formHelp("This check takes a new snapshot, compares every selected disk, copies differences and reads the primary copy back. It can take as long as a full copy."),
-		formHelp("Services keep running. This check covers primary disks only. File drives, other targets and application recovery need separate checks.")), cancel, run)
-	d.Show(r.ctx)
+	cfmAskAlways(r.ctx, "Verify the primary disks of "+name+"?", []string{
+		"This check takes a new snapshot, compares every selected disk, copies differences and reads the primary copy back. It can take as long as a full copy.",
+		"Services keep running. This check covers primary disks only. File drives, other targets and application recovery need separate checks.",
+	}, "Verify copy", func() { r.jobAction(agent, job, "verify-copy", nil) })
 }

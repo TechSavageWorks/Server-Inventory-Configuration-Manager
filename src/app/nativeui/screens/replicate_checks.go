@@ -526,9 +526,7 @@ func (e *rpEditor) renderChecks() []rpCheck {
 		e.mcCheck.Text = "Checking…"
 	}
 	e.mcCheck.Disabled = e.mcBusy
-	if e.checkList != nil {
-		e.drawCheckList()
-	}
+	e.drawCheckList() // also the line under the cutover ticks, with the list closed
 	if e.features.open() {
 		e.drawFeatures()
 	}

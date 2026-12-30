@@ -1816,14 +1816,7 @@ func (s *PlanSettings) checkNow(kind, name string, btn *ui.Button) {
 
 // ask is cfmAsk with force: a plain question with Cancel and the action.
 func (s *PlanSettings) ask(title, text, button string, fn func()) {
-	if s.ctx == nil {
-		return
-	}
-	var d *ui.Dialog
-	go1 := ui.PrimaryButton(button, func() { d.Close(); fn() })
-	cancel := ui.SecondaryButton("Cancel", "", func() { d.Close() })
-	d = ui.NewDialog(title, formHelp(text), cancel, go1)
-	d.Show(s.ctx)
+	cfmAskAlways(s.ctx, title, []string{text}, button, fn)
 }
 
 // profileKeep is profileKeep[id], made on first use.

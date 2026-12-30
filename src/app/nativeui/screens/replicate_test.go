@@ -663,6 +663,20 @@ func TestReplicateEditorDriveFiles(t *testing.T) {
 	e.localFolder.SetValue(`D:\Replicas`)
 	q.drain(func() bool { return e.disks != nil && e.fv.at[""] != nil })
 	u.Layout()
+	// The line under the cutover ticks names the target with Job checks closed.
+	local := r.state.Local
+	r.state.Local = json.RawMessage(`{"computer":"ADMIN01"}`)
+	e.setTarget(true)
+	r.state.Local = local
+	if !strings.Contains(e.cutHint.Text, "The target is ADMIN01.") {
+		t.Errorf("cutover line %q", e.cutHint.Text)
+	}
+	r.askVerifyCopy("a4", "j", "web03")
+	if o := u.Overlays(); len(o) == 0 || !strings.Contains(hbTexts(o[len(o)-1].Widget), "You can change how actions are confirmed") {
+		t.Error("Verify copy does not say where confirmations are set")
+	} else if b := findButton(o[len(o)-1].Widget, "Cancel"); b != nil {
+		b.OnClick()
+	}
 	// Another server's new job never shows this plan's old server.
 	pl := *e.fv.at[""].Plan
 	e.fv.at[""].Plan.Source = "other.example.com"

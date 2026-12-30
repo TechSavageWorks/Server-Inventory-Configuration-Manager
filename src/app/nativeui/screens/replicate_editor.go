@@ -374,7 +374,7 @@ func (e *rpEditor) build(a RpAgentRow) {
 	coRow.Align = ui.AlignCenter
 	coRow.Hidden = e.job != nil
 
-	svcLabel := ui.Text("Services to stop at cutover", 12, ui.WeightSemibold, ui.ToneText)
+	svcLabel := ui.Text("Services to stop on "+host+" at cutover", 12, ui.WeightSemibold, ui.ToneText)
 	svcRow := ui.HBox(8, grow(e.services), e.pick)
 	svcRow.Align = ui.AlignCenter
 	compRow := ui.HBox(12, e.compress, e.level)

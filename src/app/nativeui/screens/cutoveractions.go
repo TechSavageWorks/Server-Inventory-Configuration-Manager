@@ -812,9 +812,7 @@ func (m *ruleSets) delete() {
 	if u := m.e.usedBy[id]; len(u) > 0 {
 		text = "The plans that use it (" + strings.Join(u, ", ") + ") keep their own copy of its rules."
 	}
-	var d *ui.Dialog
-	yes := ui.PrimaryButton("Delete", func() {
-		d.Close()
+	cfmAskAlways(m.x, "Delete the rule set "+name+"?", []string{text}, "Delete", func() {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
@@ -828,8 +826,6 @@ func (m *ruleSets) delete() {
 			})
 		}()
 	})
-	d = ui.NewDialog("Delete the rule set "+name+"?", formHelp(text), ui.SecondaryButton("Cancel", "", func() { d.Close() }), yes)
-	d.Show(m.x)
 }
 
 // CutoverActionsWin is #mpCutover for a plan.

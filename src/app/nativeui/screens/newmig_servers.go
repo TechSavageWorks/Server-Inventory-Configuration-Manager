@@ -2226,14 +2226,10 @@ func (m *NewMigration) srvStartAsk() {
 		return
 	}
 	picked := m.srvPicked()
-	body := ui.VBox(10, formHelp("Start creates one replication job per server and starts its first copy. Copies only read the servers; nothing is shut down until a cutover."),
-		formHelp(nwIt(len(picked), "This changes: ", "This changes all "+strconv.Itoa(len(picked))+": ")+srvNames(picked, 0)+"."))
-	var dlg *ui.Dialog
-	goB := ui.PrimaryButton("Start", func() { dlg.Close(); m.srvStart() })
-	cancel := ui.SecondaryButton("Cancel", "", func() { dlg.Close() })
-	dlg = ui.NewDialog("Start replicating "+plural(len(picked), "server"), body, cancel, goB)
-	dlg.Width = 520
-	dlg.Show(m.ctx)
+	cfmAskAlways(m.ctx, "Start replicating "+plural(len(picked), "server"), []string{
+		"Start creates one replication job per server and starts its first copy. Copies only read the servers; nothing is shut down until a cutover.",
+		nwIt(len(picked), "This changes: ", "This changes all "+strconv.Itoa(len(picked))+": ") + srvNames(picked, 0) + ".",
+	}, "Start", m.srvStart)
 }
 
 // srvTemplate is nwSrvStart's job template.

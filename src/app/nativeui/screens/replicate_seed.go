@@ -518,11 +518,7 @@ func (w *SdWin) ask() {
 	} else {
 		text += "The first sync then sends only what differs."
 	}
-	var dlg *ui.Dialog
-	cancel := ui.SecondaryButton("Cancel", "", func() { dlg.Close() })
-	ok := ui.PrimaryButton("Start", func() { dlg.Close(); w.run(picks) })
-	dlg = ui.NewDialog("Start "+w.o.Name+" from restored copies?", vrText(text), cancel, ok)
-	dlg.Show(w.x)
+	cfmAsk(w.x, "Start "+w.o.Name+" from restored copies?", []string{text}, "Start", func() { w.run(picks) })
 }
 
 func (w *SdWin) run(picks []sdPickOut) {
