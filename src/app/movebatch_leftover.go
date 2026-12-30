@@ -484,6 +484,9 @@ func (r *mbRunner) BeginLeftoverCleanup(id, vmID string, discard bool) error {
 	default:
 		if why := mbCanCutOver(vm); why != "" {
 			err = errors.New(why)
+		} else {
+			// Refused before anything is removed, not after (rule 666).
+			err = r.cutoverNowErrorLocked(plan)
 		}
 	}
 	if err != nil {
@@ -572,9 +575,18 @@ func (r *mbRunner) runLeftoverCleanup(finder mbLeftoverTarget, deleter mbRollbac
 		r.record(vm.Name, plan.Name, vmActionFailed, "Clean up and cut over again stopped: "+err.Error())
 		return
 	}
+	held := false
 	r.mu.Lock()
 	if p, perr := r.planLocked(plan.ID); perr == nil {
 		if v := mbFindVM(p, vm.ID); v != nil {
+			// A VM that was paused when this was asked for is resumed, like
+			// Cut over now does. A pause during the clean-up holds.
+			if plan.Paused || vm.Paused {
+				if r.resumeForCutoverLocked(p, []*mbVM{v}) && r.wake != nil {
+					r.wake(p)
+				}
+			}
+			held = p.Paused || v.Paused
 			v.Leftover = nil
 			if v.State == mbFailed {
 				v.State = mbReadyOrWaiting(v)
@@ -585,7 +597,11 @@ func (r *mbRunner) runLeftoverCleanup(finder mbLeftoverTarget, deleter mbRollbac
 		}
 	}
 	r.mu.Unlock()
-	log("Cleaned up; cutting over now.")
+	if held {
+		log("Cleaned up. The cutover waits, because this VM was paused in the meantime; choose Resume and cut over now.")
+	} else {
+		log("Cleaned up; cutting over now.")
+	}
 	go r.Sweep()
 }
 
