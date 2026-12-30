@@ -60,7 +60,9 @@ func (a *application) rbStoreLocked() *rbStore {
 	}
 	if !a.rollback.loaded {
 		a.rollback.loaded = true
-		a.rollback.store.RecoverInterrupted()
+		for _, rec := range a.rollback.store.RecoverInterrupted() {
+			go a.rbWatchAnswer(rec)
+		}
 		list, err := a.rollback.store.List()
 		if err != nil {
 			a.rollback.loadErr = err.Error()
@@ -582,7 +584,7 @@ func (a *application) rbWatchAnswer(rec rbRecord) {
 	a.mu.Lock()
 	store := a.rbStoreLocked()
 	a.mu.Unlock()
-	rbWatch(func() (string, error) {
+	rbWatch(rbAnswerSince(rec), func() (string, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		return a.rbReadAnswer(ctx, &rec)

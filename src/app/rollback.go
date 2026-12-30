@@ -627,6 +627,8 @@ func rbOldVMNow(message string) string {
 		return "the old VM is starting"
 	case strings.Contains(message, rbOldSilent):
 		return "the old VM was started, but its system has not answered yet"
+	case strings.Contains(message, rbOldMute):
+		return "the old VM was started, but the application can't tell whether its system answers"
 	case strings.Contains(message, rbOldOffNow):
 		return "the old VM was started, but it is off now"
 	case strings.Contains(message, rbOldStarted):
@@ -933,27 +935,30 @@ func rbShownList(list []rbRecord, running string) []rbRecord {
 }
 
 // RecoverInterrupted marks rollbacks a previous run left running as failed.
-func (s *rbStore) RecoverInterrupted() {
+// It returns those whose old VM was still being checked: the check goes on
+// (rule 645).
+func (s *rbStore) RecoverInterrupted() []rbRecord {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	list, err := s.load()
 	if err != nil {
-		return
+		return nil
 	}
+	var open []rbRecord
 	changed := false
 	for i := range list {
 		if list[i].State == rbStateRunning {
 			list[i].State, list[i].Finished = rbStateFailed, time.Now().UTC()
 			list[i].Message = "The application closed while this rollback ran. Check the new VM is off, then roll back again."
 			changed = true
-		} else if strings.Contains(list[i].Message, rbOldStarting) {
-			list[i].Message = rbAnswerMessage(list[i].Message, rbAnswerUnknown)
-			changed = true
+		} else if rbAnswerOpen(list[i]) {
+			open = append(open, list[i])
 		}
 	}
 	if changed {
 		s.save(list)
 	}
+	return open
 }
 
 // rbLatestFor is the newest record for a VM or server name (any state).
