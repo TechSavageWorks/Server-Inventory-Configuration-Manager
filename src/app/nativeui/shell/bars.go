@@ -178,7 +178,7 @@ func (t *topBar) Layout(x *ui.Ctx, r ui.Rect) {
 				bg, fg = x.Theme.Surface3, x.Theme.Ink
 			}
 			c.FillRoundRect(s.Bounds, 6, bg)
-			c.Text(tabFont, fg, s.Bounds.X+8, textY(c, tabFont, s.Bounds), a.Label)
+			c.Text(tabFont, fg, s.Bounds.X+8, textY(c, tabFont, s.Bounds), ui.TextFits(c, tabFont, a.Label, s.Bounds.W-15))
 			t.mover.Paint(x, c, n, s.Bounds, x.Theme.Surface)
 		}, func() {
 			if t.f.Do.SelectArea != nil {
@@ -294,6 +294,38 @@ func (t *topBar) Layout(x *ui.Ctx, r ui.Rect) {
 	// Centered tabs that would reach the right group move left over the name,
 	// and over the emblem when even that is not enough.
 	t.noEmblem = false
+	// A window zoomed in as far as it goes first drops search (Ctrl+K opens
+	// it), then the role's dot, and shortens the tabs last.
+	need := total + 8 + 4 + r.X
+	drop := func(id string, room float64) {
+		for i, k := range kids {
+			if need > rx && k.Base().ID == id {
+				kids = append(kids[:i], kids[i+1:]...)
+				for _, o := range kids {
+					if b := o.Base().Bounds; o.Base().ID == "fixes" && id == "role" {
+						b.X += room
+						o.Layout(x, b)
+					}
+				}
+				rx += room
+				return
+			}
+		}
+	}
+	drop("search", 44)
+	drop("role", 8+23)
+	if over := need - rx; over > 0 {
+		share := over / float64(len(t.tabs))
+		for _, s := range t.tabs {
+			b := s.Bounds
+			b.W = math.Max(20, b.W-share)
+			if s.Tooltip == "" {
+				s.Tooltip = s.Label
+			}
+			s.Layout(x, b)
+		}
+		total -= over
+	}
 	if by := t.tabsX + total + 8 - rx; by > 0 {
 		t.tabsX = math.Max(r.X+4, t.tabsX-by)
 		t.noEmblem = t.tabsX < r.X+42
@@ -704,6 +736,9 @@ func (s *statusBar) Layout(x *ui.Ctx, r ui.Rect) {
 	if st.Activity != "" {
 		af := ui.Font{Family: "Segoe UI", Size: 11, Weight: 500}
 		w := 8 + 5 + 6 + m.MeasureText(af, st.Activity).W + 6 + 6 + 8
+		// The bell keeps its place on a window zoomed in as far as it goes.
+		full := w
+		w = math.Max(30, math.Min(w, r.Right()-px-bellW-bellBadgeW(m, st.Bell)-2))
 		act := newSpot("activity", st.Activity, func(x *ui.Ctx, c ui.Canvas, sp *spot) {
 			if x.Hovered(sp) {
 				c.FillRoundRect(sp.Bounds, 4, x.Theme.Surface3)
@@ -713,7 +748,11 @@ func (s *statusBar) Layout(x *ui.Ctx, r ui.Rect) {
 				dot = ui.Hex("#d08a14")
 			}
 			c.FillRoundRect(ui.Rect{X: sp.Bounds.X + 9, Y: sp.Bounds.Y + 7, W: 6, H: 6}, 3, dot)
-			c.Text(af, x.Theme.Ink2, sp.Bounds.X+21, textY(c, af, sp.Bounds), s.f.State.Activity+"  ▾")
+			words := s.f.State.Activity + "  ▾"
+			if w < full {
+				words = ui.TextFits(c, af, words, w-22)
+			}
+			c.Text(af, x.Theme.Ink2, sp.Bounds.X+21, textY(c, af, sp.Bounds), words)
 		}, s.f.Do.OpenActivity)
 		act.Tooltip = "Active collections, copies, syncs, restores, and cutovers"
 		act.Layout(x, ui.Rect{X: px, Y: r.Y + 3, W: w, H: 20})
@@ -743,6 +782,8 @@ func (s *statusBar) Layout(x *ui.Ctx, r ui.Rect) {
 	if st.Bell > 0 {
 		px++
 	}
+
+	bellEnd := px
 
 	// The computer, or that the application lacks administrator rights with
 	// the way to get them, then the agents.
@@ -813,7 +854,12 @@ func (s *statusBar) Layout(x *ui.Ctx, r ui.Rect) {
 	}, s.f.Do.ToggleTheme)
 	theme.Tooltip = themeTip(st.Dark, st.ThemeSet)
 	theme.Layout(x, ui.Rect{X: end - themeW, Y: r.Y + 4, W: themeW, H: 18})
-	s.Children = append(s.Children, theme)
+	// Zoomed in far, the theme gives way: the application menu has it too.
+	if theme.Bounds.X >= bellEnd {
+		s.Children = append(s.Children, theme)
+	} else {
+		theme.Layout(x, ui.Rect{X: end, Y: r.Y + 4, H: 18})
+	}
 	if n != nil {
 		// The page's pill is 26.6 px and hangs over the 24 px bar's edges;
 		// here it keeps inside the bar, 1 px from its top line and bottom.

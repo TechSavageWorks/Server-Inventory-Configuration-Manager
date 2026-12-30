@@ -968,22 +968,14 @@ func (j *Jobs) relayout() {
 
 // ticked is asSelected: the ticked rows still in the list.
 func (j *Jobs) ticked() []JobRow {
+	// asSelected: in the server's own order (by wave, then name) however the
+	// list is sorted, and with the ticked rows a filter hides (showBulk names
+	// those and offers to unselect them).
 	var out []JobRow
-	for _, k := range j.list.Order() {
-		if j.list.Checked[k] {
-			out = append(out, j.byKey[k])
-		}
-	}
-	// asSelected: a ticked row the filter hides stays selected, after the
-	// shown ones (showBulk names it and offers to unselect it).
 	if j.state != nil {
-		shown := map[string]bool{}
-		for _, k := range j.keys {
-			shown[k] = true
-		}
 		for _, r := range j.state.Rows {
-			if j.list.Checked[r.Key] && !shown[r.Key] {
-				out = append(out, j.byKey[r.Key])
+			if j.list.Checked[r.Key] {
+				out = append(out, r)
 			}
 		}
 	}
