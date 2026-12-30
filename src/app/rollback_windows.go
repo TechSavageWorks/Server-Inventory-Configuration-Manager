@@ -61,7 +61,7 @@ func (a *application) rbStoreLocked() *rbStore {
 	if !a.rollback.loaded {
 		a.rollback.loaded = true
 		for _, rec := range a.rollback.store.RecoverInterrupted() {
-			if rbUnsure(rec) {
+			if rec.State == rbStateFailed {
 				go a.rbWatchNew(rec)
 			} else {
 				go a.rbWatchAnswer(rec)
@@ -218,7 +218,7 @@ func (a *application) handleRollback(response http.ResponseWriter, request *http
 		a.mu.Unlock()
 		if rec != nil {
 			if _, err := a.rbSettle(rec); err != nil {
-				fail(http.StatusBadGateway, "The new VM still can't be read: "+rbReason(err)+".")
+				fail(http.StatusBadGateway, "This still can't be read: "+rbReason(err)+".")
 				return
 			}
 		}
@@ -367,7 +367,7 @@ func (a *application) handleRollback(response http.ResponseWriter, request *http
 			if watch {
 				go a.rbWatchAnswer(ended)
 			}
-			if unsure {
+			if unsure || rbMayGoOff(ended, time.Now()) {
 				go a.rbWatchNew(ended)
 			}
 		}()
@@ -667,7 +667,7 @@ func (a *application) rbSettle(rec *rbRecord) (bool, error) {
 	store := a.rbStoreLocked()
 	open := false
 	for _, r := range a.rollback.list {
-		open = open || r.ID == rec.ID && rbUnsure(r) && r.Finished.Equal(rec.Finished)
+		open = open || r.ID == rec.ID && (rbUnsure(r) || rbMayGoOff(r, time.Now())) && r.Finished.Equal(rec.Finished)
 	}
 	a.mu.Unlock()
 	if !open {
@@ -678,9 +678,43 @@ func (a *application) rbSettle(rec *rbRecord) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	saved, err := store.Update(rec.ID, func(r *rbRecord) error { return rbSettleNew(r, rec, state) })
+	if state != "off" && !rbUnsure(*rec) {
+		return false, nil // It may still go off.
+	}
+	old, asked := "", false
+	if rbCutShort(*rec) && state == "off" && (rec.Source.Kind == "vmware" || rec.Source.Kind == "hyperv") {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		old, err = a.rbReadAnswer(ctx, &read)
+		cancel()
+		if err != nil {
+			return false, fmt.Errorf("the old VM on %s could not be read: %w", vmNonEmpty(rec.Source.Server, "its host"), err)
+		}
+		asked = true
+	}
+	saved, err := store.Update(rec.ID, func(r *rbRecord) error {
+		switch {
+		case rbCutShort(*r):
+			return rbSettleCutShort(r, rec, state, old, asked)
+		case !rbUnsure(*r):
+			return rbSettleWentOff(r, rec)
+		}
+		return rbSettleNew(r, rec, state)
+	})
 	if err != nil {
 		return true, nil // A newer roll back has its own end.
+	}
+	watch := rbAnswerWatched(saved)
+	if watch {
+		if saved, err = store.Update(saved.ID, func(r *rbRecord) error {
+			r.Message = rbAnswerMessage(r.Message, rbAnswerStarting)
+			return nil
+		}); err != nil {
+			return true, nil
+		}
+		defer func() { go a.rbWatchAnswer(saved) }()
+	}
+	if saved.New.Kind == "hyperv" && saved.State == rbStateDone {
+		a.tcAfterRollback(saved.New.ID, func(text string) { a.vmwareLogFor(saved.Name, "Roll back %s: %s", saved.Name, text) })
 	}
 	if saved.New.Kind == "hyperv" {
 		if state == "off" {
@@ -691,18 +725,29 @@ func (a *application) rbSettle(rec *rbRecord) (bool, error) {
 	}
 	a.vmwareLogFor(saved.Name, "Roll back %s: %s", saved.Name, saved.Message)
 	if mbRollbackMarks(saved) {
-		if runner, _ := a.mbRunner(); runner != nil && runner.MarkRolledBack(saved.Plan, saved.New.ID, saved.New.Name, saved.New.Host, saved.Message, true, time.Now()) {
+		if runner, _ := a.mbRunner(); runner != nil && runner.MarkRolledBack(saved.Plan, saved.New.ID, saved.New.Name, saved.New.Host, saved.Message, saved.State != rbStateDone, time.Now()) {
 			a.vmwareLogFor(saved.Name, "Roll back %s: %s", saved.Name, rbPlanLogLine(saved))
 		}
 	}
 	a.rbRefresh()
+	if rbMayGoOff(saved, time.Now()) {
+		*rec = saved
+		return false, nil
+	}
 	return true, nil
 }
 
 // rbWatchNew reads the new VM again until its host answers.
 func (a *application) rbWatchNew(rec rbRecord) {
-	if rec.New.Kind == "hyperv" {
+	if rec.New.Kind == "hyperv" && rbUnsure(rec) {
 		a.fixups.Hold(rec.New.ID)
+	}
+	if rbCutShort(rec) {
+		// The hosts answer as a rule; the application only just started.
+		time.Sleep(15 * time.Second)
+		if done, _ := a.rbSettle(&rec); done {
+			return
+		}
 	}
 	rbWatchNew(rec.Finished, func() bool { done, _ := a.rbSettle(&rec); return done }, time.Sleep, time.Now)
 }

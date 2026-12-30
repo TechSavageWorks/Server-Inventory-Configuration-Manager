@@ -1553,6 +1553,12 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await f.page.setViewportSize({width:2240,height:1300});await f.page.waitForTimeout(100);const mid=await read();assert(mid.body>hd.body&&mid.body<big.body,'the scale is fluid between 1080p and 1440p, got '+mid.body);
   for(const size of [{width:1904,height:1000},{width:1350,height:690},{width:1008,height:690},{width:784,height:522}]){await f.page.setViewportSize(size);await f.page.waitForTimeout(100);assert.equal((await read()).small,0,'text below 10.5 px at '+size.width+'x'+size.height);}
  }finally{await f.close();}});
+ await check('Directory before its first answer: the details pane fills the space under the list',async()=>{const f=await fixture(browser);try{
+  let go;const held=new Promise(r=>{go=r;});await f.page.route('**/api/directory',async r=>{await held;await r.fallback();});
+  await f.page.setViewportSize({width:1008,height:690});await goTool(f,'directory');await f.page.waitForTimeout(300);
+  const slack=await dockBottomSlack(f.page);assert.deepEqual(slack,[],slack.join('; '));
+  go();await f.page.waitForFunction(()=>document.querySelector('#dxBody tr'),null,{timeout:15000});assert.deepEqual(await dockBottomSlack(f.page),[]);assert.deepEqual(f.errors,[]);
+ }finally{await f.close();}});
  await check('Nothing is cut off: every tool and every New migration screen at 1024x768, 1366x768 and 1920x1080 scrolls instead of clipping, and Back and Next stay in view',async()=>{const f=await fixture(browser);try{
   f.vm.inventory=vmwareInventoryFixture();f.vm.plan=vmwarePlanFixture();
   f.state.vmware=Object.assign(vmwareIdle(),{status:'connected',server:'vc01.example.com',account:'administrator@vsphere.local',summary:vmwareSummaryFixture(),inventorySerial:1,canPrepare:true,hyperVHere:true,hostStorage:{known:true,vhdPath:'D:\\Hyper-V\\Disks',vmPath:'D:\\Hyper-V',clustered:true,volumes:[{path:'C:\\ClusterStorage\\Volume1',freeBytes:1099511627776,totalBytes:2199023255552,csv:true}]}});
@@ -11828,6 +11834,10 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#asPane [data-rb-check]').click();for(let i=0;i<50&&!f.rollbackCalls.some(c=>c.action==='check');i++){await f.page.waitForTimeout(100);}assert(f.rollbackCalls.some(c=>c.action==='check'&&c.body.id==='r7'),'the new VM is read');
   await layoutAt(f,'Roll back that lost the new host');
   await f.page.locator('#asPane [data-rb-unsure] [data-rb-open]').click();await f.page.waitForFunction(()=>document.querySelector('#rbDialog').open);await f.page.locator('#rbDialogCancel').click();
+  // The same for a roll back that the application left in the middle (rule 650).
+  rec.message='The application closed while this roll back ran, so this server may be down. What the hosts show now is being read; choose Roll back again to finish it.';f.state.vmware.rollback.serial=2;
+  await f.page.waitForFunction(()=>/The application closed while this roll back ran/.test(document.querySelector('#asPane').textContent),null,{timeout:15000});
+  assert(await f.page.locator('#asPane [data-rb-check]').isVisible()&&/Server may be down/.test(await f.page.locator('#asRows tr').textContent()),'the row and the pane say it');
   await goTool(f,'rollback');await f.page.waitForSelector('#tabRollback [data-rb-unsure="r7"], [data-rb-unsure="r7"]',{timeout:15000});
  }finally{await f.close();}});
  await check('Partly rolled back: a roll back whose old VM did not start is red, says both VMs are off, offers only Roll back again, and a roll back that runs is not Done (rule 621)',async()=>{const f=await fixture(browser);try{
@@ -11845,7 +11855,13 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(await f.page.locator('#asPane [data-as-again],#asPane [data-as-delnew],#asPane [data-mp-again],#asPane [data-mp-delnew]').count(),0,'no Migrate again and no Delete the new VM');
   assert(await f.page.locator('#asRows tr').evaluate(tr=>/Both VMs are off|Partly rolled back/.test(tr.textContent)&&!!tr.querySelector('.danger,.bad,.failed')),'the row is red');
   await f.page.waitForFunction(()=>{const b=document.querySelector('#asPane .dp-task-primary');return b&&/^Roll back again/.test(b.getAttribute('data-label'));},null,{timeout:10000});
-  await f.page.locator('#asPane .dp-task-primary').click();await f.page.waitForFunction(()=>document.querySelector('#rbDialog').open);await f.page.locator('#rbDialogCancel').click();
+  await f.page.locator('#asPane .dp-task-primary').click();await f.page.waitForFunction(()=>document.querySelector('#rbDialog').open);
+  const again=await f.page.locator('#rbDialog').textContent();assert(/already off/.test(again)&&/is still off on HV02/.test(again)&&/stays off and the original/.test(again)&&!/Shut the new VM|Shuts down and disconnects|is turned off and/.test(again),again);
+  // A refusal goes when the roll back that caused it has ended.
+  await f.page.evaluate(()=>{const b=document.querySelector('#rbDialogError');b.textContent='Another rollback is running; wait for it to finish.';b.classList.remove('hidden');});
+  f.state.vmware.rollback.running='r9';f.state.vmware.rollback.serial=11;await f.page.waitForTimeout(2500);assert(await f.page.locator('#rbDialogError').isVisible(),'the refusal stays while it runs');
+  f.state.vmware.rollback.running='';f.state.vmware.rollback.serial=12;await f.page.locator('#rbDialogError').waitFor({state:'hidden',timeout:15000});
+  await f.page.locator('#rbDialogCancel').click();
   assert.deepEqual((await f.page.locator('#asPane .dp-tasks button, #asPane [data-label]').evaluateAll(l=>l.map(b=>b.getAttribute('data-label')||''))).filter(x=>/^Roll back/.test(x)).length,1,'one Roll back');
   await layoutAt(f,'Partly rolled back');
   await goTool(f,'plans');await f.page.waitForFunction(()=>/1 partly rolled back/.test(document.querySelector('#mpPlanBar').textContent)&&/both off/.test(document.querySelector('#mpAdvice').textContent),null,{timeout:15000});

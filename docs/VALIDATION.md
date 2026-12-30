@@ -2,6 +2,22 @@
 
 This repository starts with 3.6.105. Links here and in the other notes to earlier releases, runs, commits, issues and pull requests lead to the repository before it and no longer open. Their numbers are kept as a record, and a number may now belong to something else.
 
+## 3.6.147 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.147](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.147) | [52705439640](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52705439640) | `f66984c97842fd1bf62fa78541d52b990722485ebc2dc581e64efd5c67da4eef` |
+
+3.6.147 was published 2026-12-30 at 07:52 UTC from commit `6286ee3` (54,775,088 bytes). The update feed gave the version and the downloaded file had the checksum above. Its signed preview was tested on real Hyper-V hosts: after a roll back the file written on the new VM, its checkpoint and its .avhdx were still there, and Migrate again followed by a second cutover gave disks identical to the old VM's. Limits: a VM without Windows and with one disk.
+
+## 3.6.146 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.146](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.146) | [52699831003](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52699831003) | `a5577be6198de4cddcb292e2cbcd84c052bcfa6493443d8ff71c965eb29f3f55` |
+
+3.6.146 was published 2026-12-30 at 07:18 UTC from commit `004b246` (54,731,560 bytes). The update feed gave the version and the downloaded file had the checksum above. Its changes were covered by Go and browser tests.
+
 ## 3.6.145 published verification
 
 | Version | Release run | SHA-256 |
