@@ -8132,7 +8132,10 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('[data-nw-row="'+f.plans.plans[0].vms[0].id+'"]').check();assert(!await f.page.locator('#nwCutOpen').isDisabled());assert.equal(await f.page.locator('#nwStatusMsg').textContent(),'');
   // A VM ticked before its cutover does not hold back the next one (rule 643).
   {const vm=f.plans.plans[0].vms[1],was=vm.state,box='[data-nw-row="'+vm.id+'"]';await f.page.locator(box).check();vm.state='done';await f.page.waitForFunction(s=>{const c=document.querySelector(s);return c&&c.disabled&&!c.checked;},box,{timeout:15000});
-   assert(!await f.page.locator('#nwCutOpen').isDisabled());vm.state=was;await f.page.waitForFunction(s=>{const c=document.querySelector(s);return c&&!c.disabled&&!c.checked;},box,{timeout:15000});}
+   assert(!await f.page.locator('#nwCutOpen').isDisabled());
+   vm.rolledBack={at:new Date().toISOString(),newId:'x',newName:vm.name,message:vm.name+' is rolled back.'};
+   await f.page.waitForFunction(s=>{const c=document.querySelector(s);return c&&/rolled back, choose Migrate again first/.test(c.title)&&/Rolled back /.test(c.closest('tr').textContent);},box,{timeout:15000});delete vm.rolledBack;
+   vm.state=was;await f.page.waitForFunction(s=>{const c=document.querySelector(s);return c&&!c.disabled&&!c.checked;},box,{timeout:15000});}
   for(const width of [1904,2560]){await f.page.setViewportSize({width,height:1000});await f.page.waitForTimeout(100);await f.page.locator('#nwCutOpen').scrollIntoViewIfNeeded();await f.page.screenshot({path:out+'/new-migration-status-'+width+'.png'});const apart=await apartControls(f.page);assert.deepEqual(apart,[],'Status at '+width+': '+apart.join('; '));assert.deepEqual(await inlineActionForms(f.page),[],'the cutover options are not in the status list');}
   await f.page.setViewportSize({width:1440,height:1000});
   await f.page.locator('#nwCutOpen').click();await f.page.waitForFunction(()=>document.querySelector('#nwActForm').open);
