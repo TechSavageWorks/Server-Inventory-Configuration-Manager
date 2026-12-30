@@ -832,3 +832,6 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [650](rules/641-650.md#rule-650) | A roll back that ended early is read again, not guessed |
 | [651](rules/651-660.md#rule-651) | The checkpoint of a rolled back VM is left alone by hand too |
 | [652](rules/651-660.md#rule-652) | A moved VM without a plan says how its roll back ended |
+| [653](rules/651-660.md#rule-653) | A cutover has the disk space before the old server is shut down |
+| [654](rules/651-660.md#rule-654) | Resume never starts a cutover whose time has passed |
+| [655](rules/651-660.md#rule-655) | Directory keeps its list in view, and an open Roll back window follows the new VM |

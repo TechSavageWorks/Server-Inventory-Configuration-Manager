@@ -213,3 +213,44 @@ func TestFinishedPlanIsNeverBlocked(t *testing.T) {
 		t.Fatalf("a finished plan must not ask for its source: %q", views[0].Blocked)
 	}
 }
+
+// Resume carries on with the copies only: a cutover whose time passed during
+// the pause waits for a person, however it is resumed (rule 654).
+func TestResumeNeverStartsAnOverdueCutover(t *testing.T) {
+	for _, whole := range []bool{true, false} {
+		target := &mbFakeTarget{}
+		runner, now := mbTestRunner(t, target)
+		plan, _ := runner.Create("P", "vc", mbSettings{StartAt: *now, SyncMinutes: 5, Concurrency: 2}, mbVMs("app01", "app02"))
+		runner.Sweep()
+		at := now.Add(10 * time.Minute)
+		later := now.Add(3 * time.Hour)
+		_ = runner.ScheduleCutover(plan.ID, []string{"vm-app01"}, at)
+		_ = runner.ScheduleCutover(plan.ID, []string{"vm-app02"}, later)
+		pause := func(on bool) {
+			var err error
+			if whole {
+				err = runner.SetPaused(plan.ID, on)
+			} else {
+				_, err = runner.SetVMPaused(plan.ID, []string{"vm-app01"}, on)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		pause(true)
+		*now = at.Add(time.Minute)
+		pause(false)
+		runner.Sweep()
+		one, two := mbSnapshotVM(runner, plan.ID, "vm-app01"), mbSnapshotVM(runner, plan.ID, "vm-app02")
+		if len(target.cutovers) != 0 || !one.CutoverMissed.Equal(at) || !one.CutoverAt.IsZero() || !two.CutoverAt.Equal(later) {
+			t.Fatalf("whole plan %v: cutovers %v, %+v, %+v", whole, target.cutovers, one, two)
+		}
+		if err := runner.ResumeCutover(plan.ID, "vm-app01"); err != nil {
+			t.Fatal(err)
+		}
+		runner.Sweep()
+		if len(target.cutovers) != 1 {
+			t.Fatalf("Cut over now starts it: %v", target.cutovers)
+		}
+	}
+}

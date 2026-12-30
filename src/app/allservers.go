@@ -243,6 +243,9 @@ type asRow struct {
 	// can start from; EarlierPoints counts the older points kept beside it.
 	UsableAt      time.Time `json:"usableAt,omitempty"`
 	EarlierPoints int       `json:"earlierPoints,omitempty"`
+	// NoWholeCopy: a sync stopped after it had written into the copies and
+	// no earlier point is left, so nothing can start from them now.
+	NoWholeCopy bool `json:"noWholeCopy,omitempty"`
 	// Group is the plan the row belongs to (a migration plan's VMs, or an
 	// agent job added to a migration or replication plan, plangroups.go);
 	// GroupName is its name. Empty for rows in no plan.
@@ -945,13 +948,14 @@ func asPlanRow(plan mbPlanView, vm mbVMView, now time.Time) asRow {
 	if len(vm.Points) > 1 {
 		row.EarlierPoints = len(vm.Points) - 1
 	}
-	if row.UsableAt.IsZero() && vm.Seeded && vm.State != mbFailed && vm.State != mbDone && !mbOffline(&vm.mbVM) {
+	if row.UsableAt.IsZero() && vm.Seeded && vm.State != mbFailed && vm.State != mbDone && !mbOffline(&vm.mbVM) && !vm.LastEnded.After(vm.LastSync) {
 		// A target that keeps no points: the last finished round.
 		row.UsableAt = vm.LastSync
 	}
 	if vm.State == mbDone {
 		row.UsableAt, row.EarlierPoints = time.Time{}, 0
 	}
+	row.NoWholeCopy = vm.Seeded && vm.State != mbDone && row.UsableAt.IsZero() && vm.CBTUntrusted == rcUntrustedAfterFailure
 	if vm.LastMode != "" {
 		row.LastRound = &asLastRound{Mode: vm.LastMode, Via: vm.LastVia, Tracked: vm.LastTracked, Read: vm.LastRead, Written: vm.LastWritten, Seconds: vm.LastSeconds, Why: vm.LastWhy}
 	}
@@ -1230,7 +1234,8 @@ func asSayMoved(row *asRow, rec rbRecord) {
 	row.Reason += ". It isn't in a plan now."
 	row.Method = "Already moved"
 	if rec.State == rbStatePartial {
-		row.State, row.StateText = asRolledBack, asHalfBack
+		// Its cutover is over, not scheduled for a time that has passed.
+		row.State, row.StateText, row.CutoverAt = asRolledBack, asHalfBack, time.Time{}
 		row.Reason = "Partly rolled back: " + rbHalfText
 	}
 	if rec.State == rbStateRunning {

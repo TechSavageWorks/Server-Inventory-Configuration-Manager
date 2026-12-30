@@ -46,6 +46,19 @@ func vmStagePercentOf(detail string) int {
 	return percent
 }
 
+type vmBeforeCutKey struct{}
+
+// vmWithBeforeCutover marks a round as the sync a cutover runs before its
+// shutdown: no copy slot and no reserve of the new host hold it (rule 653).
+func vmWithBeforeCutover(ctx context.Context) context.Context {
+	return context.WithValue(ctx, vmBeforeCutKey{}, true)
+}
+
+func vmBeforeCutover(ctx context.Context) bool {
+	marked, _ := ctx.Value(vmBeforeCutKey{}).(bool)
+	return marked
+}
+
 type vmPlanKey struct{}
 
 // vmWithPlan marks a round as a migration plan's, so its transfers carry

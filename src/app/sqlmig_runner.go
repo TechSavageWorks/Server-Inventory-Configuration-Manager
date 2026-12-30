@@ -3211,6 +3211,17 @@ func (r *sqlRunner) SetPaused(planID string, paused bool) error {
 	if err != nil {
 		return err
 	}
+	if !paused && p.Paused {
+		// Resuming the copies never starts a cutover (rule 654). One a person
+		// pressed runs although the plan is paused.
+		for _, d := range p.Databases {
+			if d.CutoverAt.IsZero() || d.CutoverPressed || d.CutoverAt.After(r.now()) || d.SourceHeld != "" || d.State == sqlDone || d.State == sqlCutting || d.State == sqlRolledBack {
+				continue
+			}
+			d.CutoverMissed, d.CutoverAt = d.CutoverAt, time.Time{}
+			r.log(p, d.Name+": its cutover's time passed while the plan was paused, so only the copies carry on. Choose Cut over now to start it.")
+		}
+	}
 	p.Paused = paused
 	if paused {
 		for k, cancel := range r.cancels {
