@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
 	"strings"
 )
 
@@ -25,6 +26,7 @@ func (t *mbHostTarget) CopySpace(ctx context.Context, plan *mbPlan, vm *mbVM) ([
 		memory = 0
 	}
 	copies, files, reachCopies, reachFiles, on := "", plan.Settings.VMFolder, "", "", ""
+	system, reachSystem := "", ""
 	if mbRemote(plan) {
 		hv, err := t.remoteHV(plan)
 		if err != nil {
@@ -46,6 +48,9 @@ func (t *mbHostTarget) CopySpace(ctx context.Context, plan *mbPlan, vm *mbVM) ([
 		if files != "" {
 			reachFiles, _ = hvRemoteReadPath(node, files)
 		}
+		if system = mbSystemRoot(hv.info.SystemDrive); system != "" {
+			reachSystem, _ = hvRemoteReadPath(node, system)
+		}
 	} else {
 		copies = t.copyFolder(plan, vm)
 		if files == "" {
@@ -54,6 +59,8 @@ func (t *mbHostTarget) CopySpace(ctx context.Context, plan *mbPlan, vm *mbVM) ([
 			_, _, files = vmHostDefaultFolders()
 		}
 		reachCopies, reachFiles = copies, files
+		system = mbSystemRoot(os.Getenv("SystemDrive"))
+		reachSystem = system
 	}
 	free, total, ok := vmFreeSpace(reachCopies)
 	if !ok {
@@ -63,18 +70,33 @@ func (t *mbHostTarget) CopySpace(ctx context.Context, plan *mbPlan, vm *mbVM) ([
 	if files == "" {
 		files = "the default folder of new VMs"
 	}
+	// The system drive counts too when none of the VM's folders is on it.
+	last := []mbSpace{}
+	if system != "" && !mbSameVolume(system, copies) && !mbSameVolume(system, files) {
+		sysFree, sysTotal, ok := vmFreeSpace(reachSystem)
+		last = append(last, mbSpace{Where: system + on, Free: sysFree, Total: sysTotal, System: true, Unread: reachSystem == "" || !ok})
+	}
 	if reachFiles == "" {
-		return []mbSpace{first, {Where: files + on, MemoryMB: memory, Unread: true}}, nil
+		return append([]mbSpace{first, {Where: files + on, MemoryMB: memory, Unread: true}}, last...), nil
 	}
 	vmFree, vmTotal, ok := vmFreeSpace(reachFiles)
 	if !ok {
-		return []mbSpace{first, {Where: files + on, MemoryMB: memory, Unread: true}}, nil
+		return append([]mbSpace{first, {Where: files + on, MemoryMB: memory, Unread: true}}, last...), nil
 	}
 	if mbSameVolume(copies, files) && vmTotal == total {
 		first.MemoryMB = memory
-		return []mbSpace{first}, nil
+		return append([]mbSpace{first}, last...), nil
 	}
-	return []mbSpace{first, {Where: files + on, Free: vmFree, Total: vmTotal, MemoryMB: memory}}, nil
+	return append([]mbSpace{first, {Where: files + on, Free: vmFree, Total: vmTotal, MemoryMB: memory}}, last...), nil
+}
+
+// mbSystemRoot is a system drive as a folder, C:\, or "".
+func mbSystemRoot(drive string) string {
+	drive = strings.TrimRight(strings.TrimSpace(drive), `\`)
+	if len(drive) != 2 || drive[1] != ':' {
+		return ""
+	}
+	return strings.ToUpper(drive) + `\`
 }
 
 // mbSameVolume compares the drive and, on a cluster, the shared volume.
