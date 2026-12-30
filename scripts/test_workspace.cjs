@@ -780,7 +780,7 @@ async function fixture(browser,old=false){
    if(data.action==='sync'){send(200,{ok:true,sync:plans.syncAnswer||{queued:(data.vmIds&&data.vmIds.length)||1}});return;}
    if(data.action==='create'){plans.plans.push({id:'p1',name:data.name,server:'vc01.example.com',paused:false,settings:data.settings,throttle:'no limit',summary:{total:data.vmIds.length,waiting:data.vmIds.length,copying:0,ready:0,testing:0,scheduled:0,done:0,failed:0},vms:data.vmIds.map(id=>({id,name:id.replace('vm-','').toUpperCase(),wave:0,state:'waiting',seeded:false,failures:0}))});send(200,{ok:true,id:'p1'});return;}
    if(data.action==='bootOrder'){const bp=plans.plans.find(x=>x.id===data.id);if(bp){bp.settings=Object.assign({},bp.settings,{bootOrder:data.bootOrder&&data.bootOrder.groups.length?data.bootOrder:null});}}
-   if(plans.answers&&plans.answers[data.action]){send(200,plans.answers[data.action]);return;}
+   if(plans.answers&&plans.answers[data.action]){send(plans.answers[data.action].ok===false?400:200,plans.answers[data.action]);return;}
    send(200,{ok:true});return;
   }
   if(url.pathname==='/api/restart-admin'){elevate.calls++;send(elevate.status,elevate.reply);return;}
@@ -11893,6 +11893,28 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert((await f.page.locator('#asFilterBar').textContent()).includes('1 server changed state since'));
   assert.equal(await f.page.locator(r7+' [role="progressbar"]').getAttribute('aria-valuenow'),'20');
   await f.page.locator('#asFilterBar [data-as-showall]').click();await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr').length===3);
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Migrate again and Delete the new VM: a host that needs an account has its button in the window (rule 659)',async()=>{const f=await fixture(browser);try{
+  const at=new Date(Date.now()-600000).toISOString();
+  const rb={at:at,newId:'id-7',newName:'DESK07',message:'DESK07 is rolled back.'},vm=Object.assign({wave:1,failures:0,disks:[]},{id:'vm-7',name:'DESK07',state:'done',cutOver:at,seeded:true,error:'',live:null,rolledBack:rb});
+  f.plans.plans=[Object.assign({server:'HV01',settings:{syncMinutes:60,concurrency:2,waves:[],remoteHost:'hv02.example.com'},throttle:'no limit'},{id:'p1',name:'Wave 1',paused:false,vms:[vm],summary:{total:1,waiting:0,copying:0,ready:0,testing:0,done:0,failed:0,scheduled:0}})];
+  f.servers.rows=[{key:'plan:p1|vm-7',kind:'plan',method:'Migration plan',name:'DESK07',detail:'Plan Wave 1',plan:'p1',vm:'vm-7',state:'rolledback',stateText:'Rolled back',reason:'',percent:-1,lagSeconds:-1,wave:1,actions:[],rolledBack:rb}];f.servers.summary={total:1,states:{rolledback:1},scheduled:0,methods:{}};
+  const away={ok:false,error:'The new VM of DESK07 is on hv02.example.com, which is not connected. Connect to hv02.example.com with the account you used last time, then try again.',say:'The new VM of DESK07 is on hv02.example.com, which is not connected.',do:'Connect to hv02.example.com with the account you used last time, then try again.',fix:{label:'Connect to hv02.example.com',action:'hvask',host:'hv02.example.com'}};
+  f.plans.answers={migrateAgain:away,deleteNewVM:away};
+  f.state.vmware.hvRemote={connected:false,serial:7,waiting:[{host:'hv02.example.com',user:'EXAMPLE\\admin',text:'Connect to the Hyper-V host hv02.example.com below.'}]};
+  for(const label of ['Migrate again','Delete the new VM']){
+   await goTool(f,'servers');await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr').length===1,null,{timeout:15000});
+   await asPick(f,'plan:p1|vm-7');await f.page.locator('#asPane .dp-task[data-label="'+label+'"]').first().click();
+   await f.page.waitForFunction(()=>document.querySelector('#migrateDialog').open);
+   if(await f.page.locator('#migrateConfirmTick').isVisible()){await f.page.locator('#migrateConfirmTick').check();}else{await f.page.locator('#migrateConfirmInput').fill('DESK07');}
+   await f.page.locator('#migrateConfirmButton').click();
+   await f.page.locator('#migrateDialogError [data-msg-fix="hvask"]').waitFor();
+   assert.equal(await f.page.locator('#migrateConfirmButton').textContent(),label,'the button has its own words again after the check');
+   await f.page.locator('#migrateDialogError [data-msg-fix="hvask"]').click();
+   await f.page.waitForFunction(()=>!document.querySelector('#migrateDialog').open&&document.querySelector('#asHvDialog').open&&/hv02\.example\.com/.test(document.querySelector('#asHvConnect').textContent),null,{timeout:15000});
+   await f.page.evaluate(()=>document.querySelector('#asHvDialog').close());
+  }
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Roll back that lost the new host: the row is red, says that the server may be down, and reads the new VM again (rule 648)',async()=>{const f=await fixture(browser);try{

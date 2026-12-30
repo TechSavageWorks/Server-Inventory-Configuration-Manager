@@ -116,6 +116,24 @@ func TestVMOwnerResolveFindsTheNodeThatRunsTheVMNow(t *testing.T) {
 	if !errors.As(err, &msg) || !strings.Contains(msg.Say, "SQL01") || !strings.Contains(msg.Details, "A: exit status 1") || !strings.Contains(msg.Details, "this computer: exit status 1") {
 		t.Fatalf("unreachable: %v", err)
 	}
+
+	// The only host asked is not connected: say that, with a button, and not
+	// that it may be off (lab fault 301).
+	_, err = vmOwnerResolve(ctx, "SQL01", []string{"HV02"}, func(context.Context, string) ([]string, error) {
+		return nil, errors.New("HV02 is not the connected Hyper-V host or one of its cluster nodes")
+	})
+	msg = nil
+	if !errors.As(err, &msg) || !strings.Contains(msg.Say, "is not connected") || strings.Contains(msg.Do, "is on") || msg.Fix == nil || msg.Fix.Host != "HV02" || msg.Fix.Action != "hvconnect" {
+		t.Fatalf("not connected: %v", err)
+	}
+	// A host that is connected and does not answer keeps the old words.
+	_, err = vmOwnerResolve(ctx, "SQL01", []string{"HV02"}, func(context.Context, string) ([]string, error) {
+		return nil, errors.New("exit status 1")
+	})
+	msg = nil
+	if !errors.As(err, &msg) || !strings.Contains(msg.Say, "could not reach HV02") || msg.Fix != nil {
+		t.Fatalf("no answer: %v", err)
+	}
 }
 
 // Every Windows step that acts on a Hyper-V VM by its ID asks where it runs

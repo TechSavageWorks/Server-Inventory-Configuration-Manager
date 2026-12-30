@@ -20105,9 +20105,10 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var a=migrateDialogAction;if(!a||!migrateDialogMatches()||migrateBusy){return;}
     var body={};if(a.body){for(var k in a.body){if(a.body.hasOwnProperty(k)){body[k]=a.body[k];}}}body[a.field]=cfmStyle()==='typed'?trimText(byId('migrateConfirmInput').value):String(a.expected);
     migrateBusy=true;byId('migrateConfirmButton').disabled=true;offWhy(byId('migrateConfirmButton'),a.title+' is running. Wait for its result here.');byId('migrateDialogCancel').disabled=true;byId('migrateConfirmInput').disabled=true;byId('migrateConfirmTick').disabled=true;byId('migrateDialogError').classList.add('hidden');
+    if(a.wait){byId('migrateConfirmButton').textContent=a.wait;}
     request('POST',a.path,body,function(err,data){
-      migrateBusy=false;offWhy(byId('migrateConfirmButton'),'');byId('migrateDialogCancel').disabled=false;byId('migrateConfirmInput').disabled=false;byId('migrateConfirmTick').disabled=false;
-      if(err){if(a.failed){a.failed(err,data);}if(!byId('migrateDialog').open){migrateDialogAction=null;notice(a.title+': '+err,true);return;}var box=byId('migrateDialogError');box.textContent='';box.appendChild(msgLine(data,{key:'dlg:'+a.path,after:function(close){if(close){closeMigrateDialog();}}}));box.classList.remove('hidden');byId('migrateConfirmButton').disabled=!migrateDialogMatches();return;}
+      migrateBusy=false;if(a.wait){byId('migrateConfirmButton').textContent=a.button;}offWhy(byId('migrateConfirmButton'),'');byId('migrateDialogCancel').disabled=false;byId('migrateConfirmInput').disabled=false;byId('migrateConfirmTick').disabled=false;
+      if(err){if(a.failed){a.failed(err,data);}if(!byId('migrateDialog').open){migrateDialogAction=null;notice(data&&data.say?data:a.title+': '+err,true);return;}var box=byId('migrateDialogError');box.textContent='';box.appendChild(msgLine(data,{key:'dlg:'+a.path,after:function(close){if(close){closeMigrateDialog();}}}));box.classList.remove('hidden');byId('migrateConfirmButton').disabled=!migrateDialogMatches();return;}
       var after=a.after;closeMigrateDialog();if(after){after(data);}
     });
   }
@@ -42862,7 +42863,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var rbx=rvm.rolledBack||{},gone=mpTime(rbx.deleted)||!rbx.newId,cl=(p.settings||{}).cluster,newName=rbx.newName||rvm.name;
     var paras=again?[(gone?'':'The new VM '+newName+' (off since the rollback) is deleted'+(cl?' with its failover cluster role':'')+'; its checkpoint files go too, the copies stay. ')+'Each copy\'s record is then rebuilt from what the copy holds, and the plan syncs the running old VM '+rvm.name+' into the copies again, sending only what changed. Test and cut over as before.']:['The Hyper-V VM '+newName+' is removed'+(cl?' with its failover cluster role':'')+', only while it is off and still has that name. The checkpoint files it ran on go too; the plan\'s copies stay, so Migrate again later sends only what changed.'];
     if(!gone){paras.unshift('Files that users saved on the new VM between the cutover and the roll back exist only there and are lost with it. Copy what you still need to '+rvm.name+' first: turn the new VM on without a network to look.');}
-    openMigrateDialog({title:(again?'Migrate '+rvm.name+' again':'Delete the new VM '+newName),path:'/api/plans',field:'confirm',expected:rvm.name,label:"Type the VM's name to confirm",button:again?'Migrate again':'Delete the new VM',
+    openMigrateDialog({title:(again?'Migrate '+rvm.name+' again':'Delete the new VM '+newName),path:'/api/plans',field:'confirm',expected:rvm.name,label:"Type the VM's name to confirm",button:again?'Migrate again':'Delete the new VM',wait:'Checking the host\u2026',
       understand:again?(gone?'I understand '+rvm.name+' syncs again into its kept copies':'I understand the new VM '+newName+' and files saved only on it are deleted, and '+rvm.name+' syncs again'):'I understand the new VM '+newName+' and files saved only on it are deleted',
       paragraphs:paras,body:{action:again?'migrateAgain':'deleteNewVM',id:p.id,vmIds:[rid]},after:after});
   }
