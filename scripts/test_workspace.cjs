@@ -9809,7 +9809,10 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    {id:'vm-a',name:'SQL01',wave:1,state:'ready',seeded:true,failures:0,leftover:{found:new Date().toISOString(),id:'aaaaaaaa-1111-2222-3333-444444444444',name:'SQL01',host:'HV02',state:'Off',ours:true,canClean:true,why:'An earlier cutover left the Hyper-V VM SQL01 (off, made 2026-11-30 22:17) on HV02, so this cutover did not start and nothing was changed.',detail:'It is this application\'s own VM: its notes say this application moved it, and its disks are this plan\'s copies.'}}]}];
   await goPlanVms(f);await f.page.waitForFunction(()=>document.querySelector('#tabServers').textContent.includes('An earlier cutover left the Hyper-V VM SQL01'),null,{timeout:15000});
   const box=f.page.locator('#asPane .mp-lo');assert.equal(await box.count(),1,'the leftover shows once on the row');
-  assert.equal(await f.page.locator('[data-mp-verify],[data-mp-test]').count(),0,'a copy that a new VM may run on is neither verified nor tested');
+  assert.equal(await f.page.locator('[data-mp-verify],[data-mp-test],[data-mp-rck]').count(),0,'a copy that a new VM may run on is neither verified nor tested');
+  f.plans.plans[0].vms[0].state='failed';f.plans.plans[0].vms[0].error='The connection was lost.';await f.page.waitForFunction(()=>/connection was lost/.test(document.querySelector('#asPane').textContent),null,{timeout:15000});
+  assert.equal(await f.page.locator('#asPane [data-mp-retry],#asPane [data-err-fix="retry"]').count(),0,'nor copied again (rule 668)');
+  {const t=await f.page.locator('#asPane').innerText();assert(/Nothing is copied while a VM named SQL01 is on the Hyper-V host/.test(t)&&!/copies again by itself/.test(t),t);}f.plans.plans[0].vms[0].state='ready';f.plans.plans[0].vms[0].error='';
   assert(!(await box.innerText()).includes('its disks are this plan'),'the detail stays folded under Details');
   await f.page.locator('#asPane [data-lo-clean]').click();const dialog=f.page.locator('#migrateDialog');await dialog.waitFor({state:'visible'});
   assert((await f.page.locator('#migrateConfirmLabel').textContent()).includes('SQL01'),'the confirmation names the VM');
@@ -12000,6 +12003,9 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#asPane [data-rb-check]').click();for(let i=0;i<50&&!f.rollbackCalls.some(c=>c.action==='check');i++){await f.page.waitForTimeout(100);}assert(f.rollbackCalls.some(c=>c.action==='check'&&c.body.id==='r7'),'the new VM is read');
   assert.equal(await f.page.locator('#asRows tr [data-rb-again]').count(),1,'the row has the button too: '+await f.page.locator('#asRows tr').innerHTML());
   await layoutAt(f,'Roll back that lost the new host');
+  // Rule 668: a note about its own new VM, left by an older version, hides nothing.
+  vm.leftover={found:at,id:'id-7',name:'DESK07',host:'HV02',state:'Off',ours:true,canClean:false,why:'A VM of this name is already on the Hyper-V host.'};await goTool(f,'servers');await f.page.waitForTimeout(6000);
+  assert.equal(await f.page.locator('#asPane [data-rb-unsure]').count(),1);assert.equal(await f.page.locator('#asPane .mp-lo').count(),0,'no yellow box instead of the red one');assert(/Server may be down/.test(await f.page.locator('#asRows tr').textContent()));delete vm.leftover;
   await f.page.locator('#asPane [data-rb-unsure] [data-rb-open]').click();await f.page.waitForFunction(()=>document.querySelector('#rbDialog').open);await f.page.locator('#rbDialogCancel').click();
   // The same for a roll back that the application left in the middle (rule 650).
   rec.message='The application closed while this roll back ran, so this server may be down. What the hosts show now is being read; choose Roll back again to finish it.';f.state.vmware.rollback.serial=2;

@@ -346,6 +346,19 @@ func (r *mbRunner) downName(id, vmID string) string {
 	return ""
 }
 
+// remoteHostOf is the other computer that the plan makes the new VM on ("" for
+// this one), and the VM's name.
+func (r *mbRunner) remoteHostOf(id, vmID string) (host, name string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if plan, err := r.planLocked(id); err == nil {
+		if vm := mbFindVM(plan, vmID); vm != nil {
+			return plan.Settings.RemoteHost, vm.Name
+		}
+	}
+	return "", ""
+}
+
 // NoteDownRead records a reading of the old VM. The new host is read before an
 // old VM is said to be off: for half a minute the row said "nobody can use
 // this server" and offered Start the old VM while the new one ran (lab fault

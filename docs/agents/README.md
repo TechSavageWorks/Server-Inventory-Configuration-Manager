@@ -847,3 +847,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [665](rules/661-670.md#rule-665) | After Migrate again the copies are not in sync until they were synced once |
 | [666](rules/661-670.md#rule-666) | Clean up and cut over again also cuts over a paused VM |
 | [667](rules/661-670.md#rule-667) | Start the old VM is watched for an hour |
+| [668](rules/661-670.md#rule-668) | A VM that is cut over has no VM in its way |

@@ -12260,7 +12260,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     {re:/snapshot\(s\) not made by this application/i,title:'The VM has its own snapshots',text:'Copies need the VM without snapshots, so the copy is its current state.',fix:'snapshots',fixText:'Remove the snapshots'},
     {re:/is encrypted; decrypt|encrypted disk/i,title:'The VM\'s disks are encrypted',text:'vSphere encryption must be removed before the disks can be read.',fix:'decrypt',fixText:'Decrypt in New migration'},
     {re:/answered 5\d\d|refuses \/folder|could not open .*-flat\.vmdk/i,title:'ESXi is holding the disk open',text:'The datastore refused to read a disk the running VM has open. The next round reads its snapshot through vSphere\'s export instead.',fix:'retry',fixText:'Copy this VM again now'},
-    {re:/the connection to the Hyper-V host .* is gone/i,title:'The connection to the Hyper-V host is gone',text:'It is kept only while the application runs. The plan connects again by itself with your current sign-in or a remembered account; otherwise it asks for the account above the list.',fix:'retry',fixText:'Connect and copy again'},
+    {re:/the connection to the Hyper-V host .* is gone/i,title:'The connection to the Hyper-V host is gone',text:'It is kept only while the application runs, and is made again by itself. If that takes longer than a minute, check that the host is on and that this computer can reach it. When an account is needed, it is asked for above the list.',fix:'retry',fixText:'Connect and copy again'},
     {re:/^Nobody can use .* roll back stopped half way/i,title:'The database is offline on both servers',text:'No data is lost. Start the old server and choose Roll back again, or choose Use the new database when the old server stays off.',fix:'',fixText:''},
     {re:/datastore .*could not be reached|could not reach .* for the export|did not answer within|did not properly respond|failed to respond|wsarecv|deadline exceeded|timeout|timed out|connection (was )?(reset|refused)|no such host/i,title:'A server did not answer',text:'The network or the server could not be reached. If it should be on, check it and try again; an unfinished copy carries on from where it stopped. After a finished cutover this is expected for the computer that was replaced.',fix:'retry',fixText:'Copy this VM again now'},
     {re:/not logged in|session is not authenticated|password .*(missing|needed)|sign in again|NotAuthenticated/i,title:'The vCenter sign-in has ended',text:'Sign in again; the plan carries on by itself.',fix:'signin',fixText:'Sign in again…'},
@@ -12490,7 +12490,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(done&&mpBackOpen(v)){return statusTrack(st.slice(0,3).concat(['failed','todo']),'The roll back did not finish. Next: check the VMs, or Roll back again.','Roll back not finished');}
     if(v.rolledBack&&!mpTime(v.rolledBack.again)){st[3]='warn';st[4]='todo';return rbHalf(v.rolledBack)&&rbRunsNow(v.name)?statusTrack(st.slice(0,3).concat(['current','todo']),'Rolling back again.','Rolling back'):rbHalf(v.rolledBack)?statusTrack(st.slice(0,3).concat(['failed','todo']),'Partly rolled back: both VMs are off. Next: Roll back again.','Both VMs are off'):statusTrack(st,'Rolled back: '+rbOldNow(v.rolledBack)+'. Next: Migrate again when ready.','Rolled back');}
     if(v.down&&v.state!=='cutting'&&v.state!=='copying'&&!done){var dOff=v.down.state==='off';if(v.seeded){st[1]='done';}st[3]=dOff?'failed':'warn';var dNew=v.down.step?'':v.down['new'];if(dNew==='runs'||dNew==='unknown'){st[3]='warn';return statusTrack(st,dNew==='runs'?'Next: finish the cutover with the new VM, which runs.':'Next: find out whether the new VM runs.',mpDownHint(v.down).text);}return statusTrack(st,v.down.step?'Starting the old VM.':dOff?'Next: finish the cutover, or start the old VM. Neither happens by itself.':'Next: find out whether the old VM is off.',v.down.step?'Starting the old VM':dOff?'Server is off':'Server may be off');}
-    if(refused){next='Next: see the reason below, then cut over again. The copy carries on by itself.';short='Cutover did not start';}
+    // Nothing is copied, tested or cut over beside a VM of the same name (rule 668).
+    if(v.leftover&&!v.leftover.step&&!done&&v.state!=='cutting'&&v.state!=='copying'){if(v.seeded){st[1]='warn';}st[3]=failed&&v.seeded?'failed':'todo';next='Nothing is copied while a VM named '+v.name+' is on the Hyper-V host. Next: settle that below.';short='A VM is in the way';}
+    else if(refused){next='Next: see the reason below, then cut over again. The copy carries on by itself.';short='Cutover did not start';}
     else if(stopped){next='Next: see the reason below, sync now, then cut over again.';short='Cutover stopped';}
     else if(failed){next=v.seeded?'Next: it copies again by itself; fix the cause if it keeps failing.':'Next: it retries by itself; fix the cause if it keeps failing.';short='Retrying';}
     else if(v.state==='waiting'){next=mpTime(v.nextSync)?'Next: first copy '+mpTime(v.nextSync)+'.':'Next: its first copy.';short='Waiting to copy';}
@@ -42945,7 +42947,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var rbr=rbFor(v.name);if(rbr&&rbr.state==='running'){return false;}
     if(mpRolledBack(v)&&rbHalf(v.rolledBack)){return false;}
     if(v.diag){return true;}
-    if(v.state==='done'&&!v.leftover&&!mpRolledBack(v)){var f=vmArr((vmwareState()||{}).fixups).filter(function(x){return String(x.vm).toLowerCase()===String(v.name).toLowerCase();})[0];if(f&&(f.state==='done'||f.state==='warning'||f.state==='running')){return false;}}
+    if(v.state==='done'&&!mpRolledBack(v)){var f=vmArr((vmwareState()||{}).fixups).filter(function(x){return String(x.vm).toLowerCase()===String(v.name).toLowerCase();})[0];if(f&&(f.state==='done'||f.state==='warning'||f.state==='running')){return false;}}
     return mpDiagHasVM(v);
   }
   function mpDiagHasVM(v){return !!(v.hyperVId||(v.leftover&&v.leftover.ours&&v.leftover.id)||(v.rolledBack&&v.rolledBack.newId&&!mpTime(v.rolledBack.deleted)));}
@@ -43468,7 +43470,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       box.appendChild(el('div','mp-progress-text',ph.bits.join(' · ')));td.appendChild(box);}
     else{td.appendChild(el('span','mp-chip '+(half&&label!=='Rolling back'?'danger':rolled||v.state==='ready'&&mpAwaitsSync(v)?'warning':({ready:'good',done:'good',failed:'danger',testing:'warning'}[v.state]||'')),label));}
     if(rolled){td.appendChild(mpRollbackBox(v));var rp0=mpPlanOfVM(v);if(rp0&&mpDiagOffered(v)){td.appendChild(mpDiagBox(mpDiagNow(v),rp0.id,function(){if(typeof mpLoad==='function'){mpLoad();}}));}var ra0=el('div','mp-row-actions dp-actions');mpConsoleButtons(ra0,v);td.appendChild(ra0);return td;}
-    if(v.state==='done'&&!v.leftover){td.textContent='';return mpDoneCell(td,v);}
+    if(v.state==='done'){td.textContent='';return mpDoneCell(td,v);}
     if(v.rolledBack&&v.state!=='done'){td.appendChild(el('div','vm-note','Rolled back '+mpTime(v.rolledBack.at)+'; migrating again since '+mpTime(v.rolledBack.again)+'.'));}
     if(!v.live&&(v.held||v.waiting)){var hd=el('div','mp-held',v.held||v.waiting);td.appendChild(hd);if(v.held){var po=el('button','link-button','Production protection settings');po.type='button';po.setAttribute('data-pg-open','1');hd.appendChild(document.createTextNode(' '));hd.appendChild(po);}}
     var pp0=mpPlanOfVM(v)||{};
@@ -43497,12 +43499,12 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(v.test){td.appendChild(el('span','vm-note','Test VM '+v.test.name+(v.test.vmId?'':' (its ID was not recorded: Test VM console looks for it; End test cleans up)')+'. Syncs wait until the test ends.'+(!v.test.notStarted&&vmArr(v.disks).length>1?' Windows Server can keep data disks that are new to it offline: if a drive is missing in the test VM, bring its disk online in Disk Management there. The fix-up after the cutover does that by itself.':'')));if(v.test.error){td.appendChild(errLine(v.test.error,'mptesterr:'+v.id));}}
     if((v.testCheck||(v.test&&vmArr(v.roles).indexOf('sql')>=0))&&v.state!=='done'){td.appendChild(mpTestCheckBox(v));}
     if(v.error&&!(mpDown(v)&&v.down.interrupted)&&!(mpNoRoom(v)&&!v.leftover)&&!(v.leftover&&v.leftover.fromCutover&&v.leftover.createError)){var owner=mpPlanOfVM(v),canEject=owner&&!(owner.settings||{}).ejectMedia&&v.state!=='done'&&/Tick Eject CD\/DVD and floppy images/.test(v.error);
-      var fx=vmErrorFixes(v.id,v.state==='failed'&&!mpDown(v)&&!v.test&&v.method!=='offline'?function(){mpRetryVM(owner,v.id);}:null);delete fx.eject;
+      var fx=vmErrorFixes(v.id,v.state==='failed'&&!mpDown(v)&&!v.leftover&&!v.test&&v.method!=='offline'?function(){mpRetryVM(owner,v.id);}:null);delete fx.eject;
       if(owner){fx.leftcheckpoint=function(){mpLeftCheckpoint(owner,v);};}
       if(owner&&!v.leftover){fx.leftover=function(){mpLoAsk(owner.id,v.id,v.name,null,function(){if(typeof mpLoad==='function'){mpLoad();}});};}
       var help=errorHelp(v.error,{fixes:fx});if(help){td.appendChild(help);}
       td.appendChild(errLine(v.error,'mp-err'+(help?' explained':''),'mp:'+v.id));
-      if(v.state==='failed'&&!mpDown(v)&&!v.test&&v.method!=='offline'&&!td.querySelector('[data-err-fix="retry"]')&&!td.querySelector('[data-err-fix="leftover"],[data-err-fix="leftcheckpoint"]')&&!mpEncHomeRe.test(v.error)){var ra=el('button','secondary-button',mpRetryName(v));ra.type='button';ra.setAttribute('data-mp-retry',v.id);ra.title='Copies '+v.name+' again now'+(mpCutFailed(v)?'. It does not cut over: choose Cut over for that.':'');td.appendChild(ra);}
+      if(v.state==='failed'&&!mpDown(v)&&!v.leftover&&!v.test&&v.method!=='offline'&&!td.querySelector('[data-err-fix="retry"]')&&!td.querySelector('[data-err-fix="leftover"],[data-err-fix="leftcheckpoint"]')&&!mpEncHomeRe.test(v.error)){var ra=el('button','secondary-button',mpRetryName(v));ra.type='button';ra.setAttribute('data-mp-retry',v.id);ra.title='Copies '+v.name+' again now'+(mpCutFailed(v)?'. It does not cut over: choose Cut over for that.':'');td.appendChild(ra);}
       if(v.state!=='done'&&v.method!=='offline'&&mpEncHomeRe.test(v.error)){if(mpEncHomeVddkRe.test(v.error)){var rv=el('button','secondary-button','Retry with VDDK');rv.type='button';rv.setAttribute('data-mp-retry',v.id);rv.title='Copies '+v.name+' again now through VDDK';td.appendChild(rv);var lg=el('button','secondary-button','Open the VDDK log');lg.type='button';lg.setAttribute('data-mp-vddklog',v.id);lg.title='Opens VixDiskLib\'s own log on this computer';td.appendChild(lg);}else{var vd=el('button','secondary-button','Set up VDDK\u2026');vd.type='button';vd.setAttribute('data-mp-vddk',v.id);vd.title='Opens Help > Settings at the VDDK folder. Then Sync copies '+v.name+' while it runs.';td.appendChild(vd);}
         var of=el('button','secondary-button','Copy at cutover, while shut down');of.type='button';of.setAttribute('data-mp-offline',v.id);of.title=v.name+' is copied only when it is cut over, while it is off';td.appendChild(of);}
       if(canEject){var ej=el('button','secondary-button','Eject the CD/DVD images and copy again');ej.type='button';ej.setAttribute('data-mp-eject',v.id);ej.title='Turns on Eject CD/DVD and floppy images for this plan and copies '+v.name+' now';td.appendChild(ej);}}
@@ -44107,7 +44109,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(mpRolledBack(v)){var rsc=v.rolledBack&&v.rolledBack.sourceCheck;if(rsc&&!rsc.running&&vmArr(rsc.blocks).length){return {text:'Rolled back, old server checks failed',tone:'bad'};}return rbOldHint(v.rolledBack);}
     if(mpDown(v)){return mpDownHint(v.down);}
     if(mpNoRoom(v)){return {text:'No host has room',tone:'bad'};}
-    if(v.leftover){return {text:'A VM is in the way',tone:'bad'};}
+    if(v.leftover&&v.state!=='done'){return {text:'A VM is in the way',tone:'bad'};}
     if(v.state==='failed'&&v.error){return {text:(cutNotStarted(v.error)?'Cutover did not start':v.cutoverWhy?'Cutover stopped':mpCutFailed(v)?'Cutover failed':'Failed')+(pp.paused||v.paused?', paused':''),title:cutNotStarted(v.error)||v.cutoverWhy?v.error:'',tone:'bad'};}
     if(v.cutoverBlocked){return {text:'Cutover overdue',tone:'warn'};}
     if(mpMissed(v)){return {text:(v.cutoverWhy?'Cutover stopped ':'Cutover missed ')+mpTime(v.cutoverMissed),title:mpMissedText(v),tone:'warn'};}
@@ -44258,7 +44260,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     else{box.appendChild(document.createTextNode('not checked yet. A check starts the copy as an isolated test VM, checks it and removes it.'));}
     if(run&&!act&&vmArr(run.checks).length){box.appendChild(rckChecksTable(run));}
     var row=el('div','mp-row-actions');
-    if(!act&&!queued&&v.seeded&&v.state!=='done'&&!mpDown(v)){var b=el('button',bad?'primary-button':'secondary-button',last?'Run the replica check again':'Run replica check now');b.type='button';b.setAttribute('data-mp-rck',v.id);b.title='Starts '+v.name+'\'s copy as an isolated test VM, checks it and removes it. Changes nothing on the old server or the copies.';b.addEventListener('click',function(e){e.stopPropagation();b.disabled=true;b.textContent='Queuing…';rckRunNow(p.id,[v.id]);});row.appendChild(b);}
+    if(!act&&!queued&&v.seeded&&v.state!=='done'&&!mpDown(v)&&!v.leftover&&!mpAwaitsSync(v)){var b=el('button',bad?'primary-button':'secondary-button',last?'Run the replica check again':'Run replica check now');b.type='button';b.setAttribute('data-mp-rck',v.id);b.title='Starts '+v.name+'\'s copy as an isolated test VM, checks it and removes it. Changes nothing on the old server or the copies.';b.addEventListener('click',function(e){e.stopPropagation();b.disabled=true;b.textContent='Queuing…';rckRunNow(p.id,[v.id]);});row.appendChild(b);}
     if(run&&!act){rckReportButtons(row,run);}
     if(row.firstChild){box.appendChild(row);}
     return box;
