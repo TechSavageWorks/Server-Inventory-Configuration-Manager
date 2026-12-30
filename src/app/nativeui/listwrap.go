@@ -62,13 +62,13 @@ func (l *List) wrapRows(x *Ctx, w float64) {
 					room = left
 				}
 			}
-			room -= 2 * l.padX()
+			room -= 2*l.padX() + c.WrapIndent
 			f := l.rowFont(c)
 			for _, k := range l.order {
 				if IsGroupRow(k) {
 					continue
 				}
-				id, s := cellID{k, i}, c.Text(k)
+				id, s := cellID{k, i}, c.wrapSource(k)
 				if v, ok := l.wrapped[id]; ok && v.text == s && v.w == room && v.font == f {
 					continue
 				}
@@ -76,6 +76,32 @@ func (l *List) wrapRows(x *Ctx, w float64) {
 			}
 		}
 	}
+}
+
+func (c *ListColumn) wrapSource(key string) string {
+	if c.WrapText != nil {
+		return c.WrapText(key)
+	}
+	return c.Text(key)
+}
+
+// LinesOf is key's text in c as it was broken, with a line's height.
+func (l *List) LinesOf(c *ListColumn, key string) ([]string, float64) {
+	for i, o := range l.Columns {
+		if o == c {
+			return l.wrapped[cellID{key, i}].lines, l.wrapLineH(c)
+		}
+	}
+	return nil, 0
+}
+
+// lineBand is the part of a row, or of a cell in it, that its text is centered
+// in: all of it, or the first line's.
+func (l *List) lineBand(r Rect) Rect {
+	if l.Top && r.H > l.RowH {
+		r.H = l.RowH
+	}
+	return r
 }
 
 // wrapBy is what the broken texts add to key's row.

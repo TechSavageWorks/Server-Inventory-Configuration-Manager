@@ -266,6 +266,27 @@ func TestVirtualizationPlatforms(t *testing.T) {
 	}
 	u.Layout()
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "discovery-vm-list")
+	// Every finding stands in the row in full, and Acknowledge under it works.
+	u.Resize(ui.Size{W: 1366, H: 3000})
+	nativeuitest.SVG(u, ui.Size{W: 1366, H: 3000})
+	fix := v.vmList.Columns[len(v.vmList.Columns)-1]
+	for _, id := range v.ids {
+		lines, _ := v.vmList.LinesOf(fix, id)
+		said := strings.Join(lines, "")
+		for _, want := range strings.Fields(fix.Text(id)) {
+			if !strings.Contains(strings.ReplaceAll(said, " ", ""), want) {
+				t.Errorf("%s: %q is not in %q", id, want, said)
+			}
+		}
+		if v.ackLabel(id) == "" {
+			continue
+		}
+		at := v.ackAt[id]
+		if at.W == 0 || fix.Tip(id, ui.Point{X: at.X + 2, Y: at.Y + 2}, ui.Rect{}) == "" || fix.Click(id, ui.Point{X: at.X + 2, Y: at.Y - 4}, ui.Rect{}) {
+			t.Errorf("%s: Acknowledge is not at %v", id, at)
+		}
+	}
+	u.Resize(ui.Size{W: 1366, H: 768})
 
 	// The selection's plan actions follow Read these servers…; Put in
 	// wave with A new wave puts both in wave 1 and saves the plan.

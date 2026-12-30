@@ -379,6 +379,9 @@ func (v *RollbackView) when(s string) string {
 	return FmtWhen(s, v.Now(), false)
 }
 
+// rbStepInk are the colors of a step as it ended (.rb-steps li).
+var rbStepInk = map[string]string{"ok": "#1d6b43", "failed": "#8c2626", "manual": "#7a5a12", "skipped": "#7a5a12"}
+
 // rbHint is rbRowHint.
 func (v *RollbackView) rbHint(r RBRecord) (string, ui.Tone) {
 	switch r.State {
@@ -725,18 +728,10 @@ func (v *RollbackView) pick(id string, byHand bool) {
 			if s.Message != "" {
 				t = strings.TrimSuffix(t, ".") + ": " + s.Message
 			}
-			tone := ui.ToneText
-			switch s.State {
-			case "failed":
-				tone = ui.ToneBad
-			case "done":
-				tone = ui.ToneGood
-			case "skipped":
-				tone = ui.ToneMuted
-			case "running":
-				tone = ui.ToneWarn
+			l := ui.Text(t, 12.5, ui.WeightNormal, ui.ToneText)
+			if ink := rbStepInk[s.State]; ink != "" {
+				l.ColorFn = mvColor(ink)
 			}
-			l := ui.Text(t, 12.5, ui.WeightNormal, tone)
 			l.FzMin = 10.5
 			kids = append(kids, l)
 		}

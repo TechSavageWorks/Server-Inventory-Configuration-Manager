@@ -75,3 +75,19 @@ func TestCleanUpNamesOnlyAWayThatIsThere(t *testing.T) {
 		t.Error(s)
 	}
 }
+
+// A finished step is green, one left out or done by hand amber.
+func TestRollBackStepColors(t *testing.T) {
+	v := NewRollback(&fakeAPI{})
+	r := RBRecord{ID: "r1", Name: "APP01", State: "partial", Message: "Stopped.", Steps: []RBStep{{Title: "Turn off", State: "ok"}, {Title: "Start", State: "failed"}, {Title: "Rename", State: "skipped"}}}
+	v.byID = map[string]RBRecord{"r1": r}
+	v.pick("r1", false)
+	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), ui.VBox(6, v.body.Children...))
+	u.Resize(ui.Size{W: 1366, H: 768})
+	got := nativeuitest.SVG(u, ui.Size{W: 1366, H: 768})
+	for _, ink := range []string{"(29,107,67,", "(140,38,38,", "(122,90,18,"} {
+		if !strings.Contains(got, ink) {
+			t.Error("no", ink)
+		}
+	}
+}

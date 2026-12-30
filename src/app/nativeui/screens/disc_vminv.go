@@ -67,8 +67,10 @@ type vmInv struct {
 	page   *ui.Box
 
 	// The readiness list (#vmListPanel).
-	list     *ui.Box
-	vmList   *ui.List
+	list   *ui.Box
+	vmList *ui.List
+	// ackAt is where each row draws Acknowledge.
+	ackAt    map[string]ui.Rect
 	search   *ui.TextField
 	listNote *ui.Label
 	ackAll   *ui.Button
@@ -1098,6 +1100,8 @@ func (v *vmInv) buildList() {
 	remember(v.vmList, "vmTableBody", func() *Places { return v.s.Places })
 	v.vmList.Checks, v.vmList.Checked = true, map[string]bool{}
 	v.vmList.RowH, v.vmList.Grow, v.vmList.Dense = 30, 1, true
+	v.vmList.Top = true
+	v.ackAt = map[string]ui.Rect{}
 	v.vmList.DarkBack = ui.DarkTwin(ui.Hex("#fbfcfe"), ui.TwinFill)
 	v.vmList.OnChecked = func() { v.picksChanged() }
 	v.vmList.OnSelect = func(id string) {}
@@ -1130,7 +1134,7 @@ func (v *vmInv) columns() []*ui.ListColumn {
 	name := &ui.ListColumn{Key: "vm", Title: "VM", Width: 125, Text: func(k string) string { return vm(k).s("name") }}
 	name.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
 		x0 := vm(k)
-		f, sf := x.Theme.SansFont(x.FzSize(12.5, 10.5), ui.WeightSemibold), x.Theme.SansFont(x.FzSize(11, 10.5), ui.WeightNormal)
+		f := x.Theme.SansFont(x.FzSize(12.5, 10.5), ui.WeightSemibold)
 		var chips []*ui.Chip
 		cw := 0.0
 		for _, role := range rolesOfVM(x0).roles() {
@@ -1156,23 +1160,12 @@ func (v *vmInv) columns() []*ui.ListColumn {
 				after += sz.W + 3
 			}
 		}
-		sub := ""
-		switch {
-		case m().movedReason(x0) != "":
-			sub = m().movedReason(x0)
-		case x0.b("template"):
-			sub = "Template"
-		case x0.s("cluster") != "":
-			sub = x0.s("cluster")
-		default:
-			sub = x0.s("host")
-		}
-		if at := after + 6; sub != "" && at < cell.Right()-20 {
-			ui.TextCentered(c, sf, x.Theme.Themed(ui.Hex("#596b80"), ui.TwinText), at, cell, ui.TextFits(c, sf, sub, cell.Right()-at))
-		}
+		v.paintSub(x, c, cell, name, k)
 	}
+	// The name stands on the first line, the small text under it.
+	name.Wrap, name.WrapText = true, func(k string) string { return under(v.subOf(vm(k))) }
 	power := &ui.ListColumn{Key: "power", Title: "Power", Width: 60, Text: func(k string) string { return vmPower(vm(k)) }}
-	os := &ui.ListColumn{Key: "os", Title: "Guest OS", Width: 150, Text: func(k string) string {
+	os := &ui.ListColumn{Key: "os", Title: "Guest OS", Width: 150, Wrap: true, Text: func(k string) string {
 		x := vm(k)
 		t := x.s("guestOsRunning")
 		if t == "" {
@@ -1183,11 +1176,11 @@ func (v *vmInv) columns() []*ui.ListColumn {
 		}
 		return t
 	}}
-	size := &ui.ListColumn{Key: "size", Title: "Size", Width: 100, Text: func(k string) string {
+	size := &ui.ListColumn{Key: "size", Title: "Size", Width: 100, Wrap: true, Text: func(k string) string {
 		x := vm(k)
 		return x.s("cpus") + " vCPU, " + formatBytesShort(x.n("memoryMb")*1048576)
 	}, Less: func(a, b string) bool { return vm(a).n("memoryMb") < vm(b).n("memoryMb") }}
-	disks := &ui.ListColumn{Key: "disks", Title: "Disks", Width: 70, Text: func(k string) string {
+	disks := &ui.ListColumn{Key: "disks", Title: "Disks", Width: 70, Wrap: true, Text: func(k string) string {
 		x := vm(k)
 		t := formatBytesShort(x.n("provisionedBytes"))
 		if n := len(x.a("disks")); n > 1 {
@@ -1205,10 +1198,16 @@ func (v *vmInv) columns() []*ui.ListColumn {
 		w.Layout(x, ui.Rect{X: cell.X, Y: cell.Y + (cell.H-sz.H)/2, W: sz.W, H: sz.H})
 		w.Paint(x, c)
 		if r.b("acknowledged") {
-			sf := x.Theme.SansFont(x.FzSize(11, 10.5), ui.WeightNormal)
-			ui.TextCentered(c, sf, x.Theme.Ink2, cell.X+sz.W+6, cell, ui.TextFits(c, sf, "Acknowledged", cell.Right()-cell.X-sz.W-6))
+			v.paintSub(x, c, cell, ready, k)
 		}
 	}
+	ready.Wrap, ready.WrapText = true, func(k string) string {
+		if m().readiness(vm(k)).b("acknowledged") {
+			return under("Acknowledged")
+		}
+		return ""
+	}
+	ready.Least = func(x *ui.Ctx) float64 { return ui.MeasureOf(x, vmChip("review"), ui.Size{W: 300, H: 30}).W }
 	first := &ui.ListColumn{Key: "fix", Title: "First thing to fix", Width: 260, Text: func(k string) string {
 		r := m().readiness(vm(k))
 		if r.b("acknowledged") {
@@ -1220,32 +1219,61 @@ func (v *vmInv) columns() []*ui.ListColumn {
 		}
 		return strings.Join(vmTopFinding(r), " ")
 	}}
-	// Acknowledge / Open again sits at the cell's right (vm-ack).
-	first.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
-		f := x.Theme.SansFont(x.FzSize(12, 10.5), ui.WeightNormal)
-		link := v.ackLabel(k)
-		right := cell.Right()
-		if link != "" {
-			lf := x.Theme.SansFont(x.FzSize(12, 10.5), ui.WeightSemibold)
-			lw := c.MeasureText(lf, link).W
-			ui.TextCentered(c, lf, x.Theme.Themed(x.Theme.Primary, ui.TwinText), right-lw, cell, link)
-			ui.RowButton(x, ui.Rect{X: right - lw, Y: cell.Y + (cell.H-18)/2, W: lw, H: 18})
-			right -= lw + 8
-		}
-		ui.TextCentered(c, f, x.Theme.Themed(ui.Hex("#23334b"), ui.TwinText), cell.X, cell, ui.TextFits(c, f, first.Text(k), right-cell.X))
-	}
-	first.Tip = func(k string, p ui.Point, in ui.Rect) string {
-		if link := v.ackLabel(k); link != "" && p.X >= in.Right()-90 {
-			if link == "Open again" {
-				return "Put " + vm(k).s("name") + " back in Review first"
+	// Every reason in full, worst first, one under the other, and Acknowledge
+	// or Open again below them (vmFindingCell).
+	const dot = "• "
+	first.Wrap, first.WrapIndent = true, 12
+	first.WrapText = func(k string) string {
+		t := first.Text(k)
+		if r := m().readiness(vm(k)); !r.b("acknowledged") {
+			if list := vmTopFinding(r); len(list) > 1 {
+				t = dot + strings.Join(list, "\n"+dot)
 			}
-			return "I have reviewed these items for " + vm(k).s("name") + ": count it as ready"
 		}
-		return first.Text(k)
+		if link := v.ackLabel(k); link != "" {
+			t += "\n" + link
+		}
+		return t
 	}
-	first.Click = func(k string, p ui.Point, in ui.Rect) bool {
+	first.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
+		f, ink := x.Theme.SansFont(x.FzSize(12, 10.5), ui.WeightNormal), x.Theme.Themed(ui.Hex("#23334b"), ui.TwinText)
 		link := v.ackLabel(k)
-		if link == "" || p.X < in.Right()-90 {
+		lines, h := v.vmList.LinesOf(first, k)
+		at := ui.Rect{X: cell.X, Y: cell.Y + (cell.H-h)/2, W: cell.W, H: h}
+		listed := len(lines) > 0 && strings.HasPrefix(lines[0], dot)
+		for i, t := range lines {
+			if link != "" && i == len(lines)-1 {
+				lf := x.Theme.SansFont(x.FzSize(12, 10.5), ui.WeightSemibold)
+				spot := ui.Rect{X: at.X, Y: at.Y, W: c.MeasureText(lf, link).W, H: h}
+				ui.TextCentered(c, lf, x.Theme.Themed(x.Theme.Primary, ui.TwinText), at.X, at, link)
+				ui.RowButton(x, spot)
+				v.ackAt[k] = spot
+				break
+			}
+			left := at.X
+			if listed {
+				if rest, ok := strings.CutPrefix(t, dot); ok {
+					ui.TextCentered(c, f, ink, at.X+2, at, "•")
+					t = rest
+				}
+				left += first.WrapIndent
+			}
+			ui.TextCentered(c, f, ink, left, at, t)
+			at.Y += h
+		}
+	}
+	onLink := func(k string, p ui.Point) bool { return v.ackLabel(k) != "" && v.ackAt[k].Contains(p) }
+	first.Tip = func(k string, p ui.Point, _ ui.Rect) string {
+		if !onLink(k, p) {
+			return ""
+		}
+		if v.ackLabel(k) == "Open again" {
+			return "Put " + vm(k).s("name") + " back in Review first"
+		}
+		return "I have reviewed these items for " + vm(k).s("name") + ": count it as ready"
+	}
+	first.Click = func(k string, p ui.Point, _ ui.Rect) bool {
+		if !onLink(k, p) {
 			return false
 		}
 		x := vm(k)
@@ -1259,6 +1287,40 @@ func (v *vmInv) columns() []*ui.ListColumn {
 		}
 	}
 	return []*ui.ListColumn{name, power, os, size, disks, ready, first}
+}
+
+// subOf is the small line under a VM's name.
+func (v *vmInv) subOf(x jv) string {
+	switch {
+	case v.m().movedReason(x) != "":
+		return v.m().movedReason(x)
+	case x.b("template"):
+		return "Template"
+	case x.s("cluster") != "":
+		return x.s("cluster")
+	}
+	return x.s("host")
+}
+
+// under is text for the lines below a cell's first one.
+func under(text string) string {
+	if text == "" {
+		return ""
+	}
+	return "\n" + text
+}
+
+// paintSub is .vm-sub: the small lines under a cell's first one.
+func (v *vmInv) paintSub(x *ui.Ctx, c ui.Canvas, cell ui.Rect, col *ui.ListColumn, k string) {
+	lines, h := v.vmList.LinesOf(col, k)
+	f := x.Theme.SansFont(x.FzSize(11, 10.5), ui.WeightNormal)
+	at := ui.Rect{X: cell.X, Y: cell.Y + (cell.H-h)/2, W: cell.W, H: h}
+	for i, t := range lines {
+		if i > 0 {
+			ui.TextCentered(c, f, x.Theme.Themed(ui.Hex("#596b80"), ui.TwinText), at.X, at, t)
+		}
+		at.Y += h
+	}
 }
 
 // ackLabel is the row's Acknowledge or Open again (with a plan).

@@ -42,6 +42,9 @@ type List struct {
 	Tall func(key string) bool
 	// TallBy is what a Tall row adds; 0 is a second small line.
 	TallBy float64
+	// Top draws every cell from the row's first line (vertical-align: top),
+	// not centered in a taller row; a column's Paint gets that line's place.
+	Top bool
 	// More, when set, is what each row adds instead of Tall and TallBy.
 	More func(key string) float64
 	// MaxH is the tallest the list grows with its rows; 0 leaves it to the
@@ -206,6 +209,11 @@ type ListColumn struct {
 	// Wrap breaks a long Text into lines and makes its row taller, as the
 	// page's table cells do, instead of cutting it off.
 	Wrap bool
+	// WrapText is what a Wrap column that paints itself breaks into lines
+	// instead of Text (see List.LinesOf), and WrapIndent the room its lines
+	// leave at the left.
+	WrapText   func(key string) string
+	WrapIndent float64
 	// Least is the room the column's cells need whatever the list's width
 	// (less padding), such as its row button's.
 	Least func(x *Ctx) float64
@@ -820,14 +828,14 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 		}
 		c.FillRect(Rect{row.X, row.Bottom() - 1, row.W, 1}, t.LineToken)
 		if l.Checks {
-			paintTick(x, c, Rect{row.X - l.scrollX + l.tickX(), row.Y + (row.H-15)/2, 15, 15}, l.Checked[key])
+			paintTick(x, c, Rect{row.X - l.scrollX + l.tickX(), row.Y + (l.lineBand(row).H-15)/2, 15, 15}, l.Checked[key])
 		}
 		for ci, col := range l.Columns {
 			if col.Hidden {
 				continue
 			}
 			cell := Rect{cols[ci].X, row.Y, cols[ci].W, row.H}
-			in := cell.Inset(l.cellPad())
+			in := l.lineBand(cell).Inset(l.cellPad())
 			l.drawing = key
 			c.PushClip(cell)
 			switch {
@@ -850,6 +858,9 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 				if v := l.wrapped[cellID{key, ci}]; col.Wrap && len(v.lines) > 1 {
 					h := l.wrapLineH(col)
 					y := row.Y + (row.H-h*float64(len(v.lines)))/2
+					if l.Top {
+						y = row.Y + (l.RowH-h)/2
+					}
 					for _, s := range v.lines {
 						TextCentered(c, f, ink, in.X, Rect{in.X, y, in.W, h}, s)
 						y += h
@@ -865,7 +876,7 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 				if col.Right {
 					tx = in.Right() - c.MeasureText(f, s).W
 				}
-				TextCentered(c, f, ink, tx, row, s)
+				TextCentered(c, f, ink, tx, l.lineBand(row), s)
 			}
 			c.PopClip()
 		}
