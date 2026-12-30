@@ -254,6 +254,11 @@ type mbVM struct {
 	// CutoverFailed is when the last cutover failed; cleared by the next
 	// successful round or cutover.
 	CutoverFailed time.Time `json:"cutoverFailed,omitempty"`
+	// OldStarted is when Start the old VM last started the old VM; it is
+	// watched for mbOldWatch. oldRead and oldOff are its last reading and
+	// since when it was read as off.
+	OldStarted      time.Time `json:"oldStarted,omitempty"`
+	oldRead, oldOff time.Time
 	// newSince is when a new VM taken over later first ran (AdoptLeftover).
 	newSince time.Time
 	// NeedsYou is the failed cutover's part and findings in the shared

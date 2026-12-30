@@ -845,3 +845,5 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [663](rules/661-670.md#rule-663) | Nobody touches the copies while a new VM may run on them |
 | [664](rules/661-670.md#rule-664) | Jobs doesn't call a VM cut over while its roll back is not finished |
 | [665](rules/661-670.md#rule-665) | After Migrate again the copies are not in sync until they were synced once |
+| [666](rules/661-670.md#rule-666) | Clean up and cut over again also cuts over a paused VM |
+| [667](rules/661-670.md#rule-667) | Start the old VM is watched for an hour |

@@ -9797,6 +9797,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await goPlanVms(f);const pane=f.page.locator('#asPane'),has=x=>f.page.waitForFunction(t=>document.querySelector('#asPane').textContent.includes(t),x,{timeout:15000});
   await has('Its copies still hold what the new VM wrote');assert.equal(await f.page.locator('[data-mp-test]').count(),0,'no test of the new VM\'s own writes');
   assert(!/In sync/.test(await pane.locator('.mp-chip').first().textContent()),await pane.textContent());
+  assert.equal(await f.page.locator('.mp-chip.good',{hasText:'Waits for its sync'}).count(),0,'not green while it waits');
   vm.lastSync=ago(1);await has('test it, then cut over');assert.equal(await f.page.locator('[data-mp-test="vm-a"]').count(),1,'tested as before once it was synced');
   vm.leftover={found:ago(1),id:'n-1',name:'APP01',host:'HV02',state:'Off',ours:true,canClean:true,adoptable:true,why:'The new VM APP01 is still on HV02.'};
   await f.page.waitForSelector('#asPane [data-lo-clean]',{timeout:15000});vm.state='cutting';
@@ -9812,6 +9813,10 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(!(await box.innerText()).includes('its disks are this plan'),'the detail stays folded under Details');
   await f.page.locator('#asPane [data-lo-clean]').click();const dialog=f.page.locator('#migrateDialog');await dialog.waitFor({state:'visible'});
   assert((await f.page.locator('#migrateConfirmLabel').textContent()).includes('SQL01'),'the confirmation names the VM');
+  assert(!/paused/.test(await dialog.textContent()));await f.page.locator('#migrateDialogCancel').click();await dialog.waitFor({state:'hidden'});
+  // Rule 666: a paused VM is resumed for it, and the window says so.
+  f.plans.plans[0].vms[0].paused=true;await f.page.waitForFunction(()=>/Paused/.test(document.querySelector('#asPane').textContent),null,{timeout:15000});
+  await f.page.locator('#asPane [data-lo-clean]').click();await dialog.waitFor({state:'visible'});assert(/SQL01 is paused and is resumed for this/.test(await dialog.textContent()),await dialog.textContent());
   await f.page.locator('#migrateConfirmInput').fill('SQL01');await f.page.locator('#migrateConfirmButton').click();
   for(let i=0;i<50&&!f.planCalls.some(c=>c.body.action==='cleanupCutover');i++){await f.page.waitForTimeout(100);}
   const call=f.planCalls.find(c=>c.body.action==='cleanupCutover');assert(call&&call.body.id==='p1'&&call.body.vmIds[0]==='vm-a'&&call.body.confirm==='SQL01',JSON.stringify(call&&call.body));
@@ -10073,7 +10078,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#migrateConfirmInput').fill('APPSRV2');await f.page.locator('#migrateConfirmButton').click();
   const start=await sent('startOld');assert(start&&start.body.vmIds[0]==='vm-a'&&start.body.confirm==='APPSRV2',JSON.stringify(start&&start.body));await dialog.waitFor({state:'hidden'});
   vm.down.step='start';await f.page.waitForSelector('#asPane .mp-down [role=progressbar]');assert.equal(await f.page.locator('#asPane [data-mp-startold]').count(),0,'not started twice');
-  delete vm.down.step;delete vm.down.interrupted;vm.error='the switch was not found. Choose another one.';await said('after the old VM was shut down');await said('Why it stopped: The switch was not found.');
+  delete vm.down.step;delete vm.down.interrupted;vm.error='the switch was not found. Choose another one.';await said('after the old VM was shut down');vm.down.restarted=true;await said('its old VM was started again on');await said('but it is off now');delete vm.down.restarted;await said('after the old VM was shut down');await said('Why it stopped: The switch was not found.');
   await f.page.waitForFunction(()=>document.querySelector('#asPane').textContent.includes('The switch was not found'),null,{timeout:15000});
   // Rule 644: while the new VM may run nobody says that the server is off, and one that runs is what the cutover is finished with.
   const boxed=async s=>{await f.page.waitForFunction(x=>(document.querySelector('#asPane [data-mp-down]')||{textContent:''}).textContent.includes(x),s,{timeout:15000});};

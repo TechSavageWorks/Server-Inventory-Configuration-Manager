@@ -60,7 +60,12 @@ func downVM(t *testing.T, r *mbRunner, id string) mbVM {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return *plan.VMs[0]
+	vm := *plan.VMs[0]
+	if vm.Down != nil {
+		down := *vm.Down
+		vm.Down = &down
+	}
+	return vm
 }
 
 // Lab 2026-12-28: the application stopped right after a cutover shut the old
@@ -162,6 +167,37 @@ func TestStartOldVMAfterAStoppedCutover(t *testing.T) {
 	}
 	if err := r.BeginStartOld(plan.ID, "vm-APP"); err == nil {
 		t.Fatal("offered again")
+	}
+	// It is watched for an hour (rule 667). One reading as off is a restart.
+	r.mu.Lock()
+	clock := r.now()
+	r.now = func() time.Time { return clock }
+	r.mu.Unlock()
+	read := func(power string) mbVM {
+		t.Helper()
+		r.mu.Lock()
+		clock = clock.Add(time.Minute)
+		r.mu.Unlock()
+		if len(r.DownsDue()) != 1 {
+			t.Fatal("the started old VM is not read")
+		}
+		r.NoteDownRead(context.Background(), plan.ID, "vm-APP", vmOldVMRead{PowerState: power}, "", nil)
+		return downVM(t, r, plan.ID)
+	}
+	for _, power := range []string{"poweredOn", "poweredOff", "poweredOn", "poweredOff"} {
+		if vm := read(power); vm.Down != nil {
+			t.Fatalf("called off after one reading: %+v", vm.Down)
+		}
+	}
+	vm := read("poweredOff")
+	if vm.Down == nil || !vm.Down.Restarted || !strings.Contains(mbDownText(&vm), "was started again on") || !strings.Contains(mbDownText(&vm), "it is off now") {
+		t.Fatalf("not said to be off: %+v", vm.Down)
+	}
+	if vm := read("poweredOn"); vm.Down != nil {
+		t.Fatalf("it runs again: %+v", vm.Down)
+	}
+	if len(r.DownsDue()) != 0 {
+		t.Fatal("read for ever")
 	}
 }
 

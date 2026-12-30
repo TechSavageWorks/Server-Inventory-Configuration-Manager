@@ -2,13 +2,21 @@
 
 This repository starts with 3.6.105. Links here and in the other notes to earlier releases, runs, commits, issues and pull requests lead to the repository before it and no longer open. Their numbers are kept as a record, and a number may now belong to something else.
 
+## 3.6.163 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.163](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.163) | [52831660334](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52831660334) | `f27a3bbe392bfa770745d07ab4ccbc8ddc0436fa00caa54e6a38766fc0085b76` |
+
+3.6.163 was published 2026-12-30 at 20:29 UTC from commit `3f2f173` (54,898,984 bytes). The update feed gave the version and the downloaded file had the checksum above. Faults 313 to 315 were checked in automatic tests, not yet again on real Hyper-V hosts.
+
 ## 3.6.162 published verification
 
 | Version | Release run | SHA-256 |
 | --- | --- | --- |
 | [3.6.162](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.162) | [52822218089](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52822218089) | `921167188c5502e22274ad5df37445c6ebb1f8369e573ab7be1dff9cc73c379f` |
 
-3.6.162 was published 2026-12-30 at 19:30 UTC from commit `32268a2` (54,895,400 bytes). The update feed gave the version and the downloaded file had the checksum above. Uninstall agent was checked in the browser tests, not yet on a real server.
+3.6.162 was published 2026-12-30 at 19:30 UTC from commit `32268a2` (54,895,400 bytes). The update feed gave the version and the downloaded file had the checksum above. Uninstall agent was checked in the browser tests, not yet on a real server. The upgrade check of the published version passed.
 
 ## 3.6.161 published verification
 
