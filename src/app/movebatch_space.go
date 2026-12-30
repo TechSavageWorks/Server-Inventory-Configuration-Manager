@@ -38,6 +38,8 @@ type mbSpace struct {
 	// for a VM that is saved when the host shuts down.
 	Copies   bool
 	MemoryMB int64
+	// Unread: the free space couldn't be read, so nothing is judged by it.
+	Unread bool
 }
 
 // mbSpaceTarget reads the volumes a cutover of the VM writes to. It only
@@ -61,7 +63,7 @@ func mbFreeText(free uint64) string {
 // the cutover, or "".
 func mbSpaceShort(name string, spaces []mbSpace) string {
 	for _, s := range spaces {
-		if s.Free >= s.need() {
+		if s.Unread || s.Free >= s.need() {
 			continue
 		}
 		return fmt.Sprintf("there is not enough free space in %s: %s is free and the new VM of %s needs about %s there for its files, its first checkpoint and the last changes. Free some space there, then cut over again", s.Where, mbFreeText(s.Free), name, vmFormatBytes(int64(s.need())))
@@ -163,9 +165,15 @@ func (r *mbRunner) readSpace(plan *mbPlan, vm *mbVM, log func(string)) ([]mbSpac
 func (r *mbRunner) sayDiskFull(plan *mbPlan, vm *mbVM, cutover bool, result *vmMoveResult, err error, log func(string)) error {
 	where, free := "the folder of the copies", ""
 	if spaces, ok := r.readSpace(plan, vm, log); ok {
+		// The drive that is short, which may be the one of the new VM's own
+		// files, else the one of the copies.
 		for _, s := range spaces {
-			if s.Copies {
+			short := !s.Unread && s.Free < s.need()
+			if s.Copies || short {
 				where, free = s.Where, " ("+mbFreeText(s.Free)+" is free)"
+			}
+			if short {
+				break
 			}
 		}
 	}
@@ -179,6 +187,18 @@ func (r *mbRunner) sayDiskFull(plan *mbPlan, vm *mbVM, cutover bool, result *vmM
 	return &errMBDiskFull{text: "there is not enough free space in " + where + free + ". " + next + ". (" + strings.TrimSuffix(err.Error(), ".") + ")", cause: err}
 }
 
+// mbSpaceStops says what is short and whether that ends the cutover at once.
+// Earlier recovery points give their space back during a sync, so with some
+// kept the sync decides, but only for the drive of the copies.
+func mbSpaceStops(vm *mbVM, spaces []mbSpace) (short string, stops bool) {
+	for _, s := range spaces {
+		if text := mbSpaceShort(vm.Name, []mbSpace{s}); text != "" && (!s.Copies || len(vm.Points) < 2) {
+			return text, true
+		}
+	}
+	return mbSpaceShort(vm.Name, spaces), false
+}
+
 // makeSureOfSpace runs before a cutover touches the old server. It refuses
 // a cutover that has no room, and when room is tight it runs a sync first
 // and looks again. syncFirst runs that round and keeps its result.
@@ -190,10 +210,13 @@ func (r *mbRunner) makeSureOfSpace(plan *mbPlan, vm *mbVM, log func(string), syn
 	refuse := func(why string) error {
 		return errors.New("the cutover did not start and nothing was changed: " + why)
 	}
-	short := mbSpaceShort(vm.Name, spaces)
-	// Earlier recovery points give their space back during a sync, so with
-	// some kept the sync decides.
-	if short != "" && len(vm.Points) < 2 {
+	for _, s := range spaces {
+		if s.Unread {
+			log("The free space of " + s.Where + " could not be read; the new VM's own files go there.")
+		}
+	}
+	short, stops := mbSpaceStops(vm, spaces)
+	if stops {
 		return refuse(short)
 	}
 	if !vm.Seeded || (short == "" && !mbSpaceTight(vm, spaces, r.now())) {
@@ -287,8 +310,18 @@ func (r *mbRunner) CutoverSpace(id string, ids []string) ([]mbSpaceNote, error) 
 
 // mbSpaceSay is what makeSureOfSpace would find, in one sentence or two.
 func mbSpaceSay(vm *mbVM, spaces []mbSpace, now time.Time) (text string, stops bool) {
-	short := mbSpaceShort(vm.Name, spaces)
-	if short != "" && len(vm.Points) < 2 {
+	text, stops = mbSpaceSayRead(vm, spaces, now)
+	for _, s := range spaces {
+		if s.Unread && !stops {
+			text = strings.TrimSpace(text + " The free space of " + s.Where + " could not be read. The new VM needs about " + vmFormatBytes(int64(s.need())) + " there, so make sure that it has that much free.")
+		}
+	}
+	return text, stops
+}
+
+func mbSpaceSayRead(vm *mbVM, spaces []mbSpace, now time.Time) (text string, stop bool) {
+	short, stops := mbSpaceStops(vm, spaces)
+	if stops {
 		return vmUpperFirst(short) + ".", true
 	}
 	if vm.Seeded && (short != "" || mbSpaceTight(vm, spaces, now)) {

@@ -8594,6 +8594,16 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(!/VLAN None/.test(await f.page.locator('#nwStep').textContent()));
   assert.deepEqual(f.errors,[]);
  }finally{await f.close();}}});
+ await check('New migration: Review stops a setup whose VM configuration goes to a full drive, also when the disks have room (rule 653)',async()=>{const f=await fixture(browser);try{
+  f.vm.inventory=vmwareInventoryFixture();f.vm.plan=vmwarePlanFixture();Object.assign(f.vm.plan.networks.find(n=>n.source==='VM-Servers'),{targetName:'LAN'});
+  const info={host:'hv01.example.com',computer:'HV01',caption:'Microsoft Windows Server 2022 Datacenter',build:20348,systemDrive:'C:',hyperV:true,hyperVModule:true,vhdPath:'D:\\Hyper-V',vmPath:'C:\\ProgramData\\Microsoft\\Windows\\Hyper-V',nodes:[{name:'HV01',state:'Up'}],volumes:[{path:'D:\\',label:'',freeBytes:2199023255552,totalBytes:4398046511104,csv:false},{path:'C:\\',label:'',freeBytes:0,totalBytes:107374182400,csv:false}],switches:[{name:'LAN',type:'External'}],vms:[],warnings:[],supported:true,support:''};
+  f.state.vmware=Object.assign(vmwareIdle(),{status:'connected',server:'vc01.example.com',account:'administrator@vsphere.local',summary:vmwareSummaryFixture(),inventorySerial:1,canPrepare:true,hyperVHere:false,hvRemote:{connected:true,host:'hv01.example.com',user:'EXAMPLE\\admin',info,receiver:'',message:'',failed:false,serial:1}});
+  await goTool(f,'wizard');await f.page.locator('[data-nw-source="vms"]').click();await f.page.waitForSelector('#nwVmList [data-nw-pick]');await f.page.locator('[data-nw-pick="vm-app01"]').check();await f.page.locator('#nwNext').click();
+  await f.page.locator('[data-nw-target="hvremote"]').click();await f.page.locator('[data-nw-vlan="VM-Servers"]').waitFor();
+  await f.page.locator('#nwNext').click();await f.page.locator('#nwNext').click();await f.page.locator('#nwNext').click();
+  await f.page.waitForFunction(()=>/Not enough space for the VM configuration: C:\\ has .* free, .*ProgramData/.test(document.querySelector('#nwStep').textContent),null,{timeout:15000});
+  assert.deepEqual(f.errors,[]);
+ }finally{await f.close();}});
  await check('New migration: a VLAN kept from an earlier plan is named in Where and Review, and 20 migrations are said before the setup is filled in (rule 632)',async()=>{const f=await fixture(browser);try{
   f.vm.inventory=vmwareInventoryFixture();f.vm.plan=vmwarePlanFixture();Object.assign(f.vm.plan.networks[0],{targetName:'LAN',targetVlan:'7'});
   const info={host:'hv01.example.com',computer:'HV01',caption:'Microsoft Windows Server 2022 Datacenter',build:20348,systemDrive:'C:',hyperV:true,hyperVModule:true,vhdPath:'D:\\Hyper-V',vmPath:'D:\\Hyper-V',nodes:[{name:'HV01',state:'Up'}],volumes:[{path:'D:\\',label:'',freeBytes:2199023255552,totalBytes:4398046511104,csv:false}],switches:[{name:'LAN',type:'External'}],vms:[],warnings:[],supported:true,support:''};
