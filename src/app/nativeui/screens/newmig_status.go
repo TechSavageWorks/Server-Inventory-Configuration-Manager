@@ -155,6 +155,10 @@ func (m *NewMigration) statusCell(v PlanVM) ui.Widget {
 	rolled := v.RolledBack != nil && !when(v.RolledBack.Again)
 	p := m.statusPlan()
 	label := mpStateText(v.State, v.testOff(), p != nil && p.Blocked != "")
+	awaits := v.State == "ready" && v.awaitsSync()
+	if awaits {
+		label = awaitsSyncText
+	}
 	if v.testEnding() {
 		label = testEndingText
 	} else if v.State == "testing" && v.Test == nil {
@@ -174,6 +178,8 @@ func (m *NewMigration) statusCell(v PlanVM) ui.Widget {
 		label, tone = "Rolled back", ui.ChipWarning
 	case v.Method == "offline" && (v.State == "waiting" || v.State == "ready"):
 		label = "Copies at cutover"
+	case awaits:
+		tone = ui.ChipWarning
 	}
 	return ui.HBox(0, ui.NewChip(label, tone), ui.Spacer())
 }

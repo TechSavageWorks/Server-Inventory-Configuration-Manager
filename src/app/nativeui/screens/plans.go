@@ -57,6 +57,9 @@ type PlanVM struct {
 	Verify *struct {
 		Running bool `json:"running"`
 	} `json:"verify"`
+	// Leftover and Down hold its syncs until its cutover is settled.
+	Leftover *Leftover `json:"leftover"`
+	Down     *PlanDown `json:"down"`
 	// rolling: its roll back runs now (markRolling).
 	rolling bool
 }

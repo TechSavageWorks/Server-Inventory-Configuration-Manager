@@ -72,7 +72,9 @@ func (j *Jobs) planMain(r JobRow) []ui.Widget {
 			main = append(main, stepBox(st.Text, st.Pct, st.Busy, tone, st.Bits, 520))
 		} else {
 			text := mpStateText(v.State, v.testOff(), p != nil && p.Blocked != "")
-			if v.testEnding() {
+			if v.State == "ready" && v.awaitsSync() {
+				text = awaitsSyncText
+			} else if v.testEnding() {
 				text = testEndingText
 			} else if v.State == "testing" && v.Test == nil {
 				text = testStartingText

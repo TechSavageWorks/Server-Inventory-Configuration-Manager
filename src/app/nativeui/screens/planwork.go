@@ -603,6 +603,9 @@ func planTrackWords(v PlanVMMore, p *PlanMore, now time.Time) (short, next strin
 			}
 			return "Cutover " + w, "Next: cutover " + w + "."
 		}
+		if v.awaitsSync() {
+			return awaitsSyncText, "Its copies still hold what the new VM wrote. Next: its first sync after Migrate again, then test it."
+		}
 		if when(v.TestedAt) {
 			return "Ready to cut over", "Next: cut over when you are ready."
 		}

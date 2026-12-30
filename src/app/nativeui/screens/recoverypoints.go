@@ -32,6 +32,9 @@ type ptVM struct {
 	Points    []RecoveryPoint `json:"points"`
 	Leftover  *Leftover       `json:"leftover"`
 	Down      *PlanDown       `json:"down"`
+	// RolledBack and LastSync tell a VM migrated again and not synced since.
+	RolledBack *PlanRollback `json:"rolledBack"`
+	LastSync   string        `json:"lastSync"`
 }
 
 type ptPlan struct {
@@ -148,6 +151,9 @@ func (w *RecoveryPoints) when(t string) string { return FmtWhen(t, w.Now(), fals
 
 // ptCanTest says why a test cannot start from a point ("" when it can).
 func ptCanTest(v *ptVM, when func(string) string) string {
+	if awaitsSync(v.RolledBack, v.Seeded, v.State, v.LastSync) {
+		return v.Name + " can be tested after its next sync."
+	}
 	row := PlanVMMore{Leftover: v.Leftover, Down: v.Down}
 	row.State = v.State
 	if row.copiesInUse() {

@@ -250,7 +250,7 @@ func (j *Jobs) planStateLines(r JobRow) []ui.Widget {
 		out = append(out, j.downBox(v.Down, plan, planName, id, name, v.canCut(), v.Error))
 	}
 	if v.Leftover != nil && r.Leftover != nil && !(v.isDown() && v.Leftover.saidByDown(v.Down)) {
-		out = append(out, j.leftoverBox(r, v.isDown()))
+		out = append(out, j.leftoverBoxIn(r, v.isDown(), v.State == "cutting"))
 		if db := j.diagBox(r); db != nil {
 			out = append(out, db)
 		}

@@ -339,7 +339,7 @@ func planTrackStates(v *PlanVMMore, p *PlanMore, a *AfterCutover) []string {
 			st[3], st[4] = trkFailed, trkTodo
 		}
 	}
-	if v.State == "ready" && (p != nil && p.Blocked != "" || when(v.CutoverAt) && (v.Paused || p != nil && p.Paused)) {
+	if v.State == "ready" && (p != nil && p.Blocked != "" || when(v.CutoverAt) && (v.Paused || p != nil && p.Paused) || !when(v.CutoverAt) && v.awaitsSync()) {
 		st[1] = trkWarn
 	}
 	if v.RolledBack != nil && !when(v.RolledBack.Again) {
@@ -621,7 +621,7 @@ func (j *Jobs) rowTasks(r JobRow, own bool) []paneTask {
 		}
 		if v != nil {
 			// A plan VM's test starts at once on the plan's test network.
-			if v.State == "ready" && !when(v.CutoverAt) && !v.isRolledBack() && !v.copiesInUse() {
+			if v.State == "ready" && !when(v.CutoverAt) && !v.isRolledBack() && !v.copiesInUse() && !v.awaitsSync() {
 				net := "disconnected"
 				if p.Settings.TestSwitch != "" {
 					net = "on " + p.Settings.TestSwitch

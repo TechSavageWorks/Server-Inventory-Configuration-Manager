@@ -92,7 +92,7 @@ func (j *Jobs) planFix(r JobRow) (string, func()) {
 	}
 	lo := r
 	lo.Leftover, lo.Down = v.Leftover, v.Down
-	if t, fn := j.leftoverFix(lo, v.isDown()); fn != nil {
+	if t, fn := j.leftoverFix(lo, v.isDown()); fn != nil && v.State != "cutting" {
 		return t, fn
 	}
 	if v.Gate != nil && !v.Gate.Test && !v.Gate.Running && v.State != "done" {

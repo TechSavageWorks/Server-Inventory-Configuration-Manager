@@ -198,7 +198,7 @@ func planActivity(p Plan, now time.Time) string {
 		if t, ok := at(v.LastSync); ok && t.After(last) {
 			last, what = t, "synced "+v.Name
 		}
-		if t, ok := at(v.NextSync); ok && v.State != "done" && (next.IsZero() || t.Before(next)) {
+		if t, ok := at(v.NextSync); ok && v.State != "done" && !v.Paused && v.Leftover == nil && v.Down == nil && (next.IsZero() || t.Before(next)) {
 			next = t
 		}
 	}

@@ -177,7 +177,11 @@ func openDetails(x *ui.Ctx, title, text string) {
 
 // leftoverBox is loBox for a Jobs row. While the VM is down, the box above
 // has Check now, so this one has no check of its own.
-func (j *Jobs) leftoverBox(r JobRow, down bool) ui.Widget {
+func (j *Jobs) leftoverBox(r JobRow, down bool) ui.Widget { return j.leftoverBoxIn(r, down, false) }
+
+// leftoverBoxIn is leftoverBox; held leaves its buttons out while the
+// cutover that settles it runs.
+func (j *Jobs) leftoverBoxIn(r JobRow, down, held bool) ui.Widget {
 	lo := *r.Leftover
 	kids := []ui.Widget{rbTitle(LeftoverTitle(lo))}
 	busy := lo.Step != ""
@@ -210,7 +214,7 @@ func (j *Jobs) leftoverBox(r JobRow, down bool) ui.Widget {
 	if lo.Detail != "" {
 		kids = append(kids, detailLink(j, r.Name, lo.Detail))
 	}
-	if !busy {
+	if !busy && !held {
 		var row []ui.Widget
 		if lo.Adoptable {
 			a := ui.PrimaryButton("Use this VM and finish the cutover", func() { j.askAdopt(r) })
