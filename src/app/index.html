@@ -38820,7 +38820,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // What the new VMs' own files can take: 2 GB each and their memory (rule 653).
   function nwCfgNeed(picked){return 2*1073741824*picked.length+picked.reduce(function(sum,vm){return sum+(Number(vm.memoryMb)||0);},0)*1048576;}
   // The drive of the disks takes the VMs' own files too when the host's default drive has no room for them.
-  function nwCfgBeside(root){var def=nwStorage().vmPath,at=def&&nwFreeFor(def),here=nwFreeFor(root+'\\'),picked=nwPickedVMs();return at&&here&&at!==here&&picked.length&&at.freeBytes<nwCfgNeed(picked)&&here.freeBytes>at.freeBytes?root+'\\Hyper-V\\VMs':'';}
+  function nwCfgBeside(root){var def=nwStorage().vmPath,at=def&&nwFreeFor(def),here=nwFreeFor(root+'\\'),picked=nwPickedVMs();return at&&here&&!nwSameVol(at,here)&&picked.length&&at.freeBytes<nwCfgNeed(picked)&&here.freeBytes>at.freeBytes?root+'\\Hyper-V\\VMs':'';}
   function nwFillDefaults(){
     // Fill the folders, cluster choice and network map once per target.
     var hvr=nwHvr();if(nwRemote()&&!hvr){return;}
@@ -38839,6 +38839,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(mine.node&&!nwNodes().some(function(n){return n.name===mine.node;})){delete mine.node;}
     if(mine.cluster&&!hs.clustered){delete mine.cluster;}
     Object.keys(mine).forEach(function(k){nw[k]=mine[k];});
+    // An empty VM configuration folder is the host's default: a read that finds no room there fills it in beside the disks (Hyper-V lab, 3.6.155).
+    var fv=!nw.cluster&&!trimText(nw.vmFolder)&&nwFreeFor(nw.copyRoot);if(fv&&!fv.csv){nw.vmFolder=nw.fill.vmFolder=nwCfgBeside(String(fv.path).replace(/\\+$/,''));}
   }
   // A port group's VLAN as a new VM can have it: vCenter also answers None, a trunk or a range (rule 638).
   function nwNetVlan(net){var v=trimText(net.vlan);return /^\d{1,4}$/.test(v)&&Number(v)>0&&Number(v)<4095?String(Number(v)):'';}
@@ -38882,9 +38884,11 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function nwUsedOf(vm){return vm.usedBytes||vm.provisionedBytes||0;}
   function nwUsedBytes(){var n=0;nwPickedVMs().forEach(function(vm){n+=vm.usedBytes||0;});return n;}
   function nwFreeFor(path){
-    var best=null;vmArr(nwStorage().volumes).forEach(function(v){var p=String(v.path||'').toLowerCase().replace(/\\+$/,'');if(p&&String(path||'').toLowerCase().indexOf(p)===0&&(!best||p.length>best.p.length)){best={p:p,v:v};}});
+    var best=null,st=nwStorage();vmArr(st.volumes).concat(vmArr(st.drives)).forEach(function(v){var p=String(v.path||'').toLowerCase().replace(/\\+$/,'');if(p&&String(path||'').toLowerCase().indexOf(p)===0&&(!best||p.length>best.p.length)){best={p:p,v:v};}});
     return best?best.v:null;
   }
+  // The same drive: the host's default folder and the drive it is on are two entries (rule 658).
+  function nwSameVol(a,b){return a===b||!!(a&&b&&!a.csv&&!b.csv&&String(a.path).slice(0,2).toLowerCase()===String(b.path).slice(0,2).toLowerCase());}
   // What the first copy of a running VM waits for on its old side, worked out
   // from the last read as pgGuard.Admit does (prodguard.go): the space kept
   // free there plus what the snapshot may grow by (fault 261).
@@ -38999,13 +39003,13 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     else{add(vol.freeBytes<need?'block':'ok',(vol.freeBytes<need?'Not enough space: ':'Space: ')+'the chosen VMs hold about '+formatBytesShort(nwUsedBytes())+' and '+vol.path+' has '+formatBytesShort(vol.freeBytes)+' free.');}
     // The new VMs' own files may go to another drive than the disks (rule 653): a full one failed the cutover with the old server off.
     var cfgAt=nw.vmFolder||nwStorage().vmPath,cfg=nwFreeFor(cfgAt);
-    if(picked.length&&cfg&&cfg!==vol){
+    if(picked.length&&cfg&&!nwSameVol(cfg,vol)){
       var cfgNeed=nwCfgNeed(picked);
       if(cfg.freeBytes<cfgNeed){add(cfg.freeBytes<2*1073741824?'block':'warn',(cfg.freeBytes<2*1073741824?'Not enough space for the VM configuration: ':'Little space for the VM configuration: ')+cfg.path+' has '+formatBytesShort(cfg.freeBytes)+' free, and the new VMs keep their settings and memory there, in '+cfgAt+'. That can take up to '+formatBytesShort(cfgNeed)+'. Choose a VM configuration folder on a drive with more room in Where.','where');}
     }
     // Hyper-V creates no VM while the host's system drive is full, whatever drive the VM goes to (fault 298).
-    var sysAt=nwRemote()&&nwHvr()&&String(nwHvr().info.systemDrive||''),sysV=sysAt&&nwFreeFor(sysAt);
-    if(picked.length&&sysV&&sysV!==vol&&sysV!==cfg&&sysV.freeBytes<1073741824){add('block','Not enough space on the system drive of '+nwHostName()+': '+sysV.path+' has '+formatBytesShort(sysV.freeBytes)+' free. Hyper-V needs about 1 GB there to create a VM, whatever drive the VM is on. Free some space there, then choose Read again in Where.','where');}
+    var sysAt=String((nwRemote()?nwHvr()&&nwHvr().info.systemDrive:nwStorage().systemDrive)||''),sysV=sysAt&&nwFreeFor(sysAt);
+    if(picked.length&&sysV&&!nwSameVol(sysV,vol)&&!nwSameVol(sysV,cfg)&&sysV.freeBytes<1073741824){add('block','Not enough space on the system drive of '+nwHostName()+': '+sysV.path+' has '+formatBytesShort(sysV.freeBytes)+' free. Hyper-V needs about 1 GB there to create a VM, whatever drive the VM is on. Free some space there, then choose Read again in Where.','where');}
     nwOldSpace(picked).forEach(function(b){var one=b.vms.length===1;add('warn',b.vms.slice(0,6).join(', ')+(b.vms.length>6?' and '+(b.vms.length-6)+' more':'')+' '+(one?'waits':'wait')+' for space on the old side: '+b.name+' has '+formatBytesShort(b.free)+' of '+formatBytesShort(b.cap)+' free. '+formatBytesShort(b.keep)+' is kept free for production, and the snapshot of a running VM may grow by '+formatBytesShort(b.grow)+'. The copy starts once there is room. Free some space there, or lower the space kept free in Settings.','space');});
     var tpmNote=nwRemote()&&nwHvr()&&Number(nwHvr().info.build)>0&&Number(nwHvr().info.build)<14393?'':vmTPMText(picked,false);if(tpmNote){add('warn',tpmNote,'bitlocker');}
     var dup=picked.filter(function(vm){return used[vm.id];});if(dup.length){add('block',dup.map(function(vm){return vm.name;}).join(', ')+' '+(dup.length===1?'is':'are')+' already in another migration. Take '+(dup.length===1?'it':'them')+' out in What.','what');}
@@ -40092,7 +40096,10 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       panel.appendChild(el('strong','','Connect to the Hyper-V host or cluster'));
       panel.appendChild(el('p','migrate-help','Type the host\'s or the failover cluster\'s DNS name. Your current sign-in is used unless you choose a different account; either must be an administrator on the hosts. A different account\'s password stays in memory only, until Forget or you close the application (migration plans to that host keep it after Forget).'));
       var row=el('div','migrate-row'),hi=nwInput('nwHvHost',nw.hvHost||h.host||'','hvclu01.example.com'),acctRow=el('div','migrate-row'),ui=nwInput('nwHvUser',nw.hvUser||h.user||'','EXAMPLE\\admin'),pi=document.createElement('input');
-      hi.setAttribute('aria-label','Hyper-V host or cluster name');ui.setAttribute('aria-label','Account');pi.type='password';pi.id='nwHvPassword';pi.autocomplete='new-password';pi.placeholder='Password';pi.setAttribute('aria-label','Password for the Hyper-V account');
+      hi.setAttribute('aria-label','Hyper-V host or cluster name');ui.setAttribute('aria-label','Account');
+      // What was typed stays when another view is opened before Connect (Hyper-V lab, 3.6.154).
+      hi.addEventListener('input',function(){nw.hvHost=hi.value;});ui.addEventListener('input',function(){nw.hvUser=ui.value;});
+      pi.type='password';pi.id='nwHvPassword';pi.autocomplete='new-password';pi.placeholder='Password';pi.setAttribute('aria-label','Password for the Hyper-V account');
       row.appendChild(hi);acctRow.appendChild(ui);acctRow.appendChild(pi);var go=el('button','primary-button','Connect');go.type='button';go.id='nwHvConnect';go.disabled=!!v.running;
       panel.appendChild(row);panel.appendChild(signInChoice({key:'hvremote',idPrefix:'nwHv',held:function(){return !!h.user;},fields:[acctRow],clear:function(){nw.hvUser='';ui.value='';pi.value='';},locked:function(){return !!v.running;},focus:function(){return byId('nwHvUser');}}).el);panel.appendChild(acctRow);
       var goRow=el('div','migrate-row');goRow.appendChild(go);panel.appendChild(goRow);panel.appendChild(st);box.appendChild(panel);return false;
@@ -41085,7 +41092,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       if(c.fix==='rdmagent'){var ob2=el('button','secondary-button','Open Replicate servers');ob2.type='button';ob2.setAttribute('data-nw-rdm-open','');li.appendChild(ob2);}
       if(c.fix==='vtpmoff'){var lb=el('button','link-button','Copy them while they run instead');lb.type='button';lb.id='nwVtpmLive';li.appendChild(lb);}
       if(c.fix==='reread'){var rr=el('button','secondary-button','Read vCenter again');rr.type='button';rr.setAttribute('data-nw-step','0');li.appendChild(rr);}
-      if(c.fix==='where'){var gw=el('button','secondary-button',/switch/i.test(c.t)?'Choose the switch in Where':'Connect in Where');gw.type='button';gw.setAttribute('data-nw-step','1');if(/switch/i.test(c.t)){gw.setAttribute('data-nw-to','networks');}li.appendChild(gw);}
+      if(c.fix==='where'){var gw=el('button','secondary-button',/switch/i.test(c.t)?'Choose the switch in Where':/^(Not enough|Little) space for/.test(c.t)?'Choose the folder in Where':/^Connect to/.test(c.t)?'Connect in Where':'Open Where');gw.type='button';gw.setAttribute('data-nw-step','1');if(/switch/i.test(c.t)){gw.setAttribute('data-nw-to','networks');}li.appendChild(gw);}
       if(c.fix==='vcpass'){var g=el('button','secondary-button','Sign in again');g.type='button';g.setAttribute('data-nw-step','0');li.appendChild(g);}
       if(c.fix==='cutover'){var gc=el('button','secondary-button','Change cutover actions in How');gc.type='button';gc.setAttribute('data-nw-step','2');li.appendChild(gc);}
       ul.appendChild(li);});
@@ -42971,7 +42978,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       else if(fx==='secureBoot'){add('Correct Secure Boot and start it','data-mp-diagsb',function(){openMigrateDialog({title:'Correct the Secure Boot of '+v.name,path:'/api/plans',field:'confirm',expected:v.name,label:"Type the VM's name to confirm",button:'Correct it and start',understand:'I understand '+v.name+' is turned off if it is on without Windows, then started',paragraphs:['The new VM\'s Secure Boot is set up for Linux, so it refuses to start Windows. It is set up for Windows, and the VM is started.','A VM that is on is turned off first, only if Windows still does not answer and it has been on for three minutes or more. Nothing is copied again, and the fix-up that Windows missed runs once it has started.'],body:{action:'diagSecureBoot',id:planId,vmIds:[v.id]},after:after});},'Sets the new VM\'s Secure Boot up for Windows and starts it; nothing is copied again');}
       else if(fx==='start'){add('Start the new VM','data-mp-diagstart',function(){mpStartNewAsk(planId,v,after);},'Starts the new VM on the host it is on; the old VM stays off');}
       else if(fx==='newIdentity'){add('Give it its own hardware ID','data-mp-diagid',function(){openMigrateDialog({title:'Give '+v.name+' its own hardware ID',path:'/api/plans',field:'confirm',expected:v.name,label:"Type the VM's name to confirm",button:'Give it its own hardware ID',understand:'I understand '+v.name+' gets a new BIOS UUID and serial number while it is off',paragraphs:['The new VM has the old VM\'s BIOS UUID and serial number; test VMs, which start, never do. It gets a new BIOS UUID and serial number of its own, as Hyper-V gives any new VM. It must be off.','Monitoring and backup agents may then list it as a new machine. Start it afterwards to see whether Windows starts.'],body:{action:'diagNewIdentity',id:planId,vmIds:[v.id]},after:after});},'Sets a new BIOS UUID and serial number on the new VM while it is off');}
-      else if(fx==='rollback'){var rb=document.querySelector('[data-rb-slot="'+String(v.name).replace(/"/g,'\\"')+'"] button');if(rb&&!rb.disabled){add(rb.textContent,'data-mp-diagrb',function(){rb.click();},'Turns the new VM off and starts the old VM again; then Migrate again makes a new copy');}}
+      else if(fx==='rollback'){var rb=rbFor(v.name);if(rb&&rb.state!=='running'&&rb.state!=='done'){add(rbLabel(rb),'data-mp-diagrb',function(){rbOpenDialog(rb.id);},'Turns the new VM off and starts the old VM again; then Migrate again makes a new copy');}}
     });
     var again=el('button','secondary-button','Diagnose again');again.type='button';again.setAttribute('data-mp-diagnose',v.id);again.title='Reads the new VM and, while it is off, its disk again. Nothing is changed.';again.addEventListener('click',run('diagnose'));row.appendChild(again);
     if(d.at){row.appendChild(el('span','vm-note','Checked '+mpTime(d.at)));}

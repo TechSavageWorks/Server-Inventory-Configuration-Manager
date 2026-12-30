@@ -8614,6 +8614,25 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#nwVMFolder').fill('');
   await f.page.locator('#nwNext').click();await f.page.locator('#nwNext').click();await f.page.locator('#nwNext').click();
   await f.page.waitForFunction(()=>/Not enough space for the VM configuration: C:\\ has .* free, .*ProgramData/.test(document.querySelector('#nwStep').textContent),null,{timeout:15000});
+  // Read again in Where fills an empty folder in beside the disks.
+  await f.page.locator('#nwStep [data-nw-step="1"]',{hasText:'Choose the folder in Where'}).first().click();assert.equal(await f.page.locator('#nwVMFolder').inputValue(),'');
+  await f.page.locator('#nwHvReread').click();f.state.vmware.hvRemote=Object.assign({},f.state.vmware.hvRemote,{serial:2});
+  await f.page.waitForFunction(()=>(document.querySelector('#nwVMFolder')||{}).value==='D:\\Hyper-V\\VMs',null,{timeout:15000});
+  assert.deepEqual(f.errors,[]);
+ }finally{await f.close();}});
+ await check('New migration: Review knows the free space of every drive of this Hyper-V host (rule 658)',async()=>{const f=await fixture(browser);try{
+  f.vm.inventory=vmwareInventoryFixture();f.vm.plan=vmwarePlanFixture();Object.assign(f.vm.plan.networks.find(n=>n.source==='VM-Servers'),{targetName:'LAN'});
+  const drive=(path,freeBytes)=>({path,label:'',freeBytes,totalBytes:4398046511104,csv:false}),big=2199023255552,store={known:true,vhdPath:'D:\\Hyper-V\\Disks',vmPath:'D:\\Hyper-V',clustered:false,volumes:[drive('D:\\Hyper-V\\Disks',big)],drives:[drive('C:\\',big),drive('D:\\',big),drive('S:\\',1395864371)],systemDrive:'C:',switches:['LAN']};
+  f.state.vmware=Object.assign(vmwareIdle(),{status:'connected',server:'vc01.example.com',account:'administrator@vsphere.local',summary:vmwareSummaryFixture(),inventorySerial:1,canPrepare:true,hyperVHere:true,hostStorage:store});
+  await goTool(f,'wizard');await f.page.locator('[data-nw-source="vms"]').click();await f.page.waitForSelector('#nwVmList [data-nw-pick]');await f.page.locator('[data-nw-pick="vm-app01"]').check();await f.page.locator('#nwNext').click();
+  await f.page.locator('[data-nw-target="here"]').click();await f.page.locator('#nwVMFolder').waitFor();
+  for(const sel of await f.page.locator('[data-nw-switch]').all()){await sel.selectOption('Isolated');}
+  assert.equal(await f.page.locator('[data-nw-volume^="S:"]').count(),0,'only the host default and shared volumes are offered as before');
+  await f.page.locator('#nwVMFolder').fill('S:\\VMs');
+  await f.page.locator('#nwNext').click();await f.page.locator('#nwNext').click();await f.page.locator('#nwNext').click();
+  await f.page.waitForFunction(()=>/Not enough space for the VM configuration: S:\\ has 1\.3 GB free, .*in S:\\VMs/.test(document.querySelector('#nwStep').textContent),null,{timeout:15000});
+  assert.equal(await f.page.locator('#nwStep [data-nw-step="1"]',{hasText:'Choose the folder in Where'}).count(),1);
+  store.drives[0].freeBytes=0;await f.page.waitForFunction(()=>/Not enough space on the system drive of .*C:\\ has/.test(document.querySelector('#nwStep').textContent),null,{timeout:15000});
   assert.deepEqual(f.errors,[]);
  }finally{await f.close();}});
  await check('New migration: a VLAN kept from an earlier plan is named in Where and Review, and 20 migrations are said before the setup is filled in (rule 632)',async()=>{const f=await fixture(browser);try{
@@ -8648,7 +8667,9 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('[data-nw-target="hvremote"]').click();await f.page.locator('#nwHvConnect').waitFor();
   assert((await f.page.locator('#nwHvPanel .vm-runs-on').textContent()).includes('Runs on this computer, your admin computer'));
   assert.equal(await f.page.locator('#nwWhy').textContent(),'Connect to the Hyper-V host or cluster (above).');assert(await f.page.locator('#nwNext').isDisabled());
-  await f.page.locator('#nwHvHost').fill('hvclu01.example.com');await f.page.locator('#nwHvSignInOther').check();await f.page.locator('#nwHvUser').fill('EXAMPLE\\admin');await f.page.locator('#nwHvConnect').click();
+  await f.page.locator('#nwHvHost').fill('hvclu01.example.com');
+  await goTool(f,'servers');await goTool(f,'wizard');assert.equal(await f.page.locator('#nwHvHost').inputValue(),'hvclu01.example.com','a typed name that is not connected yet stays after a visit to Jobs');
+  await f.page.locator('#nwHvSignInOther').check();await f.page.locator('#nwHvUser').fill('EXAMPLE\\admin');await f.page.locator('#nwHvConnect').click();
   assert.equal(await f.page.locator('#nwHvStatus').textContent(),'Type the password for EXAMPLE\\admin, or choose your current sign-in.');
   await f.page.locator('#nwHvPassword').fill('Synthetic-Pass-1');await f.page.locator('#nwHvPassword').press('Enter');
   for(let i=0;i<100&&!f.vmwareCalls.some(c=>c.action==='hvremote/connect');i++){await new Promise(r=>setTimeout(r,50));}
@@ -9806,6 +9827,10 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#migrateConfirmInput').fill('APP01');await f.page.locator('#migrateConfirmButton').click();
   for(let i=0;i<50&&!f.planCalls.some(c=>c.body.action==='diagStart');i++){await f.page.waitForTimeout(100);}
   const st=f.planCalls.find(c=>c.body.action==='diagStart');assert(st&&st.body.confirm==='APP01'&&st.body.vmIds[0]==='vm-a',JSON.stringify(st&&st.body));
+  // The advice to roll back has its button without another Roll back button on the page (tools lab, FF).
+  f.state.vmware.rollback={running:'',serial:9,records:[{id:'r9',name:'APP01',plan:'Wave 1',method:'hvremote',cutoverAt:base.cutOver,state:'ready',planned:[],steps:[],source:{kind:'vmware',server:'vc01.example.com',vmId:'vm-a',name:'APP01'},new:{kind:'hyperv',id:base.hyperVId,name:'APP01',host:'HV02'}}]};
+  f.plans.plans[0].vms[0]=Object.assign({},base,{diag:{at:new Date().toISOString(),level:'fail',headline:'Windows does not start here.',findings:[{code:'none',level:'fail',fix:'rollback',say:'Windows does not start here. Roll back.'}]}});
+  await f.page.locator('#asPane [data-mp-diagrb]').click({timeout:15000});await f.page.waitForFunction(()=>document.querySelector('#rbDialog').open);await f.page.locator('#rbDialogCancel').click();
   await layoutAt(f,'Diagnose start problem');
  }finally{await f.close();}});
  await check('Migration plans: a cutover with no room on its node says what the VM needs and each host has free, and starts it on a node with room with one confirmation',async()=>{const f=await fixture(browser);try{
@@ -11884,6 +11909,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>{const b=document.querySelector('#asPane .dp-task-primary');return b&&/^Roll back again/.test(b.getAttribute('data-label'));},null,{timeout:10000});
   assert.deepEqual((await f.page.locator('#asPane [data-label]').evaluateAll(l=>l.map(b=>b.getAttribute('data-label')||''))).filter(x=>/^Roll back|Diagnose/.test(x)),['Roll back again…'],'one way on, and nothing on the new VM first');
   await f.page.locator('#asPane [data-rb-check]').click();for(let i=0;i<50&&!f.rollbackCalls.some(c=>c.action==='check');i++){await f.page.waitForTimeout(100);}assert(f.rollbackCalls.some(c=>c.action==='check'&&c.body.id==='r7'),'the new VM is read');
+  assert.equal(await f.page.locator('#asRows tr [data-rb-again]').count(),1,'the row has the button too: '+await f.page.locator('#asRows tr').innerHTML());
   await layoutAt(f,'Roll back that lost the new host');
   await f.page.locator('#asPane [data-rb-unsure] [data-rb-open]').click();await f.page.waitForFunction(()=>document.querySelector('#rbDialog').open);await f.page.locator('#rbDialogCancel').click();
   // The same for a roll back that the application left in the middle (rule 650).

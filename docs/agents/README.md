@@ -837,3 +837,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [655](rules/651-660.md#rule-655) | Directory keeps its list in view, and an open Roll back window follows the new VM |
 | [656](rules/651-660.md#rule-656) | Every new Hyper-V host has its own connection |
 | [657](rules/651-660.md#rule-657) | What a cut-over VM needs connects its host by itself |
+| [658](rules/651-660.md#rule-658) | Review knows the free space of every drive of this Hyper-V host |
