@@ -32,6 +32,10 @@ const (
 	// be off.
 	mbDownCheckEvery = 50 * time.Second
 
+	// mbOldWatch is how long the old VM is read after Start the old VM:
+	// "started" is not "stays on" (rule 667).
+	mbOldWatch = time.Hour
+
 	mbInterruptedText = "The application stopped during the cutover. Check the source VM, then cut over again."
 )
 
@@ -41,8 +45,10 @@ type mbDown struct {
 	// application did not see end (Interrupted).
 	Stopped     time.Time `json:"stopped"`
 	Interrupted bool      `json:"interrupted,omitempty"`
-	State       string    `json:"state"`
-	Checked     time.Time `json:"checked,omitempty"`
+	// Restarted: Start the old VM started it at Stopped, and it went off.
+	Restarted bool      `json:"restarted,omitempty"`
+	State     string    `json:"state"`
+	Checked   time.Time `json:"checked,omitempty"`
 	// Problem is why the old VM could not be read last time.
 	Problem string `json:"problem,omitempty"`
 	// New is what the new host shows of the new VM, NewHost that host and
@@ -72,6 +78,9 @@ func mbDownText(vm *mbVM) string {
 	text := vm.Name + " is off: its cutover stopped on " + uiWhen(d.Stopped) + ", after the old VM was shut down. Nobody can use this server. Finish the cutover, or start the old VM. Neither happens by itself."
 	if d.Interrupted {
 		text = vm.Name + " is off: the application stopped during its cutover, which began on " + uiWhen(d.Stopped) + ". Nobody can use this server. Finish the cutover, or start the old VM. Neither happens by itself."
+	}
+	if d.Restarted {
+		text = vm.Name + " is off: its old VM was started again on " + uiWhen(d.Stopped) + ", but it is off now. Nobody can use this server. Start the old VM again and look at its console, or finish the cutover. Neither happens by itself."
 	}
 	switch {
 	case d.Step == mbDownStart:
@@ -259,6 +268,39 @@ func mbDownHolds(vm *mbVM) bool {
 	return vm.Down != nil && (vm.Down.State == mbDownOff && !vm.SyncNow || mbDownNewMayRun(vm))
 }
 
+// mbOldWatched is true while an old VM that Start the old VM started is read,
+// to say so when it doesn't stay on.
+func mbOldWatched(vm *mbVM, now time.Time) bool {
+	return vm.Down == nil && !vm.OldStarted.IsZero() && now.Sub(vm.OldStarted) < mbOldWatch &&
+		vm.State != mbCutting && vm.State != mbDone && !mbRolledBackHeld(vm) && !mbLeftoverBusy(vm)
+}
+
+// noteOldLocked takes one reading of a watched old VM. Two readings in a row
+// must say off, so a restart of its system is none. Caller holds r.mu.
+func (r *mbRunner) noteOldLocked(plan *mbPlan, vm *mbVM, read vmOldVMRead, problem string) {
+	now := r.now()
+	vm.oldRead = now
+	if problem != "" {
+		return
+	}
+	if read.PowerState != "poweredOff" {
+		vm.oldOff = time.Time{}
+		return
+	}
+	if vm.oldOff.IsZero() {
+		vm.oldOff = now
+		return
+	}
+	// Checked stays empty, so the new host is read in the next pass.
+	vm.Down = &mbDown{Stopped: vm.OldStarted, Restarted: true, State: mbDownOff}
+	vm.OldStarted, vm.oldOff = time.Time{}, time.Time{}
+	r.logFor(vm.Name, mbDownText(vm))
+	if r.act != nil {
+		r.act(vm.Name, plan.Name, vmActionFailed, mbDownText(vm))
+	}
+	_ = r.saveLocked()
+}
+
 // DownsDue lists the VMs whose old VM should be read now.
 func (r *mbRunner) DownsDue() []mbOldVMCheck {
 	r.mu.Lock()
@@ -266,7 +308,8 @@ func (r *mbRunner) DownsDue() []mbOldVMCheck {
 	now, out := r.now(), []mbOldVMCheck{}
 	for _, plan := range r.plans {
 		for _, vm := range plan.VMs {
-			if mbDownShown(vm) && vm.Down.Step == "" && now.Sub(vm.Down.Checked) >= mbDownCheckEvery {
+			if mbDownShown(vm) && vm.Down.Step == "" && now.Sub(vm.Down.Checked) >= mbDownCheckEvery ||
+				mbOldWatched(vm, now) && now.Sub(vm.oldRead) >= mbDownCheckEvery {
 				out = append(out, mbOldVMCheck{Plan: plan.ID, Server: plan.Server, Settings: mbSettingsFor(plan.Settings, vm), VMID: vm.ID, Name: vm.Name})
 			}
 		}
@@ -324,6 +367,10 @@ func (r *mbRunner) SetDown(id, vmID string, read vmOldVMRead, problem string) {
 		return
 	}
 	vm := mbFindVM(plan, vmID)
+	if vm != nil && mbOldWatched(vm, r.now()) {
+		r.noteOldLocked(plan, vm, read, problem)
+		return
+	}
 	if vm == nil || !mbDownShown(vm) || vm.Down.Step != "" {
 		return
 	}
@@ -422,6 +469,7 @@ func (r *mbRunner) startOld(target mbDownTarget, plan *mbPlan, vm *mbVM) {
 	} else {
 		row.Down, row.NeedsYou, row.CutoverFailed, row.Error = nil, nil, time.Time{}, ""
 		row.State = mbReadyOrWaiting(row)
+		row.OldStarted, row.oldRead, row.oldOff = r.now().UTC(), r.now(), time.Time{}
 		mbLeftoverGivenUp(row)
 		row.Notes = append(row.Notes, uiWhen(r.now())+": the cutover was given up and the old VM was started again.")
 		r.logFor(row.Name, "The old VM was started again. Copies carry on; cut over again when you are ready.")

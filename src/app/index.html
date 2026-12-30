@@ -42988,11 +42988,13 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // removed by its ID with its checkpoint files (never merged into the
   // copies), the copies are checked when it used them, then it cuts over.
   var loStepText={check:'Checking the VM on the Hyper-V host again…',delete:'Removing the VM an earlier cutover left…',copies:'Checking the copies, so only what differs is copied…'};
+  // What the pause of this VM or its whole plan means for a cutover that starts at once.
+  function loPausedNote(planId,vmId,name){var p=vmArr(mpState&&mpState.plans).filter(function(x){return x.id===planId;})[0],v=p&&vmArr(p.vms).filter(function(x){return x.id===vmId;})[0];return p&&p.paused?' The plan is paused: '+name+' is resumed for this, and the other VMs stay paused.':v&&v.paused?' '+name+' is paused and is resumed for this.':'';}
   function mpLoAsk(planId,vmId,name,lo,after){
     lo=lo||{};var host=lo.host?' on '+lo.host:'';
     var paras=[lo.fromCutover&&lo.ours?'The last cutover made the Hyper-V VM '+name+host+' but stopped before finishing it'+(lo.createError?': '+lo.createError:'.')+' Unless that is fixed, cutting over again stops the same way. The VM is read again first and removed only if it is still off, still has the same ID and still runs on '+name+'\'s copies.':lo.ours?'The Hyper-V VM '+name+host+' was left by an earlier cutover of this plan. It is read again first and removed only if it is still off, still has the same ID and still runs on '+name+'\'s copies.':'The Hyper-V VM named '+name+host+' is read first. It is removed only if this application made it (its recorded ID or its notes), it is off and its disks are '+name+'\'s copies; otherwise nothing is changed and this row says why.',
       (lo.ran?'':'If someone started it and used it in the meantime, everything written in it since then is lost. ')+'What the VM wrote is discarded, so the copies stay as the plan made them. If it used the copies directly they are checked, so only what differs is copied.',
-      'Then '+name+' is cut over at once: its guest is shut down, its last changes are copied and verified, and the new VM is created.'];
+      'Then '+name+' is cut over at once: its guest is shut down, its last changes are copied and verified, and the new VM is created.'+loPausedNote(planId,vmId,name)];
     openMigrateDialog({title:'Clean up and cut over '+name+' again',path:'/api/plans',field:'confirm',expected:name,label:"Type the VM's name to confirm",button:'Clean up and cut over again',
       understand:lo.ran?'I understand that everything written in the new VM '+name+' since it started is lost, and '+name+' is cut over again now':'I understand the unfinished VM '+name+(lo.fromCutover?' the last cutover made':' an earlier cutover left')+' is removed and '+name+' is shut down and cut over now',
       force:!!lo.ran,alert:lo.ran?'The new VM '+name+' has run'+host+'. Everything written in it since it started (files, database changes, mail) is lost for good. '+(lo.adoptable?'To keep it, use this VM and finish the cutover instead.':'If you need any of it, copy it out of the VM first.'):'',
@@ -43027,6 +43029,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     }
     var began='the application stopped during its cutover, which began on '+mpTime(d.stopped);
     if(d.state!=='off'){return name+' may be off: '+began+', and the old VM has not been read since.'+(d.problem?' '+d.problem:'');}
+    if(d.restarted){return name+' is off: its old VM was started again on '+mpTime(d.stopped)+', but it is off now. Nobody can use this server. Start the old VM again and look at its console, or finish the cutover. Neither happens by itself.';}
     return name+' is off: '+(d.interrupted?began:'its cutover stopped on '+mpTime(d.stopped)+', after the old VM was shut down')+'. Nobody can use this server. Finish the cutover, or start the old VM. Neither happens by itself.';
   }
   var mpDownReads={};
@@ -44151,7 +44154,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(!v){dpShow(d,'No VM selected',null,'none',function(f){f.appendChild(el('p','dp-empty','Pick a VM in the list to see its messages, actions and settings here.'));});if(typeof dpApply==='function'&&!dpSaved('mp').h){dpApply(d);}return;}
     var fx=vmArr((vmwareState()||{}).fixups).filter(function(x){return String(x.vm).toLowerCase()===String(v.name).toLowerCase();})[0]||null;
     var sig=JSON.stringify([v,p.id,p.paused,p.blocked,p.settings,fx,rcStatusOf(v.name),typeof rbFor==='function'?rbFor(v.name):null,cxOf(v.name),tcSigFor(v.name),rckSigFor(v),chosenIds,mpBusy,mpIsAll()]);
-    var back=v.state==='done'&&rbRunsNow(v.name),half=!back&&mpRolledBack(v)&&rbHalf(v.rolledBack),chip=el('span','mp-chip '+(half?'danger':back||mpRolledBack(v)||mpNotCopying(v)?'warning':({ready:'good',done:'good',failed:'danger',testing:mpTestOff(v)?'danger':'warning'}[v.state]||'')),back?'Rolling back':half?'Partly rolled back':mpRolledBack(v)?'Rolled back':mpStateText(v));
+    var back=v.state==='done'&&rbRunsNow(v.name),half=!back&&mpRolledBack(v)&&rbHalf(v.rolledBack),chip=el('span','mp-chip '+(half?'danger':back||mpRolledBack(v)||mpNotCopying(v)||v.state==='ready'&&mpAwaitsSync(v)?'warning':({ready:'good',done:'good',failed:'danger',testing:mpTestOff(v)?'danger':'warning'}[v.state]||'')),back?'Rolling back':half?'Partly rolled back':mpRolledBack(v)?'Rolled back':mpStateText(v));
     dpShow(d,v.name,dpChips(chip,v),sig,function(f,lead){mpVmBody(f,lead,p,v,chosenIds,{});
     });
     if(typeof dpApply==='function'&&!dpSaved('mp').h){dpApply(d);}

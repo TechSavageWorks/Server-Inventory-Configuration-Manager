@@ -94,6 +94,12 @@ func TestJudgeLeftoverOnlyCleansItsOwnOffVM(t *testing.T) {
 // failure and is not retried; Clean up and cut over again removes it and
 // cuts over.
 func TestLeftoverVMStopsTheCutoverAndCleanUpCutsOver(t *testing.T) {
+	for _, paused := range []string{"", "vm", "plan"} {
+		t.Run("paused "+paused, func(t *testing.T) { leftoverCleanUpCutsOver(t, paused) })
+	}
+}
+
+func leftoverCleanUpCutsOver(t *testing.T, paused string) {
 	fake := &mbFakeTarget{}
 	target := &mbLOFakeTarget{mbRBFakeTarget: &mbRBFakeTarget{mbFakeTarget: fake}, info: mbLOOurs("app01")}
 	runner, now := mbTestRunner(t, fake)
@@ -122,6 +128,18 @@ func TestLeftoverVMStopsTheCutoverAndCleanUpCutsOver(t *testing.T) {
 	if len(fake.cutovers) != 0 {
 		t.Fatal("the cutover was retried by itself")
 	}
+	// A paused VM is cut over as well (rule 666): it was cleaned up, and the
+	// cutover then waited while the app said that it runs.
+	runner.mu.Lock()
+	p.Paused, mbFindVM(p, "vm-app01").Paused = paused == "plan", paused == "vm"
+	runner.mu.Unlock()
+	// Refused before anything is removed when nothing can be copied now.
+	ready := runner.ready
+	runner.ready = func(*mbPlan) string { return "Sign in to vc.example.com." }
+	if err := runner.BeginLeftoverCleanup(plan.ID, "vm-app01", false); err == nil || !strings.Contains(err.Error(), "Sign in to") || len(target.deleted) != 0 {
+		t.Fatalf("cleaned up for a cutover that can't start: %v %v", err, target.deleted)
+	}
+	runner.ready = ready
 
 	if err := runner.BeginLeftoverCleanup(plan.ID, "vm-app01", false); err != nil {
 		t.Fatal(err)
