@@ -360,22 +360,42 @@ func (a *application) guestFixReach(name, node string) error {
 	if err == nil {
 		return nil
 	}
-	connect := &userFix{Label: "Connect to " + node, Action: "hvconnect", Host: node}
+	// The account is kept under the name that the plan uses for the host.
+	target := node
+	if runner := a.plansRunner(); runner != nil {
+		if host := runner.RemoteHostFor(node); host != "" {
+			target = host
+		}
+	}
+	connect := &userFix{Label: "Connect to " + target, Action: "hvask", Host: target}
 	user, password := "", ""
 	store := a.vcRememberStore()
-	lastUser, recorded := a.hvRemoteLastStore().User(node)
-	switch hvRemoteAutoChoice(store.Has(hvRememberKey(node)), lastUser, recorded) {
+	lastUser, recorded := a.hvRemoteLastStore().User(target)
+	switch hvRemoteAutoChoice(store.Has(hvRememberKey(target)), lastUser, recorded) {
 	case hvAutoRemembered:
-		user, password, _, _ = store.Get(hvRememberKey(node))
+		user, password, _, _ = store.Get(hvRememberKey(target))
 	case hvAutoCurrent:
 	default:
-		return &userMsg{Say: name + " runs on " + node + ", which is not connected", Do: "Connect to " + node + " with the account you used last time, then try again", Fix: connect}
+		a.askPlanHostAccount(target)
+		return &userMsg{Say: name + " runs on " + node + ", which is not connected", Do: "Connect to " + target + " with the account you used last time, then try again", Fix: connect}
 	}
 	choice := hvAutoCurrent
 	if user != "" {
 		choice = hvAutoRemembered
 	}
-	if status, _ := a.startHVRemoteConnect(node, user, password, choice, false); status != 0 {
+	// Another host may just be connecting, or this one after a start.
+	for wait := time.Now().Add(2 * time.Minute); time.Now().Before(wait); time.Sleep(time.Second) {
+		a.mu.Lock()
+		busy, reached := a.vmware.action == "hvconnect", a.guestCheckHostLocked(node) == nil
+		a.mu.Unlock()
+		if reached {
+			return nil
+		}
+		if !busy {
+			break
+		}
+	}
+	if status, _ := a.startHVRemoteConnect(target, user, password, choice, false); status != 0 {
 		return &userMsg{Say: name + " runs on " + node + ", which is not connected, and another step is running", Do: "Wait for it to finish, then try again", Fix: connect}
 	}
 	password = ""
@@ -385,13 +405,14 @@ func (a *application) guestFixReach(name, node string) error {
 		a.mu.Lock()
 		running := a.vmware.action == "hvconnect"
 		err = a.guestCheckHostLocked(node)
-		failed := a.hvAuto[vcRememberKey(node)].Failed
+		failed := a.hvAuto[vcRememberKey(target)].Failed
 		a.mu.Unlock()
 		if err == nil {
 			return nil
 		}
 		if !running {
-			return &userMsg{Say: name + " runs on " + node + ", and this computer could not connect to it", Do: "Connect to " + node + " with an account that is an administrator there, then try again", Fix: connect, Details: failed}
+			a.askPlanHostAccount(target)
+			return &userMsg{Say: name + " runs on " + node + ", and this computer could not connect to it", Do: "Connect to " + target + " with an account that is an administrator there, then try again", Fix: connect, Details: failed}
 		}
 	}
 	return &userMsg{Say: name + " runs on " + node + ", and connecting to it is taking a while", Do: "Try again in a minute", Fix: connect}

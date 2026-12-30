@@ -25,7 +25,9 @@ $room = @{ name = [string]$env:COMPUTERNAME; availableMB = 0; windowsMB = 0; hyp
 } catch { }
 try {
     Import-Module Hyper-V -ErrorAction Stop
-    $running = @(Hyper-V\Get-VM -ErrorAction Stop | Where-Object { [string]$_.State -eq 'Running' })
+    # A VM that can't be read does not run; the host itself must answer.
+    [void](Hyper-V\Get-VMHost -ErrorAction Stop)
+    $running = @(Hyper-V\Get-VM -ErrorAction SilentlyContinue | Where-Object { [string]$_.State -eq 'Running' })
     $room.runningVMs = $running.Count
     $sum = 0
     foreach ($v in $running) { $sum += [int]$v.ProcessorCount }
