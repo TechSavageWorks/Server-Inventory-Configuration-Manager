@@ -194,6 +194,43 @@ func mbOldVMDue(plan *mbPlan, vm *mbVM, now time.Time, hypervWait time.Duration)
 	return now.Sub(vm.OldVM.Checked) >= every
 }
 
+// NameSources names the platform of VMs of plans made before 3.6.74, which
+// didn't keep it, so every rule that goes by it holds for them too. kindOf
+// gives the platform of a plan's server from its inventory, "" while it is
+// VMware's or not read yet. The ID alone doesn't tell: other platforms use
+// the same form as Hyper-V.
+func (r *mbRunner) NameSources(kindOf func(server string) string) {
+	r.mu.Lock()
+	kinds := map[string]string{}
+	for _, plan := range r.plans {
+		for _, vm := range plan.VMs {
+			if vm.Source == "" {
+				kinds[plan.Server] = ""
+			}
+		}
+	}
+	r.mu.Unlock()
+	known := false
+	for server := range kinds {
+		// Asked without r.mu: kindOf takes the application's own lock.
+		kinds[server] = kindOf(server)
+		known = known || kinds[server] != ""
+	}
+	if !known {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, plan := range r.plans {
+		for _, vm := range plan.VMs {
+			if vm.Source == "" {
+				vm.Source = kinds[plan.Server]
+			}
+		}
+	}
+	r.saveLocked()
+}
+
 // OldVMsDue lists the cut-over VMs of the plans read from server ("" for
 // every server) whose old VM is due to be read (all of them with force).
 func (r *mbRunner) OldVMsDue(server string, force bool) []mbOldVMCheck {

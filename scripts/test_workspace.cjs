@@ -3215,6 +3215,19 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
    assert.deepEqual(loose,[],id+': a list with a select-all box keeps its actions in the pinned bar');}
   if(process.env.SIMM_SWEEP){await goPlanVms(f);await f.page.setViewportSize({width:1350,height:690});await f.page.waitForTimeout(200);await f.page.screenshot({path:process.env.SIMM_SWEEP+'/dock-plans.png'});await goTool(f,'servers');await f.page.waitForTimeout(200);await f.page.screenshot({path:process.env.SIMM_SWEEP+'/dock-servers.png'});}
  }finally{await f.close();}});
+ await check('Jobs opens with its picked row in view, also when the list was left further down and the picked row is another one',async()=>{const f=await fixture(browser);try{
+  const row=o=>Object.assign({percent:-1,lagSeconds:-1,wave:0,actions:['sync','pause','wave'],detail:'',reason:'',kind:'plan',method:'Migration plan',plan:'p1',state:'insync',stateText:'In sync'},o);
+  f.servers.rows=Array.from({length:60},(_,i)=>row({key:'plan:p1|vm-'+i,name:'SRV'+i,vm:'vm-'+i}));f.servers.summary={total:60,states:{insync:60},scheduled:0,methods:{}};
+  await f.page.setViewportSize({width:1008,height:690});
+  f.uiPlace.saved={};await f.page.reload();await f.page.waitForFunction(()=>document.querySelector('#statusConnection'));
+  await goTool(f,'servers');await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr').length>=60,null,{timeout:15000});
+  await f.page.evaluate(()=>{for(let e=document.querySelector('#asTable');e;e=e.parentElement){if(e.scrollHeight>e.clientHeight+200&&/auto|scroll/.test(getComputedStyle(e).overflowY)){e.scrollTop=900;}}});
+  await goTool(f,'environment');await f.page.waitForTimeout(1600);assert(JSON.stringify(f.uiPlace.saved.scroll||{}).includes('tool:servers'),'the place in the list is remembered');
+  f.uiPlace.saved.pick={asrow:'plan:p1|gone'};await f.page.reload();await f.page.waitForFunction(()=>document.querySelector('#statusConnection'));
+  await goTool(f,'servers');await f.page.waitForSelector('#asRows tr.dp-selected');await f.page.waitForTimeout(2800);
+  const seen=await f.page.evaluate(()=>{const r=document.querySelector('#asRows tr.dp-selected').getBoundingClientRect(),hit=document.elementFromPoint(r.left+60,r.top+r.height/2);return {top:r.top,ok:!!hit&&!!hit.closest('tr.dp-selected')};});
+  assert(seen.ok,'the picked row is in view: '+JSON.stringify(seen));assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('List headers and the sort bar stay pinned while the rows scroll, and a column grip stays in sight while it is dragged',async()=>{const f=await fixture(browser);try{
   // Rule 350 (James 2026-12-20): "when scrolling an object list with headers, the headers and sorting bar should remain pinned and not scroll up".
   const row=o=>Object.assign({percent:-1,lagSeconds:-1,wave:0,actions:['sync','pause','wave'],detail:'',reason:'',kind:'plan',method:'Migration plan',plan:'p1',state:'insync',stateText:'In sync'},o);
@@ -5668,6 +5681,9 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   assert.equal(f.planCalls.filter(c=>c.body.action==='oldvm').length,1);
   vm.oldVM=old('poweredOn','Shut the old VM down','The old VM APP01 runs again on its old host.');
   await f.page.waitForFunction(()=>{const x=document.querySelector('#asPane [data-ac-step="oldvm"]');return x&&x.getAttribute('data-ac-state')==='fail';},null,{timeout:15000});
+  assert(await pane.locator('[data-ac-oldvm="APP01"].primary-button').count(),'a running old VM is the first thing to do');
+  await step.locator('[data-ac-oldcheck="APP01"]').click();for(let i=0;i<50&&!f.planCalls.some(c=>c.body.action==='checkOldVM');i++){await f.page.waitForTimeout(100);}
+  assert.equal(f.planCalls.filter(c=>c.body.action==='checkOldVM').length,1,'read again right beside the warning');
   await pane.locator('[data-ac-oldvm="APP01"]').click();await box.waitFor({state:'visible'});const asked=await box.innerText();assert(asked.includes('only when people work on the new VM APP01')&&asked.includes('Its disks are kept'),asked);
   assert.equal(f.planCalls.filter(c=>c.body.action==='oldvm').length,1,'nothing before the answer');
   const tick=box.locator('[type=checkbox]');if(await tick.count()&&await tick.first().isVisible()){await tick.first().check();}
@@ -11816,6 +11832,10 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(!await f.page.locator('#asCutNotes').isVisible());f.servers.rows[0].state='paused';await f.page.locator('#asCutWhen').selectOption('at');
   await f.page.waitForFunction(()=>document.querySelector('#asCutNotes').textContent==='Paused: DC01. A cutover at a set time does not start until you press Resume.',null,{timeout:15000});assert(await f.page.locator('#asCutNotes').isVisible());
   f.servers.rows[0].state='insync';await f.page.locator('#asCutWhen').selectOption('now');await f.page.waitForFunction(()=>document.querySelector('#asCutNotes').textContent==='');
+  // Its buttons stay in view when the notes make the window taller than the screen.
+  {const was=f.page.viewportSize();await f.page.setViewportSize({width:1008,height:420});await f.page.evaluate(()=>{const n=document.querySelector('#asCutPreview');for(let i=0;i<12;i++){n.appendChild(document.createElement('li')).textContent='Wave';}});
+   const b=await f.page.evaluate(()=>{const r=document.querySelector('#asCutRun').getBoundingClientRect(),d=document.querySelector('#asFormCutover').getBoundingClientRect(),h=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return {ok:r.bottom<=d.bottom&&d.bottom<=innerHeight,hit:!!h&&!!h.closest('#asCutRun'),long:document.querySelector('#asFormCutover .about-body').scrollHeight>document.querySelector('#asFormCutover .about-body').clientHeight};});
+   assert(b.ok&&b.hit&&b.long,JSON.stringify(b));if(process.env.SIMM_SHOT){await f.page.screenshot({path:process.env.SIMM_SHOT});}await f.page.setViewportSize(was);}
   // Rule 586: the plan itself says it, also while another server is shown in Discovery.
   {const was=f.plans.plans;f.plans.plans=[{id:'px',name:'Wave X',server:'hv-old',paused:false,settings:{},summary:{total:1},vms:[{id:'vm-10',name:'DC01',state:'ready',offNetwork:true}]}];
    await f.page.waitForFunction(()=>document.querySelector('#asCutNotes').textContent.startsWith("DC01 won't be on a network after the cutover"),null,{timeout:15000});
@@ -15781,7 +15801,10 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await viaTask(f,'#sqPane [data-sq-act="rollback"]');await f.page.waitForFunction(()=>document.querySelector('#sqCutForm').open);
   assert.match(await f.page.locator('#sqCutWho').textContent(),/Billing/);assert(!/Payroll/.test(await f.page.locator('#sqCutWho').textContent()),'the window names only the database of the details');
   await f.page.keyboard.press('Escape');await f.page.waitForFunction(()=>!document.querySelector('#sqCutForm').open);
-  await sqName('Billing');assert.deepEqual(await qPlan.locator('[data-sq-row="q1"]:checked').evaluateAll(n=>n.map(x=>x.getAttribute('data-sq-dbname'))),['Payroll'],'the window gives the ticks back');
+  await sqName('Billing');
+  // The ticks come back with the dialog's close event, which follows after it reads as closed.
+  await f.page.waitForFunction(()=>document.querySelector('[data-sq-row="q1"][data-sq-dbname="Payroll"]').checked,null,{timeout:10000});
+  assert.deepEqual(await qPlan.locator('[data-sq-row="q1"]:checked').evaluateAll(n=>n.map(x=>x.getAttribute('data-sq-dbname'))),['Payroll'],'the window gives the ticks back');
   await qPlan.locator('[data-sq-row="q1"][data-sq-dbname="Payroll"]').uncheck();await qPlan.locator('[data-sq-row="q1"][data-sq-dbname="Payroll"]').check();await sqName('Payroll');
   await qPlan.locator('[data-sq-row="q1"][data-sq-dbname="Billing"]').check();
   await f.page.waitForFunction(()=>/2 databases selected/.test(document.querySelector('#sqPane .dp-title').textContent));

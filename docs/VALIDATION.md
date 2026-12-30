@@ -2,6 +2,22 @@
 
 This repository starts with 3.6.105. Links here and in the other notes to earlier releases, runs, commits, issues and pull requests lead to the repository before it and no longer open. Their numbers are kept as a record, and a number may now belong to something else.
 
+## 3.6.135 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.135](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.135) | [52631850495](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52631850495) | `49e25be3cc208fe88678c960079c58e06ec2d9f2d1951c98773eec546f2440d3` |
+
+3.6.135 was published 2026-12-29 at 23:06 UTC from commit `2d50c68` (54,663,472 bytes). The update feed gave the version and the downloaded file had the checksum above. Its changes were covered by Go and browser tests; the lab did not test it separately.
+
+## 3.6.134 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.134](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.134) | [52629054218](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52629054218) | `038356a4719d95ed61d1ab564a61706adbe16c66e402a6cad0efe3ac24c8218f` |
+
+3.6.134 was published 2026-12-29 at 22:46 UTC from commit `4682b9b` (54,662,448 bytes). The update feed gave the version and the downloaded file had the checksum above. On the signed preview the Hyper-V lab passed the start disk and adapter names, "Remove the checkpoint and copy again" from another computer, and an old VM of an earlier cutover: set to start by itself, running again, and a shutdown that Windows did not answer. A VM below configuration version 6.2 was named for its whole final copy only after the first copy; 3.6.136 changes that.
+
 ## 3.6.133 published verification
 
 | Version | Release run | SHA-256 |
