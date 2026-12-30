@@ -346,9 +346,9 @@ func (c *acCtx) working(key string, body map[string]any) {
 	j.postWithin(25*time.Minute, "/api/plans", body)
 }
 
-// postThen posts and reads the list again; an error or the answer's
-// message shows in the list's note. Only a plan's stays there: the rest is
-// news, which goes away by itself (notice).
+// postThen posts and reads the list again. The answer is a notice (the page's
+// notice), in view wherever the details are scrolled; an error stays until it
+// is dismissed.
 func (j *Jobs) postThen(path string, body map[string]any) {
 	j.postWithin(2*time.Minute, path, body)
 }
@@ -370,15 +370,11 @@ func (j *Jobs) postWithin(limit time.Duration, path string, body map[string]any)
 				}
 			}
 			if err != nil {
-				j.actErr = err.Error()
-			} else if path == "/api/plans" {
-				if out.Message != "" {
-					j.note = out.Message
-				}
+				j.answer(err.Error(), true)
 			} else if out.Message != "" {
-				j.sayFor(out.Message)
+				j.answer(out.Message, false)
 			} else if path == "/api/checknow" {
-				j.sayFor("Checking again now.")
+				j.answer("Checking again now.", false)
 			}
 			j.refresh()
 		})
@@ -1519,4 +1515,16 @@ func (j *Jobs) acFix(r JobRow) (string, func()) {
 		}
 	}
 	return "", nil
+}
+
+// answer shows what an action of the checklist came back with (notice): in
+// view wherever the details are scrolled, and an error until it is dismissed.
+func (j *Jobs) answer(text string, bad bool) {
+	if j.ctx != nil && j.ctx.UI != nil && j.ctx.UI.Notice != nil {
+		j.ctx.UI.Notice(text, bad)
+	} else if bad {
+		j.actErr = text
+	} else {
+		j.sayFor(text)
+	}
 }
