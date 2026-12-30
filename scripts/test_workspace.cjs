@@ -9768,7 +9768,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await goPlanVms(f);await f.page.waitForFunction(()=>document.querySelector('#tabServers').textContent.includes('An earlier cutover left the Hyper-V VM SQL01'),null,{timeout:15000});
   const box=f.page.locator('#asPane .mp-lo');assert.equal(await box.count(),1,'the leftover shows once on the row');
   assert(!(await box.innerText()).includes('its disks are this plan'),'the detail stays folded under Details');
-  await f.page.locator('[data-lo-clean]').click();const dialog=f.page.locator('#migrateDialog');await dialog.waitFor({state:'visible'});
+  await f.page.locator('#asPane [data-lo-clean]').click();const dialog=f.page.locator('#migrateDialog');await dialog.waitFor({state:'visible'});
   assert((await f.page.locator('#migrateConfirmLabel').textContent()).includes('SQL01'),'the confirmation names the VM');
   await f.page.locator('#migrateConfirmInput').fill('SQL01');await f.page.locator('#migrateConfirmButton').click();
   for(let i=0;i<50&&!f.planCalls.some(c=>c.body.action==='cleanupCutover');i++){await f.page.waitForTimeout(100);}
@@ -9778,7 +9778,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(await f.page.locator('[data-mp-resetcbt]').count(),0,'no reset while a VM is on the copies');
   f.state.ui={schema:1,confirmStyle:'none'};f.plans.plans[0].vms[0].leftover.ran=true;f.plans.plans[0].vms[0].leftover.why='It ran for a while.';
   await f.page.waitForFunction(()=>document.querySelector('#asPane').textContent.includes('It ran for a while.')&&latestState.ui.confirmStyle==='none',null,{timeout:15000}).catch(()=>f.page.waitForTimeout(3000));
-  await f.page.locator('[data-lo-clean]').click();await dialog.waitFor({state:'visible'});
+  await f.page.locator('#asPane [data-lo-clean]').click();await dialog.waitFor({state:'visible'});
   const lost=await dialog.innerText();assert(lost.includes('is lost for good')&&lost.includes('copy it out of the VM first')&&!lost.includes('use this VM and finish the cutover'),lost);
   assert(await f.page.locator('#migrateConfirmButton').isDisabled(),'it waits for the tick');await f.page.locator('#migrateConfirmTick').check();
   await f.page.locator('#migrateConfirmButton').click();
@@ -9992,7 +9992,15 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(text.includes('The new VM was made but not finished')&&!text.includes('earlier cutover'),text);
   assert.equal(await f.page.locator('#asPane .mp-err').count(),1,'the creation error shows once, not again under the row');
   assert.equal(await f.page.locator('#asPane [data-lo-adopt]').getAttribute('class'),'primary-button','Use this VM is the main action');
+  assert.equal(await f.page.locator('#asRows tr[data-dp-id] [data-lo-adopt]').count(),1,'the row has the button too (rule 660)');
+  assert(/Next sync\s*Once the cutover is settled/.test(await f.page.locator('#asPane').innerText()),'no sync time in the past');
+  // A new VM that does not start is not used: the window says why and the row stays red (fault 303).
+  f.plans.answers={adoptLeftover:{ok:false,error:'The new VM DESK01 did not start, because its host has too little free memory.',say:'The new VM DESK01 did not start, because its host has too little free memory.',do:'Make room on the host or give the new VM less memory, then try again. Nothing was changed.'}};
   await f.page.locator('#asPane [data-lo-adopt]').click();const dialog=f.page.locator('#migrateDialog');await dialog.waitFor({state:'visible'});
+  assert((await dialog.innerText()).includes('it is started first'));
+  await f.page.locator('#migrateConfirmInput').fill('DESK01');await f.page.locator('#migrateConfirmButton').click();
+  await f.page.waitForFunction(()=>document.querySelector('#migrateDialogError').textContent.includes('too little free memory'));
+  assert.equal(await f.page.locator('#migrateConfirmButton').textContent(),'Use this VM');f.plans.answers=null;
   await f.page.locator('#migrateConfirmInput').fill('DESK01');await f.page.locator('#migrateConfirmButton').click();
   for(let i=0;i<50&&!f.planCalls.some(c=>c.body.action==='adoptLeftover');i++){await f.page.waitForTimeout(100);}
   const call=f.planCalls.find(c=>c.body.action==='adoptLeftover');assert(call&&call.body.vmIds[0]==='vm-a'&&call.body.confirm==='DESK01',JSON.stringify(call&&call.body));

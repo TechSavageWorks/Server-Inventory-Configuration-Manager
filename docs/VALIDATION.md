@@ -2,6 +2,14 @@
 
 This repository starts with 3.6.105. Links here and in the other notes to earlier releases, runs, commits, issues and pull requests lead to the repository before it and no longer open. Their numbers are kept as a record, and a number may now belong to something else.
 
+## 3.6.157 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.157](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.157) | [52780525272](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52780525272) | `1920297b4b1640286202b5f265d8b576cd98cfe90314f0b1f2a724f330b2e55c` |
+
+3.6.157 was published 2026-12-30 at 15:39 UTC from commit `5a9fe22` (54,875,944 bytes). The update feed gave the version and the downloaded file had the checksum above. The tools lab ran the signed preview (run 52771780351) on a Windows Server 2025 VM: with 1.3 GB free on another drive, Review showed the red line and Start was blocked, and it was gone with a drive that had room. The Roll back button in Start problem opened its window. Not checked: the button for a first roll back, the orange line for little space, and a default VM folder on another drive than the default disk folder.
+
 ## 3.6.156 published verification
 
 | Version | Release run | SHA-256 |

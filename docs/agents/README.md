@@ -839,3 +839,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [657](rules/651-660.md#rule-657) | What a cut-over VM needs connects its host by itself |
 | [658](rules/651-660.md#rule-658) | Review knows the free space of every drive of this Hyper-V host |
 | [659](rules/651-660.md#rule-659) | Migrate again and Delete the new VM connect the new VM's host first |
+| [660](rules/651-660.md#rule-660) | A new VM that is off is never shown as moved |

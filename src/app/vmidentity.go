@@ -232,6 +232,8 @@ func (p *vmHyperVPlan) noteReport(line string) {
 		p.HostLeftOut = append(p.HostLeftOut, line)
 	case strings.HasPrefix(line, vmKeptDone) || strings.HasPrefix(line, vmKeptFailed):
 		p.KeptResults = append(p.KeptResults, line)
+	case strings.HasPrefix(line, vmStartWaited):
+		p.StartWaited = true
 	case strings.HasPrefix(line, vmSizeMade):
 		p.MadeSize = strings.TrimSpace(strings.TrimPrefix(line, vmSizeMade))
 	case strings.HasPrefix(line, vmTimeSyncWas) || strings.HasPrefix(line, vmTimeSyncOff) || strings.HasPrefix(line, vmTimeSyncFailed):
