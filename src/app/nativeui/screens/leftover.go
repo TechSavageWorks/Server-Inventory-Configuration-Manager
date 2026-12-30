@@ -31,6 +31,14 @@ type Leftover struct {
 	Step        string `json:"step"`
 	Percent     int    `json:"percent"`
 	Error       string `json:"error"`
+	// Unread stands for a VM that may exist on a host that did not answer.
+	Unread bool `json:"unread"`
+}
+
+// saidByDown is whether the down box already says that the new VM may be
+// there: once is enough.
+func (lo *Leftover) saidByDown(d *PlanDown) bool {
+	return lo.Unread && d != nil && d.New == "unknown"
 }
 
 var loStepText = map[string]string{
@@ -44,6 +52,8 @@ func LeftoverTitle(lo Leftover) string {
 	switch {
 	case lo.Step != "":
 		return "Cleaning up, then cutting over"
+	case lo.Unread:
+		return "The new VM may be on the Hyper-V host"
 	case lo.FromCutover && lo.Ours:
 		return "The new VM was made but not finished"
 	case lo.Adoptable:
@@ -150,8 +160,9 @@ func openDetails(x *ui.Ctx, title, text string) {
 	d.Open(x)
 }
 
-// leftoverBox is loBox for a Jobs row.
-func (j *Jobs) leftoverBox(r JobRow) ui.Widget {
+// leftoverBox is loBox for a Jobs row. While the VM is down, the box above
+// has Check now, so this one has no check of its own.
+func (j *Jobs) leftoverBox(r JobRow, down bool) ui.Widget {
 	lo := *r.Leftover
 	kids := []ui.Widget{rbTitle(LeftoverTitle(lo))}
 	busy := lo.Step != ""
@@ -198,10 +209,14 @@ func (j *Jobs) leftoverBox(r JobRow) ui.Widget {
 			c.Tooltip = "Removes the VM an earlier cutover left (off, this application's own, on " + r.Name + "'s copies) and cuts " + r.Name + " over"
 			row = append(row, c)
 		}
-		k := ui.SecondaryButton("Check again", "", func() { j.checkLeftover(r) })
-		k.Tooltip = "Reads the Hyper-V host again; nothing is changed"
-		row = append(row, k)
-		kids = append(kids, stateRow(row...))
+		if !down {
+			k := ui.SecondaryButton("Check again", "", func() { j.checkLeftover(r) })
+			k.Tooltip = "Reads the Hyper-V host again; nothing is changed"
+			row = append(row, k)
+		}
+		if len(row) > 0 {
+			kids = append(kids, stateRow(row...))
+		}
 	}
 	return rbPart("#fff9ea", "#f0cf8a", kids...)
 }

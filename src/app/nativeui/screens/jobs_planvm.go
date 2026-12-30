@@ -192,6 +192,8 @@ func (j *Jobs) planVMFacts(r JobRow) ui.Widget {
 	switch {
 	case v.State == "done":
 		cut = "Cut over " + FmtWhen(v.CutOver, now, false)
+	case v.State == "cutting":
+		cut = "Running now"
 	case when(v.CutoverAt):
 		cut = "Scheduled " + FmtWhen(v.CutoverAt, now, false)
 	}

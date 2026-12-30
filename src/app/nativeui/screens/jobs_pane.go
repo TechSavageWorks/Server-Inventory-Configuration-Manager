@@ -349,7 +349,7 @@ func planTrackStates(v *PlanVMMore, p *PlanMore, a *AfterCutover) []string {
 			st[1] = trkDone
 		}
 		st[3] = trkWarn
-		if v.Down.off() {
+		if v.Down.off() && !v.Down.newRuns() && !v.Down.newMaybe() {
 			st[3] = trkFailed
 		}
 	}

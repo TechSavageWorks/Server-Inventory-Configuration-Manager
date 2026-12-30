@@ -241,7 +241,11 @@ func (j *Jobs) openRollback(id string) *RBWindow {
 // openRBWindow is rbOpenDialog for any screen.
 func openRBWindow(h rbHost, r RBRecord) *RBWindow {
 	w := &RBWindow{j: h, r: r, o: RBOptions{TurnOff: true, Reconnect: true, Start: true}}
-	banner := ui.VBox(4, ui.Text("Roll back to the original server — migrated VM will be shut down", 13, ui.WeightBold, ui.ToneBad),
+	newVM := "migrated VM will be shut down"
+	if r.State == "partial" {
+		newVM = "the migrated VM is already off"
+	}
+	banner := ui.VBox(4, ui.Text("Roll back to the original server — "+newVM, 13, ui.WeightBold, ui.ToneBad),
 		formHelp("Shuts down and disconnects the new VM first, then restores the original server's name and adapters only after the new VM is confirmed off."))
 	kids := []ui.Widget{&NoteBox{Node: ui.Node{Children: []ui.Widget{banner}}, Fill: ui.Hex("#fdeeee"), Line: ui.Hex("#f3c4bd"), Pad: ui.Insets{Top: 8, Right: 12, Bottom: 8, Left: 12}}}
 	if r.DataWarning != "" {

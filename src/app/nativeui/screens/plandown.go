@@ -19,7 +19,17 @@ type PlanDown struct {
 	Problem     string `json:"problem"`
 	Step        string `json:"step"`
 	Error       string `json:"error"`
+	// New is what the new host shows of the new VM (runs, unknown, off or
+	// none), NewHost that host and NewProblem why it could not be read.
+	New        string `json:"new"`
+	NewHost    string `json:"newHost"`
+	NewProblem string `json:"newProblem"`
 }
+
+// newRuns is a stopped cutover whose new VM runs; newMaybe is one whose new
+// host could not be read (rule 644). Neither may start or cut over again.
+func (d *PlanDown) newRuns() bool  { return d.Step == "" && d.New == "runs" }
+func (d *PlanDown) newMaybe() bool { return d.Step == "" && d.New == "unknown" }
 
 func (d *PlanDown) off() bool { return d.State == "off" }
 
@@ -33,6 +43,10 @@ func downHint(d *PlanDown) (text, tone string) {
 	switch {
 	case d.Step != "":
 		return "Starting the old VM", "warn"
+	case d.newRuns():
+		return "New VM runs, cutover not finished", "warn"
+	case d.newMaybe():
+		return "Server may be off", "bad"
 	case d.off():
 		return "Server is off", "bad"
 	}
@@ -44,15 +58,36 @@ func downNext(d *PlanDown) string {
 	switch {
 	case d.Step != "":
 		return "Starting the old VM."
+	case d.newRuns():
+		return "Next: finish the cutover with the new VM, which runs."
+	case d.newMaybe():
+		return "Next: find out whether the new VM runs."
 	case d.off():
 		return "Next: finish the cutover, or start the old VM. Neither happens by itself."
 	}
 	return "Next: find out whether the old VM is off."
 }
 
+func (d *PlanDown) newHost() string {
+	if d.NewHost != "" {
+		return d.NewHost
+	}
+	return "the new Hyper-V host"
+}
+
 // DownText is mpDownText.
 func DownText(d *PlanDown, name string, now time.Time) string {
 	at := FmtWhen(d.Stopped, now, false)
+	if d.New == "runs" || d.New == "unknown" {
+		old, host := "The old VM is off.", d.newHost()
+		if !d.off() {
+			old = strings.TrimSpace("Whether the old VM is off is not known. " + d.Problem)
+		}
+		if d.New == "runs" {
+			return "The cutover of " + name + " stopped before it was finished, but the new VM runs on " + host + ". " + old + " Finish the cutover with that VM."
+		}
+		return "The cutover of " + name + " stopped on " + at + ". " + old + " The new VM may be running on " + host + ", which could not be read, so it is not known whether this server can be used. It is read again every minute. If " + host + " stays away, make sure that it is off before you start the old VM on its own host."
+	}
 	began := "the application stopped during its cutover, which began on " + at
 	if !d.off() {
 		t := name + " may be off: " + began + ", and the old VM has not been read since."
@@ -71,15 +106,21 @@ func DownText(d *PlanDown, name string, now time.Time) string {
 // downBox is mpDownBox. planName is the plan's name, which the server wants
 // back with a cutover; canCut offers Finish the cutover.
 func (j *Jobs) downBox(d *PlanDown, plan, planName, vm, name string, canCut bool) ui.Widget {
-	red := mvColor("#9b2c22")
+	runs, maybe := d.newRuns(), d.newMaybe()
 	head := "This server may be off"
 	if d.Step != "" {
 		head = "Starting the old VM"
+	} else if runs {
+		head = "The new VM runs, but the cutover is not finished"
+	} else if maybe && d.off() {
+		head = "The old VM is off, the new one may be running"
 	} else if d.off() {
 		head = "This server is off"
 	}
 	title := rbTitle(head)
-	title.ColorFn = red
+	if !runs {
+		title.ColorFn = mvColor("#9b2c22")
+	}
 	kids := []ui.Widget{title}
 	if d.Step != "" {
 		l := ui.Text("Checking the new host, then starting the old VM of "+name+"…", 12, ui.WeightNormal, ui.ToneText)
@@ -94,22 +135,32 @@ func (j *Jobs) downBox(d *PlanDown, plan, planName, vm, name string, canCut bool
 	text := ui.Text(say, 12.5, ui.WeightNormal, ui.ToneText)
 	text.FzMin, text.Wrap = 10.5, true
 	kids = append(kids, text)
+	if maybe && d.NewProblem != "" {
+		host := d.NewHost
+		if host == "" {
+			host = "The new host"
+		}
+		kids = append(kids, inkErrLine(host+" could not be read: "+d.NewProblem, mpErrInk))
+	}
 	if d.Error != "" {
 		kids = append(kids, inkErrLine("The old VM was not started: "+d.Error, mpErrInk))
 	}
 	var row []ui.Widget
-	if canCut {
+	if canCut && !runs && !maybe {
 		b := ui.PrimaryButton("Finish the cutover", func() { j.askFinishCut(plan, planName, vm, name) })
 		b.Tooltip = "Asks first, then cuts " + name + " over again: the last changes are copied and the new VM is created"
 		row = append(row, b)
 	}
-	if d.off() {
+	if d.off() && !runs && !maybe {
 		b := ui.SecondaryButton("Start the old VM", "", func() { j.askStartOld(plan, vm, name) })
 		b.Tooltip = "Asks first, then gives the cutover up and starts the old VM on its old host"
 		row = append(row, b)
 	}
 	check := ui.SecondaryButton("Check now", "", nil)
-	check.Tooltip = "Reads the old VM on its host again; nothing is changed"
+	if maybe {
+		check = ui.PrimaryButton("Check now", nil)
+	}
+	check.Tooltip = "Reads the old VM and the new one on their hosts again; nothing is changed"
 	check.OnClick = func() {
 		if j.planBusy {
 			return
@@ -118,7 +169,11 @@ func (j *Jobs) downBox(d *PlanDown, plan, planName, vm, name string, canCut bool
 		j.relayout()
 		j.planPost(map[string]any{"action": "checkDown", "id": plan, "vmIds": []string{vm}})
 	}
-	return rbPart("#fff4f3", "#f1b3ad", append(kids, stateRow(append(row, check)...))...)
+	kids = append(kids, stateRow(append(row, check)...))
+	if runs {
+		return rbPart("#fff9ea", "#f0cf8a", kids...)
+	}
+	return rbPart("#fff4f3", "#f1b3ad", kids...)
 }
 
 func (j *Jobs) askFinishCut(plan, planName, vm, name string) {
@@ -138,5 +193,5 @@ func (j *Jobs) askStartOld(plan, vm, name string) {
 // rowDownCut is whether a Jobs row offers Finish the cutover on its own
 // record, before its plan is read.
 func rowDownCut(r JobRow) bool {
-	return r.Down != nil && strings.TrimSpace(r.Plan) != "" && r.Leftover == nil && r.Seeded
+	return r.Down != nil && strings.TrimSpace(r.Plan) != "" && r.Leftover == nil && r.Seeded && !r.Down.newRuns() && !r.Down.newMaybe()
 }

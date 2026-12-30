@@ -1514,6 +1514,8 @@ func (j *Jobs) rowBody(r JobRow) ui.Widget {
 		cut = "Cut over " + FmtWhen(r.CutOver, j.Now(), false)
 	case r.State == "cutover":
 		cut = "Cut over"
+	case r.State == "cuttingover":
+		cut = "Running now"
 	case Scheduled(r):
 		cut = "Scheduled " + FmtWhen(r.CutoverAt, j.Now(), false)
 	}

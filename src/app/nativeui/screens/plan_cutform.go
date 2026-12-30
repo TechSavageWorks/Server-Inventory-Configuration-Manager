@@ -90,6 +90,8 @@ func (w *planCutWin) blocked(rows []JobRow) string {
 			continue
 		}
 		switch {
+		case v.isRolledBack():
+			return v.Name + ": " + v.RolledBack.cutWhy() + "."
 		case v.State == "done":
 			return v.Name + " is already cut over."
 		case v.State == "testing":

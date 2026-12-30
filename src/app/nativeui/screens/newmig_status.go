@@ -44,6 +44,16 @@ func (v *PlanVMMore) testEnding() bool {
 // isRolledBack is mpRolledBack.
 func (v PlanVM) isRolledBack() bool { return v.RolledBack != nil && !when(v.RolledBack.Again) }
 
+// allTestsMaking is whether every VM under test still has its test VM made.
+func allTestsMaking(vms []PlanVM) bool {
+	for _, v := range vms {
+		if v.State == "testing" && v.Test != nil {
+			return false
+		}
+	}
+	return true
+}
+
 func anyTestOff(vms []PlanVM) bool {
 	for _, v := range vms {
 		if v.testOff() {
@@ -83,6 +93,8 @@ func (m *NewMigration) statusPlan() *Plan {
 // mpCanCutOverView is mpCanCutOverView: why a VM can't be cut over, or "".
 func mpCanCutOverView(v PlanVM) string {
 	switch {
+	case v.isRolledBack():
+		return v.RolledBack.cutWhy()
 	case v.State == "done":
 		return "already cut over"
 	case v.State == "testing":
@@ -170,6 +182,12 @@ func (m *NewMigration) statusCell(v PlanVM) ui.Widget {
 func (m *NewMigration) cutCell(v PlanVM) ui.Widget {
 	now := m.Now()
 	switch {
+	case v.isRolledBack():
+		t := "Rolled back "
+		if v.RolledBack.half() {
+			t = "Partly rolled back "
+		}
+		return formHelp(strings.TrimSpace(t + FmtWhen(v.RolledBack.At, now, false)))
 	case v.State == "done":
 		t := "Cut over"
 		if w := FmtWhen(v.CutOver, now, false); w != "" {
@@ -381,7 +399,7 @@ func (m *NewMigration) statusRow(plan string, v PlanVM, last bool) ui.Widget {
 	})
 	cb.Label = "Select " + v.Name
 	if v.State == "done" {
-		cb.Disabled, cb.Tooltip = true, v.Name+" is already cut over"
+		cb.Disabled, cb.Tooltip = true, v.Name+": "+mpCanCutOverView(v)+"."
 	}
 	n := ui.VBox(1, paneInk(v.Name, 12, ui.WeightBold, "#23334b"))
 	if v.CopyFolder != "" {

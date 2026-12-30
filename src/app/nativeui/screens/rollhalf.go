@@ -22,6 +22,14 @@ func rbHalfDone(partial bool, message string) bool {
 // half is rbHalf.
 func (rb *PlanRollback) half() bool { return rb != nil && rbHalfDone(rb.Partial, rb.Message) }
 
+// cutWhy is mpCanCutOverView of a rolled-back VM.
+func (rb *PlanRollback) cutWhy() string {
+	if rb.half() {
+		return "only partly rolled back, choose Roll back again first"
+	}
+	return "rolled back, choose Migrate again first"
+}
+
 func (v *PlanVMMore) isHalfBack() bool { return v.isRolledBack() && v.RolledBack.half() }
 
 // halfRow is asHalfRow.

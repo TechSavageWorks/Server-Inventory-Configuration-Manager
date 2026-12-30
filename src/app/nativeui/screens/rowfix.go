@@ -76,7 +76,7 @@ func (j *Jobs) planFix(r JobRow) (string, func()) {
 			return t, fn
 		}
 	}
-	if v.isDown() && v.Down.Step == "" && v.canCut() {
+	if v.isDown() && v.Down.Step == "" && !v.Down.newRuns() && !v.Down.newMaybe() && v.canCut() {
 		return "Finish the cutover", func() { j.askFinishCut(p.ID, p.Name, v.ID, v.Name) }
 	}
 	if v.Gate != nil && !v.Gate.Test && !v.Gate.Running && v.State != "done" {
@@ -389,7 +389,9 @@ func (j *Jobs) reasonLines(r JobRow) []ui.Widget {
 		}
 	}
 	if r.Leftover != nil && r.Kind == "plan" {
-		out = append(out, j.leftoverBox(r))
+		if !r.Leftover.saidByDown(r.Down) {
+			out = append(out, j.leftoverBox(r, r.Down != nil))
+		}
 		r.Reason = ""
 	}
 	if r.State == "cutover" && r.Kind == "plan" {

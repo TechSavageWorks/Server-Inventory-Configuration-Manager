@@ -346,10 +346,12 @@ func PlanAdvice(p Plan, now time.Time) string {
 		return "Copying. Each VM syncs again " + mpDuration(float64(p.Settings.SyncMinutes*60)) + " after its last round. Test a VM once it is in sync."
 	case anyTestOff(p.VMs):
 		return "A test VM did not start, so nothing was tested. Read the message under it, choose End test, fix the cause and test again."
+	case s.Testing > 0 && allTestsMaking(p.VMs):
+		return "A test VM is being made from the copy. Check it once it runs, then End test: syncs for that VM wait until then."
 	case s.Testing > 0:
 		return "A test VM is running. Check it, then End test: syncs for that VM wait until then."
 	case s.Ready > 0 && s.Scheduled == 0:
-		return "VMs in sync are ready. Test one, then select the VMs and cut over now or schedule the cutover for your maintenance window."
+		return "VMs in sync are ready. Test one, then select the VMs and cut over. To cut over at a set time, use Cut over in Jobs."
 	case s.Scheduled > 0:
 		return fmt.Sprintf("%d VM(s) will cut over at their scheduled time. Keep this application open on this host.", s.Scheduled)
 	}
