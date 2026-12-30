@@ -9765,6 +9765,9 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   f.plans.plans[0].vms[1].size={memoryMB:12288};await f.page.locator('[data-mp-size="vm-b"]',{hasText:'Change size'}).waitFor({state:'visible',timeout:15000});
   await f.page.locator('[data-mp-size="vm-b"]').click();await f.page.waitForFunction(()=>document.querySelector('#szCpus').value==='4',null,{timeout:15000});
   assert.equal(await f.page.locator('#szMemory').inputValue(),'12');assert(!/VMware/.test(await f.page.locator('#szSource').textContent()));
+  // Same as now asks about the old VM's size: with no size sent, the answer was about the saved one.
+  {const asked=()=>f.planCalls.filter(c=>c.body.action==='sizeInfo'),n=asked().length;await f.page.locator('#szSame').click();for(let i=0;i<50&&asked().length===n;i++){await f.page.waitForTimeout(100);}
+   assert.deepEqual(asked().pop().body.size,{memoryMB:0,cpus:0,dynamic:false});}
   // A Hyper-V VM's own Dynamic Memory is shown, kept when it isn't changed, and turned off only on purpose (rule 629).
   await f.page.keyboard.press('Escape');await f.page.locator('#szDialog').waitFor({state:'hidden'});
   f.plans.answers.sizeInfo={ok:true,source:{memoryMB:1024,cpus:2,dynamic:true,minMB:512,maxMB:2048},minMB:0,warnings:[],text:'1.0 GB of memory at startup (dynamic, 512 MB to 2.0 GB) and 2 processors',dynamic:{minMB:512,maxMB:1024,fixed:false}};
@@ -11834,7 +11837,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   f.servers.rows[0].state='insync';await f.page.locator('#asCutWhen').selectOption('now');await f.page.waitForFunction(()=>document.querySelector('#asCutNotes').textContent==='');
   // Its buttons stay in view when the notes make the window taller than the screen.
   {const was=f.page.viewportSize();await f.page.setViewportSize({width:1008,height:420});await f.page.evaluate(()=>{const n=document.querySelector('#asCutPreview');for(let i=0;i<12;i++){n.appendChild(document.createElement('li')).textContent='Wave';}});
-   const b=await f.page.evaluate(()=>{const r=document.querySelector('#asCutRun').getBoundingClientRect(),d=document.querySelector('#asFormCutover').getBoundingClientRect(),h=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return {ok:r.bottom<=d.bottom&&d.bottom<=innerHeight,hit:!!h&&!!h.closest('#asCutRun'),long:document.querySelector('#asFormCutover .about-body').scrollHeight>document.querySelector('#asFormCutover .about-body').clientHeight};});
+   const b=await f.page.evaluate(()=>{const seen=x=>{const e=document.querySelector(x),r=e.getBoundingClientRect(),h=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return !!h&&!!h.closest(x);},r=document.querySelector('#asCutRun').getBoundingClientRect(),d=document.querySelector('#asFormCutover').getBoundingClientRect(),h=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return {ok:r.bottom<=d.bottom&&d.bottom<=innerHeight,hit:!!h&&!!h.closest('#asCutRun')&&(seen('#asCutConfirmTick')||seen('#asCutConfirm')),long:document.querySelector('#asFormCutover .about-body').scrollHeight>document.querySelector('#asFormCutover .about-body').clientHeight};});
    assert(b.ok&&b.hit&&b.long,JSON.stringify(b));if(process.env.SIMM_SHOT){await f.page.screenshot({path:process.env.SIMM_SHOT});}await f.page.setViewportSize(was);}
   // Rule 586: the plan itself says it, also while another server is shown in Discovery.
   {const was=f.plans.plans;f.plans.plans=[{id:'px',name:'Wave X',server:'hv-old',paused:false,settings:{},summary:{total:1},vms:[{id:'vm-10',name:'DC01',state:'ready',offNetwork:true}]}];
