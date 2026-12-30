@@ -11842,6 +11842,23 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(await f.page.locator('#asPane [data-rb-check]').isVisible()&&/Server may be down/.test(await f.page.locator('#asRows tr').textContent()),'the row and the pane say it');
   await goTool(f,'rollback');await f.page.waitForSelector('#tabRollback [data-rb-unsure="r7"], [data-rb-unsure="r7"]',{timeout:15000});
  }finally{await f.close();}});
+ await check('A moved VM that is in no plan any more says how its roll back ended, with Roll back again (rule 652)',async()=>{const f=await fixture(browser);try{
+  const at=new Date(Date.now()-600000).toISOString(),cut=new Date(Date.now()-3600000).toISOString();
+  const rec={id:'r7',name:'DESK07',plan:'Wave 1',method:'hvremote',cutoverAt:cut,state:'failed',finished:at,message:'The application closed while this roll back ran, so this server may be down. What the hosts show now is being read; choose Roll back again to finish it.',steps:[],source:{kind:'hyperv',server:'HV01',vmId:'vm-7',name:'DESK07'},new:{kind:'hyperv',id:'id-7',name:'DESK07',host:'HV02'}};
+  f.plans.plans=[];f.state.vmware.rollback={running:'',serial:1,records:[rec]};
+  const row={key:'vm:moved-r7',kind:'vm',method:'Already moved',name:'DESK07',detail:'HV01',state:'cutover',stateText:'Cut over',reason:"This VM is already moved. It isn't in a plan now.",percent:-1,lagSeconds:-1,actions:[]};
+  f.servers.rows=[row];f.servers.summary={total:1,states:{cutover:1},scheduled:0,methods:{}};
+  await goTool(f,'servers');await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr').length===1,null,{timeout:15000});await asPick(f,row.key);
+  const main=l=>f.page.waitForFunction(x=>{const b=document.querySelector('#asPane .dp-task-primary');return b&&b.getAttribute('data-label')===x;},l,{timeout:15000});
+  await main('Roll back again…');let text=await f.page.locator('#asRows tr').textContent();assert(/Server may be down/.test(text)&&/Already moved/.test(text),text);
+  rec.state='partial';rec.message='The new VM is off, but the old VM was not started, because the application closed during the roll back. Choose Roll back again to finish.';f.state.vmware.rollback.serial=2;
+  row.state='rolledback';row.stateText='Partly rolled back';row.reason='Partly rolled back: both VMs are off.';
+  await f.page.waitForFunction(()=>/Both VMs are off/.test(document.querySelector('#asRows tr').textContent),null,{timeout:15000});await main('Roll back again…');
+  text=await f.page.locator('#asRows tr').textContent();assert(/Already moved/.test(text)&&!/Not set up/.test(text),text);
+  rec.state='failed';rec.message='Nothing was rolled back: the application closed while it ran. The new VM runs, and the old VM was not started. Roll back again when you want to go back.';f.state.vmware.rollback.serial=3;row.state='cutover';row.stateText='Cut over';row.reason='This VM is already moved.';
+  await f.page.waitForSelector('#asPane [data-as-notback="r7"]',{timeout:15000});assert(!/may be down|are off/.test(await f.page.locator('#asRows tr').textContent()));
+  await layoutAt(f,'Moved VM without a plan');assert.deepEqual(f.errors,[]);
+ }finally{await f.close();}});
  await check('Partly rolled back: a roll back whose old VM did not start is red, says both VMs are off, offers only Roll back again, and a roll back that runs is not Done (rule 621)',async()=>{const f=await fixture(browser);try{
   const at=new Date(Date.now()-600000).toISOString(),cut=new Date(Date.now()-3600000).toISOString(),stopped='The new VM is off, but the old VM did not start. Follow the steps below.';
   const vm=Object.assign({wave:1,failures:0,disks:[]},{id:'vm-7',name:'DESK07',state:'done',seeded:true,hyperVId:'id-7',cutOver:cut,error:'',live:null,diag:{at:cut,headline:'Checked before the roll back'},rolledBack:{at,partial:true,newId:'id-7',newName:'DESK07',host:'HV02',message:stopped}});
@@ -11863,6 +11880,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   // Its checkpoint is left alone before the next sweep says so.
   assert.equal(await f.page.locator('[data-tc-restore],[data-tc-remove]').count(),0,'no Go back and no Remove now');
   assert.deepEqual(await f.page.evaluate(()=>{const t=document.querySelector('#cpOwned');return t?t.querySelectorAll('[data-cp-remove]').length:0;}),0);
+  assert(!await f.page.locator('#rbTurnOff').isVisible(),'no tick box for turning off a VM that is off');
   // A refusal goes when the roll back that caused it has ended.
   await f.page.evaluate(()=>{const b=document.querySelector('#rbDialogError');b.textContent='Another rollback is running; wait for it to finish.';b.classList.remove('hidden');});
   f.state.vmware.rollback.running='r9';f.state.vmware.rollback.serial=11;await f.page.waitForTimeout(2500);assert(await f.page.locator('#rbDialogError').isVisible(),'the refusal stays while it runs');
