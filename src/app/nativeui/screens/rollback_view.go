@@ -700,7 +700,7 @@ func (v *RollbackView) pick(id string, byHand bool) {
 		}
 		tools = append(tools, ui.SecondaryButton(text, "", run))
 		if rbUnsure(&r) {
-			tools = append(tools, rbCheckButton(v.reads[r.ID], func() { v.checkNew(r.ID) }))
+			tools = append(tools, rbCheckButton(rbReadsBoth, v.reads[r.ID], func() { v.checkNew(r.ID) }))
 		}
 	}
 	if r.LogPath != "" {
@@ -720,6 +720,9 @@ func (v *RollbackView) pick(id string, byHand bool) {
 		main = append(main, rbUnsureBox(r, v.reads[r.ID], run, func() { v.checkNew(r.ID) }))
 	} else if r.Message != "" {
 		main = append(main, detailText(flat(r.Message)))
+		if r.State == "done" && rbOldBad(r.Message) != "" {
+			main = append(main, stateRow(rbCheckButton(rbReadsOld, v.reads[r.ID], func() { v.checkNew(r.ID) })))
+		}
 	}
 	if len(r.Steps) > 0 && r.State != "ready" {
 		var kids []*ui.Label

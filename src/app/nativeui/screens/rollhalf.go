@@ -45,7 +45,10 @@ func rowTone(r JobRow, by map[string]ui.ChipTone) ui.ChipTone {
 
 // markRolling is mpSum for each plan: a VM whose roll back runs now counts as
 // that, not as cut over. It is called once on each answer.
-func markRolling(plans []Plan, runs func(name string) bool) {
+//
+// unsure says that a roll back of the VM did not finish, so nobody knows yet
+// which VM runs (mpBackOpen, rule 661): that is not cut over either.
+func markRolling(plans []Plan, runs, unsure func(name string) bool) {
 	for i := range plans {
 		p := &plans[i]
 		s := &p.Summary
@@ -56,6 +59,12 @@ func markRolling(plans []Plan, runs func(name string) bool) {
 		}
 		for k := range p.VMs {
 			v := &p.VMs[k]
+			if v.State == "done" && !v.isRolledBack() && unsure != nil && unsure(v.Name) {
+				s.Unsure++
+				s.unsure = append(s.unsure, v.Name)
+				less(&s.Done)
+				continue
+			}
 			if v.State != "done" || runs == nil || !runs(v.Name) {
 				continue
 			}
@@ -86,6 +95,12 @@ func halfAdvice(p Plan) string {
 		return name + " is only partly rolled back: the old VM and the new VM are both off. Choose Roll back again in the row."
 	case n > 1:
 		return itoa(n) + " VMs are only partly rolled back: the old VM and the new VM are both off. Choose Roll back again in the row."
+	case p.Summary.Unsure > 0:
+		who := "this server"
+		if p.Summary.Unsure > 1 {
+			who = "these servers"
+		}
+		return "The roll back of " + strings.Join(p.Summary.unsure, ", ") + " did not finish, so " + who + " may be down. Choose Roll back again in the row."
 	case r == 1:
 		return "A VM is being rolled back: the old VM takes over again."
 	case r > 1:

@@ -38,6 +38,13 @@ func (v *PlanVMMore) isDown() bool {
 	return v.Down != nil && v.State != "done" && v.State != "cutting" && v.State != "copying" && !v.isRolledBack()
 }
 
+// downMayRun is mpDownNewMayRun: until the new host was read, the new VM may
+// run on the copies, so nothing offers to write to them.
+func (v *PlanVMMore) downMayRun() bool {
+	d := v.Down
+	return v.isDown() && (!d.off() && d.Problem == "" || d.New == "runs" || d.New == "unknown")
+}
+
 // downHint is mpDownHint, and the track's short words.
 func downHint(d *PlanDown) (text, tone string) {
 	switch {
@@ -157,7 +164,11 @@ func (j *Jobs) downBox(d *PlanDown, plan, planName, vm, name string, canCut bool
 	}
 	say := DownText(d, name, j.Now())
 	if !canCut {
-		say = strings.Replace(say, "Finish the cutover, or start", "Fix the cause shown here and cut over again, or start", 1)
+		instead := "Fix the cause shown here and cut over again, or start"
+		if d.New == "off" {
+			instead = "Finish the cutover with the new VM named below, or start"
+		}
+		say = strings.Replace(say, "Finish the cutover, or start", instead, 1)
 	}
 	text := ui.Text(say, 12.5, ui.WeightNormal, ui.ToneText)
 	text.FzMin, text.Wrap = 10.5, true

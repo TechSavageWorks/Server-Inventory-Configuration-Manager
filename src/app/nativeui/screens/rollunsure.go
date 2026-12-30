@@ -29,10 +29,16 @@ func waitButton(b *ui.Button, text, tip string) {
 	b.Disabled, b.Text, b.Tooltip = true, text, tip
 }
 
-// rbCheckButton is Check now of such a roll back.
-func rbCheckButton(reading bool, check func()) *ui.Button {
+const (
+	rbReadsBoth = "Reads the VMs on their hosts again; nothing is changed"
+	rbReadsOld  = "Reads the old VM on its host again; nothing is changed"
+)
+
+// rbCheckButton is rbCheckButton: Check now of such a roll back, or of one
+// whose old VM did not answer.
+func rbCheckButton(tip string, reading bool, check func()) *ui.Button {
 	c := ui.SecondaryButton("Check now", "", check)
-	c.Tooltip = "Reads the VMs on their hosts again; nothing is changed"
+	c.Tooltip = tip
 	if reading {
 		waitButton(c, "Checking the VMs…", "Reading the VMs on their hosts. A host that does not answer can take a minute.")
 	}
@@ -55,7 +61,7 @@ func rbUnsureBox(r RBRecord, reading bool, again, check func()) ui.Widget {
 	}
 	a := ui.PrimaryButton(againText, again)
 	a.Tooltip = "Start the original " + r.Source.Name + " again once the new VM is off"
-	c := rbCheckButton(reading, check)
+	c := rbCheckButton(rbReadsBoth, reading, check)
 	return rbPart("#fff4f3", "#f1b3ad", append(kids, stateRow(a, c))...)
 }
 
@@ -74,7 +80,12 @@ func (j *Jobs) unsureBox(name string) ui.Widget {
 		return nil
 	}
 	id := r.ID
-	return rbUnsureBox(*r, j.rbReads[id], func() { j.openRollback(id) }, func() {
+	return rbUnsureBox(*r, j.rbReads[id], func() { j.openRollback(id) }, j.rbReadAgain(id))
+}
+
+// rbReadAgain is Check now of the roll back id.
+func (j *Jobs) rbReadAgain(id string) func() {
+	return func() {
 		if j.rbReads[id] {
 			return
 		}
@@ -94,5 +105,5 @@ func (j *Jobs) unsureBox(name string) ui.Widget {
 			})
 			j.load()
 		}()
-	})
+	}
 }

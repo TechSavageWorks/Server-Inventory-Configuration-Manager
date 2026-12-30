@@ -453,6 +453,9 @@ func PlanRowHint(v PlanVMMore, p *PlanMore, after *AfterCutover, now time.Time) 
 		}
 		return bothOffText, "bad", ""
 	}
+	if v.State == "done" && !v.isRolledBack() && after.backOpen(v.Name) {
+		return "Server may be down", "bad", ""
+	}
 	if v.RolledBack != nil && !when(v.RolledBack.Again) {
 		if c := v.RolledBack.SourceCheck; c != nil && !c.Running && len(c.Blocks) > 0 {
 			return "Rolled back, old server checks failed", "bad", ""
@@ -471,16 +474,19 @@ func PlanRowHint(v PlanVMMore, p *PlanMore, after *AfterCutover, now time.Time) 
 		return "A VM is in the way", "bad", ""
 	}
 	if v.State == "failed" && v.Error != "" {
-		if cutNotStarted(v.Error) {
-			return "Cutover did not start", "bad", v.Error
+		held := ""
+		if v.Paused || p != nil && p.Paused {
+			held = ", paused"
 		}
-		if v.CutoverWhy != "" {
-			return "Cutover stopped", "bad", v.Error
+		switch {
+		case cutNotStarted(v.Error):
+			return "Cutover did not start" + held, "bad", v.Error
+		case v.CutoverWhy != "":
+			return "Cutover stopped" + held, "bad", v.Error
+		case v.cutFailed():
+			return "Cutover failed" + held, "bad", ""
 		}
-		if v.cutFailed() {
-			return "Cutover failed", "bad", ""
-		}
-		return "Failed", "bad", ""
+		return "Failed" + held, "bad", ""
 	}
 	if v.CutoverBlocked != "" {
 		return "Cutover overdue", "warn", ""

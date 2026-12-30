@@ -632,7 +632,7 @@ func (j *Jobs) rowTasks(r JobRow, own bool) []paneTask {
 			// under the pointer when the job is paused or a round starts (rule 413).
 			// A plan VM's own rounds start after its first copy, never while a
 			// test VM runs or its copy waits for the cutover (mpStateCell).
-			if a.act == "sync" && v != nil && (!v.Seeded || v.Method == "offline" || v.Test != nil || v.isRolledBack() || v.State == "done" || v.State == "cutting") {
+			if a.act == "sync" && v != nil && (!v.Seeded || v.Method == "offline" || v.Test != nil || v.isRolledBack() || v.State == "done" || v.State == "cutting" || v.downMayRun()) {
 				continue
 			}
 			if a.act == "sync" && v != nil && v.Leftover == nil {

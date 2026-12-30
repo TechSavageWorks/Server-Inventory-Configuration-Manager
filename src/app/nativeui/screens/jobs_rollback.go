@@ -122,6 +122,9 @@ func (j *Jobs) rollbackBox(r JobRow) ui.Widget {
 	kids := []ui.Widget{rbTitle(title + FmtWhen(rb.At, now, false)), greenNote(t)}
 	if t := rbOldBad(rb.Message); t != "" {
 		kids = append(kids, inkErrLine(t, "#7a5608")) // .mp-held
+		if rec := j.after.rbFor(v.Name); rec != nil && rec.State == "done" {
+			kids = append(kids, stateRow(rbCheckButton(rbReadsOld, j.rbReads[rec.ID], j.rbReadAgain(rec.ID))))
+		}
 	}
 	if busy := rbBusyText(rb, v.Name); r.boxActs && busy != "" {
 		kids = append(kids, ui.Text(busy, 12, ui.WeightNormal, ui.ToneText), &progressBar{Pct: rb.Percent})

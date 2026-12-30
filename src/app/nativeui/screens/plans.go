@@ -107,6 +107,9 @@ type PlanSummary struct {
 	// Rolling the VMs whose roll back runs now (markRolling).
 	HalfBack int `json:"halfBack"`
 	Rolling  int `json:"-"`
+	// Unsure are the VMs whose roll back did not finish (mpBackOpen).
+	Unsure int `json:"-"`
+	unsure []string
 }
 
 func (s PlanSummary) of(key string) int {
@@ -270,6 +273,8 @@ func PlanState(sm PlanSummary, paused bool) (string, string) {
 	switch {
 	case sm.HalfBack > 0:
 		return itoa(sm.HalfBack) + " partly rolled back", "failed"
+	case sm.Unsure > 0:
+		return "Roll back not finished", "failed"
 	case sm.Rolling > 0:
 		return "Rolling back", "rolledback"
 	case paused:
@@ -1107,6 +1112,8 @@ type PlanSettings struct {
 	CutOver func(keys map[string]bool)
 	// RollsNow says that a roll back of this VM runs (rbRunsNow).
 	RollsNow func(name string) bool
+	// BackOpen says that its last roll back did not finish (rbUnsure).
+	BackOpen func(name string) bool
 
 	state    *PlansState
 	closed   bool
@@ -1337,7 +1344,7 @@ func (s *PlanSettings) Load() {
 			if err != nil {
 				s.err = "Could not read the migration plans from this server: " + err.Error() + ". Check now reads them again."
 			} else {
-				markRolling(st.Plans, s.RollsNow)
+				markRolling(st.Plans, s.RollsNow, s.BackOpen)
 				s.err, s.state = "", &st
 				if s.selected == "" && s.Places != nil {
 					s.selected = s.Places.Pick("plan")

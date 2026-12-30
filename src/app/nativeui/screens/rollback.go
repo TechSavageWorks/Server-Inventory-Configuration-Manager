@@ -83,6 +83,9 @@ func (a *AfterCutover) runsNow(name string) bool {
 	return r != nil && r.State == "running"
 }
 
+// backOpen is mpBackOpen of a moved VM: its last roll back did not finish.
+func (a *AfterCutover) backOpen(name string) bool { return rbUnsure(a.rbFor(name)) }
+
 // RBOptions is rbOptions.
 type RBOptions struct{ TurnOff, Reconnect, Start, DCConfirmed bool }
 

@@ -139,7 +139,7 @@ func TestARunningRollBackIsNotDone(t *testing.T) {
 	}
 	first := []Plan{{Summary: PlanSummary{Total: 1, Done: 1}, VMs: []PlanVM{{ID: "v7", Name: "DESK07", State: "done"}}}}
 	for _, ps := range [][]Plan{st.Plans, first} {
-		markRolling(ps, halfRecord("running").runsNow)
+		markRolling(ps, halfRecord("running").runsNow, nil)
 		p := ps[0]
 		if s, _ := PlanState(p.Summary, false); s != "Rolling back" || p.Summary.Done+p.Summary.RolledBack+p.Summary.HalfBack != 0 {
 			t.Error(s, p.Summary)

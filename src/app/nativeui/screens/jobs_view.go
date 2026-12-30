@@ -769,7 +769,7 @@ func (j *Jobs) SetState(st *JobsState) {
 	for i, r := range st.Rows {
 		r = j.withPlan(r)
 		r.rollsNow = (r.State == "cutover" || halfRow(r)) && j.after.runsNow(r.Name)
-		r.mayBeDown = r.Kind != "plan" && r.State == "cutover" && rbUnsure(j.after.rbFor(r.Name))
+		r.mayBeDown = r.State == "cutover" && j.after.backOpen(r.Name)
 		st.Rows[i] = r
 		j.byKey[r.Key] = r
 	}
@@ -1776,6 +1776,7 @@ func (j *Jobs) openPlanSettings() *PlanSettings {
 	s.OpenRunbook, s.OpenTool, s.Places = j.OpenRunbook, j.openTool, j.Places
 	s.StartElsewhere = j.StartElsewhere
 	s.RollsNow = func(name string) bool { return j.after.runsNow(name) }
+	s.BackOpen = func(name string) bool { return j.after.backOpen(name) }
 	// Cut over wave: the wave's VMs show in the list and the Cut over
 	// form opens for them (mpCutOpenForm).
 	s.CutOver = func(keys map[string]bool) {

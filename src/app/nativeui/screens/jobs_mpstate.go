@@ -295,7 +295,7 @@ func (j *Jobs) planStateLines(r JobRow) []ui.Widget {
 		fail, _ := j.planFail(r, v.Attention, v.Test == nil && v.Method != "offline" && v.State != "cutting")
 		out = append(out, fail...)
 	}
-	if v.Seeded && v.State != "cutting" && v.Leftover == nil {
+	if v.Seeded && v.State != "cutting" && v.Leftover == nil && !v.isDown() {
 		if v.ResetCBT {
 			out = append(out, mvTopPx(8, mvNote("Change tracking is reset in the next round, which reads every block.")))
 		} else {
