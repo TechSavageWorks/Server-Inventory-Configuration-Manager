@@ -103,6 +103,9 @@ type mbLeftover struct {
 	Step    string `json:"step,omitempty"`
 	Percent int    `json:"percent,omitempty"`
 	Error   string `json:"error,omitempty"`
+	// Ran is true once this VM was seen on: removing it loses what was
+	// written in it since (rule 647).
+	Ran bool `json:"ran,omitempty"`
 	// Unread stands for a VM that may exist on a host that did not answer.
 	Unread bool `json:"unread,omitempty"`
 }
@@ -302,6 +305,47 @@ func mbLeftoverOfStopped(vm *mbVM, lo *mbLeftover) {
 	lo.Detail = "Its disks are the copies, with the last changes in them. Use this VM and finish the cutover runs the steps that come after a cutover; the VM keeps running. To go back to the old VM instead, shut this one down first."
 }
 
+// mbLeftoverRan carries over that this VM was seen on.
+func mbLeftoverRan(old, lo *mbLeftover) {
+	if lo == nil {
+		return
+	}
+	lo.Ran = lo.State != "" && !strings.EqualFold(lo.State, "off") ||
+		old != nil && old.Ran && (old.ID == "" || lo.ID == "" || strings.EqualFold(old.ID, lo.ID))
+}
+
+// What a cutover says when the new VM could not be made. What the host shows
+// afterwards decides which it is (lab fault 275): "was not created" stood
+// there while the VM ran.
+const (
+	mbCreateHead  = "the disks are copied and the source VM is shut down, but "
+	mbCreateNone  = "the new VM was not created: "
+	mbCreateMaybe = "it is not known whether the new VM was made: "
+	mbCreateMade  = "the new VM was made but not finished: "
+	mbCreateTail  = ". Start the source VM again to go back, or fix the cause and cut over again"
+)
+
+func mbCreateFailedText(reason string, lo *mbLeftover, read bool) string {
+	switch {
+	case !read || lo != nil && lo.Unread:
+		return mbCreateHead + mbCreateMaybe + reason
+	case lo != nil && lo.Ours:
+		return mbCreateHead + mbCreateMade + reason
+	}
+	return mbCreateHead + mbCreateNone + reason + mbCreateTail
+}
+
+// mbCreateFailedNow puts what the host shows now into such a text. Others
+// stay as they are.
+func mbCreateFailedNow(text string, lo *mbLeftover, read bool) string {
+	for _, words := range []string{mbCreateNone, mbCreateMaybe, mbCreateMade} {
+		if strings.HasPrefix(text, mbCreateHead+words) {
+			return mbCreateFailedText(strings.TrimSuffix(strings.TrimPrefix(text, mbCreateHead+words), mbCreateTail), lo, read)
+		}
+	}
+	return text
+}
+
 // mbStartFailedForMemory is a creation that stopped at Start-VM for lack
 // of memory on the host.
 func mbStartFailedForMemory(text string) bool {
@@ -368,10 +412,12 @@ func (r *mbRunner) CheckLeftover(ctx context.Context, id, vmID string) (*mbLefto
 	if vm = mbFindVM(plan, vmID); vm == nil || mbLeftoverBusy(vm) {
 		return lo, nil
 	}
+	mbLeftoverRan(vm.Leftover, lo)
 	mbLeftoverOfStopped(vm, lo)
 	had := vm.Leftover != nil || mbNameTakenError(vm.Error)
 	vm.Leftover = lo
 	mbMarkAdoptable(vm, lo)
+	r.noteDownNewLocked(vm, lo, "", nil)
 	if lo == nil && had {
 		r.logFor(vm.Name, "No VM named "+vm.Name+" is on the Hyper-V host any more; it can be cut over.")
 		if vm.State == mbFailed && mbNameTakenError(vm.Error) {
@@ -397,8 +443,9 @@ func mbReadyOrWaiting(vm *mbVM) string {
 
 // BeginLeftoverCleanup starts Clean up and cut over again for one VM. It
 // works whether or not a leftover was found before: it always reads the
-// host again first and removes only a VM mbJudgeLeftover allows.
-func (r *mbRunner) BeginLeftoverCleanup(id, vmID string) error {
+// host again first and removes only a VM mbJudgeLeftover allows. discard is
+// the person's word that what was written in a VM that ran may be lost.
+func (r *mbRunner) BeginLeftoverCleanup(id, vmID string, discard bool) error {
 	finder, ok := r.target.(mbLeftoverTarget)
 	deleter, ok2 := r.target.(mbRollbackTarget)
 	if !ok || !ok2 {
@@ -416,6 +463,8 @@ func (r *mbRunner) BeginLeftoverCleanup(id, vmID string) error {
 		err = errors.New("the VM is no longer in the plan")
 	case mbLeftoverBusy(vm):
 		err = errors.New(vm.Name + " is already being cleaned up")
+	case vm.Leftover != nil && vm.Leftover.Ran && !discard:
+		err = errors.New("the new VM " + vm.Name + " has run, so everything written in it since then would be lost. Nothing was changed. Choose Clean up and cut over again once more and confirm that, or use this VM and finish the cutover")
 	case vm.State == mbCopying:
 		err = errors.New(vm.Name + " is copying; try again when the round ends")
 	case mbVerifyRunning(vm):
@@ -440,11 +489,11 @@ func (r *mbRunner) BeginLeftoverCleanup(id, vmID string) error {
 	planCopy, vmCopy := *plan, *vm
 	vmCopy.Disks = append([]string(nil), vm.Disks...)
 	r.mu.Unlock()
-	go r.runLeftoverCleanup(finder, deleter, &planCopy, &vmCopy)
+	go r.runLeftoverCleanup(finder, deleter, &planCopy, &vmCopy, discard)
 	return nil
 }
 
-func (r *mbRunner) runLeftoverCleanup(finder mbLeftoverTarget, deleter mbRollbackTarget, plan *mbPlan, vm *mbVM) {
+func (r *mbRunner) runLeftoverCleanup(finder mbLeftoverTarget, deleter mbRollbackTarget, plan *mbPlan, vm *mbVM, discard bool) {
 	log := func(text string) { r.logFor(vm.Name, text) }
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Hour)
 	defer cancel()
@@ -473,11 +522,18 @@ func (r *mbRunner) runLeftoverCleanup(finder mbLeftoverTarget, deleter mbRollbac
 		}
 		set(func(v *mbVM) {
 			step, pct := v.Leftover.Step, v.Leftover.Percent
+			mbLeftoverRan(v.Leftover, lo)
 			*v.Leftover = *lo
 			v.Leftover.Step, v.Leftover.Percent = step, pct
 		})
 		if !lo.CanClean {
 			return errors.New(lo.Why + " " + lo.Detail)
+		}
+		if lo.Ran {
+			if !discard {
+				return errors.New("the new VM " + vm.Name + " has run, so everything written in it since then would be lost. It was not removed")
+			}
+			log("The new VM " + vm.Name + " has run. What was written in it since then is discarded, as confirmed.")
 		}
 		step(mbLOStepDelete)
 		log("Removing the VM " + vm.Name + " (" + lo.ID + ") an earlier cutover left on " + lo.Host + "; its checkpoint files are discarded, the copies are kept.")

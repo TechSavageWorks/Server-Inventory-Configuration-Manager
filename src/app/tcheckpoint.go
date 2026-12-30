@@ -203,7 +203,7 @@ func (s *tcStore) decorateLocked(r *tcRecord, now time.Time) {
 	if p, ok := s.percent[r.ID]; ok && r.Busy != "" {
 		r.Percent = p
 	}
-	r.Old = tcKeptState(r.State) && !r.Created.IsZero() && now.Sub(r.Created) >= time.Duration(s.warnHours())*time.Hour
+	r.Old = tcKeptState(r.State) && r.Hold != tcHoldRolledBack && !r.Created.IsZero() && now.Sub(r.Created) >= time.Duration(s.warnHours())*time.Hour
 }
 
 func (s *tcStore) warnHours() int {
@@ -459,7 +459,7 @@ func tcRemoveScript(r tcRecord, needHeartbeat bool) string {
 	return s
 }
 
-// tcRollbackScript is the removal after Roll back: the new VM must be off;
+// tcRollbackScript is the removal before a rolled back VM is deleted: it must be off;
 // a first-start checkpoint is applied first, so the VM and its copies are
 // as they were before Windows first ran on Hyper-V, then it is removed. A
 // fix-up checkpoint is only removed.
