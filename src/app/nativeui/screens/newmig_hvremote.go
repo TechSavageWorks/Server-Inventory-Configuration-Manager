@@ -262,7 +262,7 @@ func (m *NewMigration) renderHvConnect() bool {
 	if hvr == nil {
 		box.Children = append(box.Children,
 			bodyText("Connect to the Hyper-V host or cluster", 14, ui.WeightBold, "#1b2333"),
-			formHelp("Type the host's or the failover cluster's DNS name. Your current sign-in is used unless you choose a different account; either must be an administrator on the hosts. A different account's password stays in memory only, until Forget or you close the application."))
+			formHelp("Type the host's or the failover cluster's DNS name. Your current sign-in is used unless you choose a different account; either must be an administrator on the hosts. A different account's password stays in memory only, until Forget or you close the application (migration plans to that host keep it after Forget)."))
 		if m.hvHost == "" {
 			m.hvHost = h.Host
 		}

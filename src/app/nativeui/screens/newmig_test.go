@@ -465,6 +465,12 @@ func TestNewMigrationWhatWhere(t *testing.T) {
 	if m.cutOpen.Disabled {
 		t.Fatal(m.statusMsg.Text)
 	}
+	if got := cutPausedNow(&Plan{}, []PlanVM{{Name: "APP01", Paused: true}, {Name: "APP02"}}); len(got) != 1 || got[0] != "Paused: APP01. Cut over now resumes it by itself." {
+		t.Error(got)
+	}
+	if got := cutPausedNow(&Plan{Paused: true}, []PlanVM{{Name: "APP01"}, {Name: "APP02"}}); len(got) != 1 || got[0] != "Paused: APP01, APP02. Cut over now resumes them by itself." {
+		t.Error(got)
+	}
 	m.openCut()
 	m.lastConfirm.tick.Checked = true
 	m.lastConfirm.run.OnClick()

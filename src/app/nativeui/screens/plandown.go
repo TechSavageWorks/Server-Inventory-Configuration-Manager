@@ -108,9 +108,31 @@ const (
 	downReadTip  = "Reading the old VM and the new one. A host that does not answer can take a minute."
 )
 
+// downCause is the first sentence of what stopped a cutover; the whole text
+// stands below, often out of view. A very long one is left to that text.
+func downCause(why string) string {
+	why = strings.TrimSuffix(why, ".")
+	if i := strings.Index(why, ". "); i >= 0 {
+		why = why[:i]
+	}
+	if len([]rune(why)) >= 260 {
+		return ""
+	}
+	return why
+}
+
+// rowDownWhy is what stopped the cutover of a row that is down.
+func rowDownWhy(reason string) string {
+	const head = "The cutover failed after the old VM was shut down: "
+	if strings.HasPrefix(reason, head) {
+		return reason[len(head):]
+	}
+	return ""
+}
+
 // downBox is mpDownBox. planName is the plan's name, which the server wants
 // back with a cutover; canCut offers Finish the cutover.
-func (j *Jobs) downBox(d *PlanDown, plan, planName, vm, name string, canCut bool) ui.Widget {
+func (j *Jobs) downBox(d *PlanDown, plan, planName, vm, name string, canCut bool, why string) ui.Widget {
 	runs, maybe := d.newRuns(), d.newMaybe()
 	head := "This server may be off"
 	if d.Step != "" {
@@ -140,6 +162,13 @@ func (j *Jobs) downBox(d *PlanDown, plan, planName, vm, name string, canCut bool
 	text := ui.Text(say, 12.5, ui.WeightNormal, ui.ToneText)
 	text.FzMin, text.Wrap = 10.5, true
 	kids = append(kids, text)
+	if !runs && !maybe && !d.Interrupted {
+		if cause := downCause(why); cause != "" {
+			c := ui.Text("Why it stopped: "+capFirst(cause)+".", 12.5, ui.WeightNormal, ui.ToneText)
+			c.FzMin, c.Wrap = 10.5, true
+			kids = append(kids, c)
+		}
+	}
 	if maybe && d.NewProblem != "" {
 		host := d.NewHost
 		if host == "" {

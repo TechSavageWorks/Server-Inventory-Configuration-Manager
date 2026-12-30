@@ -196,6 +196,27 @@ func (m *NewMigration) freeFor(path string) *NwVolume {
 	return best
 }
 
+// cfgNeedOf is nwCfgNeed: what the new VMs' own files can take, 2 GB each and
+// their memory (rule 653).
+func cfgNeedOf(picked []NwVM) float64 {
+	need := 0.0
+	for _, vm := range picked {
+		need += 2<<30 + float64(vm.MemoryMB)*(1<<20)
+	}
+	return need
+}
+
+// cfgBeside is nwCfgBeside: the drive of the disks takes the VMs' own files
+// too when the host's default drive has no room for them.
+func (m *NewMigration) cfgBeside(root string) string {
+	def := m.storage().VMPath
+	at, here, picked := m.freeFor(def), m.freeFor(root+`\`), m.pickedVMs()
+	if def == "" || at == nil || here == nil || at.Path == here.Path || len(picked) == 0 || at.FreeBytes >= cfgNeedOf(picked) || here.FreeBytes <= at.FreeBytes {
+		return ""
+	}
+	return root + `\Hyper-V\VMs`
+}
+
 func (m *NewMigration) offlineVMs() []NwVM {
 	var out []NwVM
 	for _, vm := range m.pickedVMs() {
@@ -555,18 +576,24 @@ func (m *NewMigration) checks() []nwChk {
 	if cfgAt == "" {
 		cfgAt = m.storage().VMPath
 	}
-	if cfg := m.freeFor(cfgAt); len(picked) > 0 && cfg != nil && (vol == nil || cfg.Path != vol.Path) {
+	cfg := m.freeFor(cfgAt)
+	if len(picked) > 0 && cfg != nil && (vol == nil || cfg.Path != vol.Path) {
 		const least = 2 << 30
-		cfgNeed := least * float64(len(picked))
-		for _, vm := range picked {
-			cfgNeed += float64(vm.MemoryMB) * (1 << 20)
-		}
+		cfgNeed := cfgNeedOf(picked)
 		if cfg.FreeBytes < cfgNeed {
 			state, say := "warn", "Little space"
 			if cfg.FreeBytes < least {
 				state, say = "block", "Not enough space"
 			}
 			add(state, say+" for the VM configuration: "+cfg.Path+" has "+BytesShort(cfg.FreeBytes)+" free, and the new VMs keep their settings and memory there, in "+cfgAt+". That can take up to "+BytesShort(cfgNeed)+". Choose a VM configuration folder on a drive with more room in Where.", "where", nil)
+		}
+	}
+	// Hyper-V creates no VM while the host's system drive is full, whatever
+	// drive the VM goes to.
+	if h := m.hvr(); m.remote() && h != nil && h.Info.SystemDrive != "" && len(picked) > 0 {
+		sys := m.freeFor(h.Info.SystemDrive)
+		if sys != nil && sys.FreeBytes < 1<<30 && (vol == nil || sys.Path != vol.Path) && (cfg == nil || sys.Path != cfg.Path) {
+			add("block", "Not enough space on the system drive of "+m.hostName()+": "+sys.Path+" has "+BytesShort(sys.FreeBytes)+" free. Hyper-V needs about 1 GB there to create a VM, whatever drive the VM is on. Free some space there, then choose Read again in Where.", "where", nil)
 		}
 	}
 	for _, b := range m.oldSpace(picked) {

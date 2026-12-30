@@ -247,6 +247,9 @@ func (m *NewMigration) fillDefaults() {
 		if m.copyRoot == "" && hvr != nil && m.remote() {
 			m.copyRoot = nwHostFolder(hs, hvr.Info.SystemDrive)
 		}
+		if v := m.freeFor(m.copyRoot); v != nil && !v.CSV {
+			m.vmFolder = m.cfgBeside(strings.TrimRight(v.Path, `\`))
+		}
 	}
 	m.fill = nwFill{m.node, m.copyRoot, m.vmFolder, m.cluster}
 	if !again {
@@ -441,7 +444,7 @@ func (m *NewMigration) renderWhere() {
 						m.cluster = true
 					}
 				} else {
-					m.copyRoot, m.vmFolder = root+`\Hyper-V\Migrations`, ""
+					m.copyRoot, m.vmFolder = root+`\Hyper-V\Migrations`, m.cfgBeside(root)
 				}
 				m.rerender()
 			})

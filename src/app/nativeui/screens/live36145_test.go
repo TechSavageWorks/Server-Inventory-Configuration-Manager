@@ -32,7 +32,7 @@ func TestStoppedCutoverNamesTheNewVM(t *testing.T) {
 			t.Error("offers Finish the cutover", d.New)
 		}
 		j := &Jobs{Now: func() time.Time { return now }}
-		box := j.downBox(d, "p1", "Plan", "v1", "APP01", true)
+		box := j.downBox(d, "p1", "Plan", "v1", "APP01", true, "Why.")
 		if findButton(box, "Check now") == nil || findButton(box, "Finish the cutover") != nil || findButton(box, "Start the old VM") != nil {
 			t.Error(d.New, hbTexts(box))
 		}

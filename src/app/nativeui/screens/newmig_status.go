@@ -574,7 +574,10 @@ func (m *NewMigration) openCut() {
 	closed := false
 	d.OnClose = func() { closed = true }
 	closeFn = d.Open(m.ctx)
+	held := cutPausedNow(p, list)
+	off, say.Text = held, strings.TrimSpace(text+" "+strings.Join(held, " "))
 	readCutNotes(m.api, m.post, ids, func() bool { return !closed }, func(t []string) {
+		t = append(t[:len(t):len(t)], held...)
 		off, say.Text = t, strings.TrimSpace(text+" "+strings.Join(t, " "))
 		m.relayout()
 	})
@@ -582,6 +585,21 @@ func (m *NewMigration) openCut() {
 		m.ctx.Focus(tick) // the page's dialogs open on their tick box
 	}
 	m.lastConfirm = &planConfirmUI{tick: tick, run: run}
+}
+
+// cutPausedNow is nwCutPaused: Cut over now resumes a paused VM, so the window
+// says it as the ones in Jobs do.
+func cutPausedNow(p *Plan, list []PlanVM) []string {
+	var names []string
+	for _, v := range list {
+		if p.Paused || v.Paused {
+			names = append(names, v.Name)
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	return []string{"Paused: " + sixNames(names) + ". Cut over now resumes " + themOrIt(len(names)) + " by itself."}
 }
 
 // nwCutTick is what the open window still waits for.

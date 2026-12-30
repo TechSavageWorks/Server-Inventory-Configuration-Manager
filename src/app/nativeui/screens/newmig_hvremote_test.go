@@ -97,6 +97,28 @@ func TestNewMigrationRemoteHost(t *testing.T) {
 	if m.node != "HVN1" || m.copyRoot != `C:\ClusterStorage\Volume1\Migrations` || m.vmFolder != `C:\ClusterStorage\Volume1\VMs` || !m.cluster {
 		t.Fatal("defaults", m.node, m.copyRoot, m.vmFolder, m.cluster)
 	}
+	// A full C: the disks' drive takes the new VMs' own files too, and Review
+	// stops as Hyper-V can't create a VM then (rule 653).
+	cl := *m.hvr().Info
+	alone := cl
+	alone.Cluster, alone.VHDPath, alone.VMPath, alone.SystemDrive = "", `D:\Hyper-V`, `C:\ProgramData\Microsoft\Windows\Hyper-V`, "C:"
+	alone.Volumes = []NwVolume{{Path: `D:\`, FreeBytes: 2 << 40}, {Path: `C:\`, FreeBytes: 0}}
+	m.hvr().Info = &alone
+	if got := m.cfgBeside(`D:`); got != `D:\Hyper-V\VMs` {
+		t.Error("beside", got)
+	}
+	keep, folder := m.copyRoot, m.vmFolder
+	m.copyRoot, m.vmFolder = `D:\Hyper-V\Migrations`, `D:\Hyper-V\VMs`
+	const full = "Hyper-V needs about 1 GB there to create a VM, whatever drive the VM is on. Free some space there, then choose Read again in Where."
+	if got := nwCheckText(m.checks()); !strings.Contains(got, "block:Not enough space on the system drive of HVN1: C:\\ has 0 bytes free. "+full) || strings.Contains(got, "for the VM configuration") {
+		t.Error(got)
+	}
+	alone.Volumes[1].FreeBytes = 1 << 40
+	if got := nwCheckText(m.checks()); m.cfgBeside(`D:`) != "" || strings.Contains(got, full) {
+		t.Error(m.cfgBeside(`D:`), got)
+	}
+	m.copyRoot, m.vmFolder = keep, folder
+	m.hvr().Info = &cl
 	nets := m.networks()
 	// The cluster's one external switch takes both networks.
 	if m.mapOf(nets[0]).Sw != "LAN" || m.mapOf(nets[1]).Sw != "LAN" {

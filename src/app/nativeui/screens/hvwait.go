@@ -271,7 +271,7 @@ func (w *hvWaits) build(h HvWaitNow, si SignInState) *hvWaitPart {
 					return
 				}
 			}
-			body := map[string]any{"host": host, "user": u, "password": ""}
+			body := map[string]any{"host": host, "user": u, "password": "", "plan": true}
 			if !cur {
 				body["password"] = p.pass.Value
 				if p.rem.Checked {

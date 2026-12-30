@@ -390,7 +390,7 @@ func (j *Jobs) reasonLines(r JobRow) []ui.Widget {
 		r.Reason = ""
 	}
 	if r.Down != nil && r.Kind == "plan" {
-		out = append(out, j.downBox(r.Down, r.Plan, r.PlanName, r.VM, r.Name, rowDownCut(r)))
+		out = append(out, j.downBox(r.Down, r.Plan, r.PlanName, r.VM, r.Name, rowDownCut(r), rowDownWhy(r.Reason)))
 		if r.Down.Interrupted {
 			r.Reason = ""
 		}

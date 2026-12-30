@@ -20,11 +20,13 @@ import (
 
 // PlanVM is mbVMView, the fields the screen reads.
 type PlanVM struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	Wave  int    `json:"wave"`
-	State string `json:"state"`
-	Error string `json:"error"`
+	// Paused: this VM alone; its plan can be paused too.
+	Paused bool   `json:"paused"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Wave   int    `json:"wave"`
+	State  string `json:"state"`
+	Error  string `json:"error"`
 	// CutoverWhy is why its cutover stopped before the shutdown (rule 605).
 	CutoverWhy string         `json:"cutoverWhy"`
 	Seeded     bool           `json:"seeded"`

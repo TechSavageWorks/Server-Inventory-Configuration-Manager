@@ -40,7 +40,7 @@ func (t *vmMoveTab) remote(vm, last jv, list []ui.Widget) []ui.Widget {
 	status := mvTop(6, t.hvStatus)
 
 	// 1. Connect.
-	const help1 = "Type the host's or the failover cluster's DNS name. Your current sign-in is used unless you choose a different account; either must be an administrator on the hosts. A different account's password stays in memory only, until Forget or you close the application."
+	const help1 = "Type the host's or the failover cluster's DNS name. Your current sign-in is used unless you choose a different account; either must be an administrator on the hosts. A different account's password stays in memory only, until Forget or you close the application (migration plans to that host keep it after Forget)."
 	info := h.o("info")
 	if !h.b("connected") {
 		step := []ui.Widget{mvField("Hyper-V host or cluster name", form.text("host", "hvclu01.example.com", h.s("host"), nil), nil, nil), t.hvSignIn(form, h)}

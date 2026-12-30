@@ -62,7 +62,7 @@ func TestHvWaits(t *testing.T) {
 	p.pass.SetValue("example-password")
 	p.go_.OnClick()
 	q.drain(func() bool { return len(api.posted()) > 0 })
-	if b := api.posted()[0]; b["_path"] != "/api/hvremote/connect" || b["host"] != "HV02" || b["user"] != "EXAMPLE\\hvadmin" || b["password"] != "example-password" {
+	if b := api.posted()[0]; b["_path"] != "/api/hvremote/connect" || b["host"] != "HV02" || b["user"] != "EXAMPLE\\hvadmin" || b["password"] != "example-password" || b["plan"] != true {
 		t.Fatal(b)
 	}
 	q.drain(func() bool { return strings.HasPrefix(p.status.Text, "Connecting. The plans copy") })
