@@ -7660,7 +7660,7 @@ html body .dp-task::after { line-height: 1.4; }
 .footer.status-bar #alertsBell { width: 22px; height: 20px; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--ink-2); }
 .footer.status-bar #alertsBell .ui-ico { width: 13px; height: 13px; }
 #globalHeader .gh-center { flex: 0 0 32px; margin-left: auto; }
-#globalHeader .cmd-trigger { width: 32px; height: 28px; padding: 0; justify-content: center; border-color: transparent; background: transparent; }
+#globalHeader .cmd-trigger { width: 32px; min-width: 0; height: 28px; padding: 0; justify-content: center; border-color: transparent; background: transparent; }
 #globalHeader .cmd-trigger .cmd-trigger-text, #globalHeader .cmd-trigger kbd { display: none; }
 #globalHeader .gh-right { gap: 8px; }
 #globalHeader #helpMenuButton { width: auto; min-width: 0; height: 26px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink-2); font: 500 12px/1 var(--sd-ui); }
@@ -7825,6 +7825,23 @@ html body #tabServers #asPane .dp-tasks { flex: 0 0 220px; width: 220px; }
 html body #tabServers .stage-strip .stage-sub { display: block; }
 html body #tabServers #asSummary.as-summary.kpi-strip.stage-strip { margin-bottom: 8px; }
 html body #tabServers #asSummary + * { margin-top: 0; }
+/* A large zoom on a small screen leaves few pixels: nothing in the top bar or the status bar lies over anything else (screen lab, 2026-12-30). */
+@media (max-width: 700px) {
+  #globalHeader .gh-brand, #globalHeader .gh-emblem { display: none !important; }
+  #globalHeader .gh-left { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+  #globalHeader #globalTabs.app-tabs { position: static; transform: none; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  #globalHeader #globalTabs.app-tabs::-webkit-scrollbar { display: none; }
+  #globalHeader #globalTabs .pillar-tab { flex: 0 0 auto; }
+  #globalHeader .gh-right { flex: 0 0 auto; gap: 4px; }
+  .footer.status-bar #statusTheme, .footer.status-bar #shortcutsButton { display: none; }
+}
+@media (max-width: 520px) {
+  #globalHeader :is(#globalTabs, .sd-nav-more) .pillar-tab { padding-left: 6px; padding-right: 6px; }
+  #globalHeader .sd-fixes { padding: 0 6px; gap: 4px; }
+  #globalHeader .sd-fixes #sdFixesText { max-width: 2.6ch; overflow: hidden; white-space: nowrap; }
+  #globalHeader #helpMenuButton { padding: 0 6px; }
+  #globalHeader #helpMenuButton::after { content: "\2022\2022\2022"; }
+}
 html body .about-actions > button:not(.link-button):not(.copy-btn) { height: 28px; min-height: 28px; padding-top: 0; padding-bottom: 0; }
 html body .vm-obj-head .vm-obj-meta { margin-top: calc(6*var(--sp) + 4px); }
 /* Buttons inside list cells stay Stitch's compact inline fix size (22 px), and Replicate's State column shortens its text before the list grows wider than its box. */
@@ -24256,7 +24273,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     panel.appendChild(ul);box.appendChild(panel);
   }
   function vmBulkToPlans(ids){
-    if(mpNotHere()){nwStartWithVMs(ids);nwNotHereNote();return;}
+    if(mpNotHere()){nwStartWithVMs(ids);nwNotHereNote(ids.length);return;}
     showTool('plans');mpEditing={};mpPicks={};mpListReset();ids.forEach(function(id){mpPicks[id]=true;});mpFillForm(null);
     var waves={};ids.forEach(function(id){var p=vmPlanEntry(id);if(p&&p.wave>0&&!p.hold&&!p.exclude){waves[p.wave]=1;}});var keys=Object.keys(waves);
     if(keys.length===1&&vmPlan){byId('mpName').value=vmWaveTitle(Number(keys[0])).slice(0,100);}
@@ -36913,7 +36930,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function asRowHint(r){
     // A few words only; the whole message is in the details pane.
     if(asHalfRow(r)){return rbRunsNow(r.name)?{text:'Rolling back',tone:'warn'}:{text:'Both VMs are off',tone:'bad'};}
-    if(r.rolledBack&&r.kind==='plan'){return {text:'Rolled back',tone:'warn'};}
+    if(r.rolledBack&&r.kind==='plan'){return rbOldHint(r.rolledBack);}
     if(r.placement&&r.kind==='plan'&&!r.placement.chosen){return {text:'No host has room',tone:'bad'};}
     if(r.down&&r.kind==='plan'){return mpDownHint(r.down);}
     if(r.leftover&&r.kind==='plan'){return {text:'A VM is in the way',tone:'bad'};}
@@ -42756,7 +42773,12 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // rbOldVMNow in rollback.go says the same.
   function rbOldNow(rb){
     var m=(rb&&rb.message)||'';
-    return / was left off, as chosen/.test(m)?'the old VM was left off, as chosen':/the old one is starting/.test(m)?'the old VM is starting':/its system has not answered/.test(m)?'the old VM was started, but its system has not answered yet':/started, but it is off now/.test(m)?'the old VM was started, but it is off now':/the old one was started/.test(m)?'the old VM was started':'the old VM runs again';
+    return / was left off, as chosen/.test(m)?'the old VM was left off, as chosen':/the old one is starting/.test(m)?'the old VM is starting':/its system has not answered/.test(m)?'the old VM was started, but its system has not answered yet':/started, but it is off now/.test(m)?'the old VM was started, but it is off now':/its heartbeat service is off/.test(m)?'the old VM was started; its heartbeat service is off, so its system can\'t be checked':/the old one was started/.test(m)?'the old VM was started':'the old VM runs again';
+  }
+  // The few words of a row about it.
+  function rbOldHint(rb){
+    var m=(rb&&rb.message)||'';
+    return /the old one is starting/.test(m)?{text:'Rolled back, old VM is starting',tone:'warn'}:/its system has not answered/.test(m)?{text:'Rolled back, old VM doesn\'t answer',tone:'bad'}:/started, but it is off now/.test(m)?{text:'Rolled back, old VM is off',tone:'bad'}:{text:'Rolled back',tone:'warn'};
   }
   // What to do about an old VM that was started and does not run (rule 643).
   function rbOldBad(rb){var m=(rb&&rb.message)||'';return /its system has not answered/.test(m)?'Open the old VM\'s console on its host and see what it shows: it may still start, or stand at a repair screen.':/started, but it is off now/.test(m)?'Start the old VM on its host, and look at its console.':'';}
@@ -42847,7 +42869,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(d.headline){box.appendChild(el('div','mp-diag-head '+(d.level||''),d.headline));}
     if(d.error){box.appendChild(errLine((mpStartRefused(d)?'':'The last check stopped: ')+d.error,'mp-err','mpdiag:'+v.id));}
     var list=el('ul','mp-diag-list'),fixes=[];
-    vmArr(d.findings).forEach(function(f,i){if(i===0&&f.say===d.headline&&!f.evidence&&!f.fix){return;}var li=el('li','mp-diag-item '+(f.level||''));li.appendChild(el('span','',f.say));if(f.evidence){detailFold(li,f.evidence,'mpdiagev:'+v.id+':'+f.code);}if(f.fix&&fixes.indexOf(f.fix)<0){fixes.push(f.fix);}list.appendChild(li);});
+    vmArr(d.findings).forEach(function(f,i){var again=i===0&&f.say===d.headline;if(f.fix&&fixes.indexOf(f.fix)<0){fixes.push(f.fix);}if(again&&!f.evidence){return;}var li=el('li','mp-diag-item '+(f.level||''));if(!again){li.appendChild(el('span','',f.say));}if(f.evidence){detailFold(li,f.evidence,'mpdiagev:'+v.id+':'+f.code);}list.appendChild(li);});
     if(list.childNodes.length){box.appendChild(list);}
     var first=true,add=function(label,attr,fn,title){var b=el('button',first?'primary-button':'secondary-button',label);first=false;b.type='button';b.setAttribute(attr,v.id);b.title=title;b.addEventListener('click',function(e){e.stopPropagation();fn();});row.appendChild(b);};
     fixes.forEach(function(fx){
@@ -43969,7 +43991,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     // A row says only what it is in a few words; the whole message, its
     // reason and what to do are in the details pane (owner, 2026-12-01).
     if(mpRolledBack(v)&&rbHalf(v.rolledBack)){return rbRunsNow(v.name)?{text:'Rolling back',tone:'warn'}:{text:'Both VMs are off',tone:'bad'};}
-    if(mpRolledBack(v)){var rsc=v.rolledBack&&v.rolledBack.sourceCheck;if(rsc&&!rsc.running&&vmArr(rsc.blocks).length){return {text:'Rolled back, old server checks failed',tone:'bad'};}return {text:'Rolled back',tone:'warn'};}
+    if(mpRolledBack(v)){var rsc=v.rolledBack&&v.rolledBack.sourceCheck;if(rsc&&!rsc.running&&vmArr(rsc.blocks).length){return {text:'Rolled back, old server checks failed',tone:'bad'};}return rbOldHint(v.rolledBack);}
     if(mpDown(v)){return mpDownHint(v.down);}
     if(mpNoRoom(v)){return {text:'No host has room',tone:'bad'};}
     if(v.leftover){return {text:'A VM is in the way',tone:'bad'};}
@@ -44342,7 +44364,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function mpChoosePlan(id,save){if(!id){return;}if(mpState&&id!==MP_ALL&&!vmArr(mpState.plans).some(function(x){return x.id===id;})){return;}mpSelected=id;mpEditing=null;mpRowsChosen={};mpFilter='';if(save){place.pick.plan=id;placeSave();}if(mpState){renderMp();}}
   // This form creates VMs on this computer only. Elsewhere a plan starts in
   // New migration, where the Hyper-V host is chosen (fault 232).
-  function nwNotHereNote(){notice('This computer is not a Hyper-V host, so the new plan starts here: choose the VMs, then the Hyper-V host in Where.');}
+  function nwNotHereNote(picked){notice('This computer is not a Hyper-V host, so the new plan starts here: '+(picked?'check the VMs, then choose':'choose the VMs, then')+' the Hyper-V host in Where.');}
   function mpNotHere(){var here=(vmwareState()||{}).hyperVHere;return here===false||(here===undefined&&!!mpState&&mpState.hyperVHere===false);}
   byId('mpNewButton').addEventListener('click',function(e){
     // A new plan starts empty: ticks left from an earlier one would move a VM

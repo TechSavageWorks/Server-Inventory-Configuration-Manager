@@ -18,6 +18,7 @@ const (
 	rbOldStarting = "the old one is starting. Whether its system answers is being checked."
 	rbOldBack     = "the old one is back: its system answers."
 	rbOldSilent   = "the old one was started, but its system has not answered yet. Open its console on its host and see what it shows: it may still start, or stand at a repair screen."
+	rbOldMute     = "the old one was started; its heartbeat service is off, so the application can't tell whether its system answers."
 	rbOldOffNow   = "the old one was started, but it is off now. Start it on its host, and look at its console."
 )
 
@@ -26,6 +27,7 @@ const (
 	rbAnswerYes      = "yes"
 	rbAnswerNo       = "no"
 	rbAnswerOff      = "off"
+	rbAnswerMute     = "mute"
 	rbAnswerUnknown  = ""
 )
 
@@ -35,10 +37,13 @@ const (
 	rbAnswerEvery = 15 * time.Second
 	rbAnswerSay   = 10 * time.Minute
 	rbAnswerStop  = time.Hour
+	// rbAnswerTry: a check taken up after the application was closed tries
+	// this long to reach the host before it says that it can't tell.
+	rbAnswerTry = 2 * time.Minute
 )
 
 var rbAnswerWords = map[string]string{
-	rbAnswerStarting: rbOldStarting, rbAnswerYes: rbOldBack, rbAnswerNo: rbOldSilent, rbAnswerOff: rbOldOffNow, rbAnswerUnknown: rbOldStarted,
+	rbAnswerStarting: rbOldStarting, rbAnswerYes: rbOldBack, rbAnswerNo: rbOldSilent, rbAnswerOff: rbOldOffNow, rbAnswerMute: rbOldMute, rbAnswerUnknown: rbOldStarted,
 }
 
 // rbAnswerMessage puts what is known now about the old VM into a roll back's
@@ -58,8 +63,19 @@ func rbAnswerWatched(rec rbRecord) bool {
 	return rec.State == rbStateDone && strings.Contains(rec.Message, rbOldStarted) && (rec.Source.Kind == "hyperv" || rec.Source.Kind == "vmware")
 }
 
-// rbAnswerOf judges one reading. A host that can't tell (no VMware Tools, or
-// the heartbeat turned off) gives rbAnswerUnknown.
+// rbAnswerSince is when the old VM was started: the clean-up of the new VM
+// that follows can take long, and is no start time of the old one.
+func rbAnswerSince(rec rbRecord) time.Time {
+	for _, step := range rec.Steps {
+		if step.Key == "start" && step.State == rbStepOK && !step.At.IsZero() {
+			return step.At
+		}
+	}
+	return rec.Finished
+}
+
+// rbAnswerOf judges one reading. A host that can't tell (no VMware Tools)
+// gives rbAnswerUnknown.
 func rbAnswerOf(power, heartbeat string) string {
 	switch {
 	case power == "poweredOff":
@@ -68,6 +84,8 @@ func rbAnswerOf(power, heartbeat string) string {
 		return rbAnswerYes
 	case heartbeat == "noContact" || heartbeat == "lostCommunication":
 		return rbAnswerNo
+	case heartbeat == "disabled":
+		return rbAnswerMute
 	}
 	return rbAnswerUnknown
 }
@@ -87,26 +105,36 @@ func rbSetAnswer(saved, watched *rbRecord, answer string) error {
 	return nil
 }
 
-// rbWatch reads until the system answers, and tells what changed. say returns
-// false to stop.
-func rbWatch(read func() (string, error), sleep func(time.Duration), now func() time.Time, say func(string) bool) {
-	began, said, last := now(), rbAnswerStarting, rbAnswerUnknown
+// rbAnswerOpen reports whether the check of a finished roll back never came
+// to an end, because the application was closed.
+func rbAnswerOpen(rec rbRecord) bool {
+	return rec.State == rbStateDone && strings.Contains(rec.Message, rbOldStarting)
+}
+
+// rbWatch reads until the system answers, and tells what changed. started is
+// when the roll back started the old VM. say returns false to stop.
+func rbWatch(started time.Time, read func() (string, error), sleep func(time.Duration), now func() time.Time, say func(string) bool) {
+	began, said, last, got := now(), rbAnswerStarting, rbAnswerUnknown, false
+	if started.IsZero() || started.After(began) {
+		started = began
+	}
 	for {
 		if answer, err := read(); err == nil {
-			last = answer
+			last, got = answer, true
 		}
 		if last == rbAnswerYes {
 			say(last)
 			return
 		}
-		waited := now().Sub(began)
-		if waited >= rbAnswerSay && last != said {
+		waited, tried := now().Sub(started), got || now().Sub(began) >= rbAnswerTry
+		// Waiting doesn't change a heartbeat service that is off.
+		if tried && (waited >= rbAnswerSay || last == rbAnswerMute) && last != said {
 			if !say(last) {
 				return
 			}
 			said = last
 		}
-		if waited >= rbAnswerStop {
+		if tried && waited >= rbAnswerStop {
 			return
 		}
 		sleep(rbAnswerEvery)

@@ -9639,6 +9639,24 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   for(let i=0;i<50&&f.planCalls.filter(c=>c.body.action==='findTest').length===finds;i++){await new Promise(r=>setTimeout(r,100));}
   assert.equal(f.planCalls.filter(c=>c.body.action==='findTest').pop().body.id,'p1','All jobs and servers reads the test VM through its plan');
  }finally{await f.close();}});
+ await check('Top bar and status bar: nothing overlaps at a large zoom on a small screen',async()=>{const f=await fixture(browser);try{
+  await f.page.locator('#tabButtonMigration').click();
+  for(const width of [1024,800,700,586,457,410,341,320]){
+   await f.page.setViewportSize({width,height:450});await f.page.waitForTimeout(200);
+   const over=await f.page.evaluate(()=>{
+    const fix=document.querySelector('#sdFixes');fix.classList.remove('hidden');document.querySelector('#sdFixesText').textContent='45 fixes';
+    const pill=document.querySelector('#activityPill');pill.hidden=false;document.querySelector('#activityPillText').textContent='2 active \u00b7 29 need attention';
+    const out=[],box=(root,sel)=>[...document.querySelectorAll(root+' '+sel)].map(n=>{let r=n.getBoundingClientRect(),l=r.left,e=r.right;for(let p=n.parentElement;p&&p!==document.body;p=p.parentElement){if(getComputedStyle(p).overflowX!=='visible'){const q=p.getBoundingClientRect();l=Math.max(l,q.left);e=Math.min(e,q.right);}}return {id:n.id||n.className,l,r:e,h:r.height};}).filter(x=>x.h>0&&x.r-x.l>1);
+    for(const [root,sel] of [['#globalHeader','.gh-brand,#globalHeader .pillar-tab,#globalHeader button:not(.pillar-tab)'],['.footer.status-bar','#activityPill,.footer.status-bar #alertsBell,.footer.status-bar #statusTheme']]){
+     const list=box(root,sel);list.sort((a,b)=>a.l-b.l);
+     for(let i=1;i<list.length;i++){if(list[i].l<list[i-1].r-1){out.push(list[i-1].id+' to '+Math.round(list[i-1].r)+' / '+list[i].id+' from '+Math.round(list[i].l));}}
+     list.forEach(x=>{if(x.r>innerWidth+1){out.push(x.id+' is cut off');}});
+    }
+    return out;});
+   if(process.env.SIMM_SHOT){await f.page.screenshot({path:process.env.SIMM_SHOT+'/top-'+width+'.png'});}
+   assert(!over.length,width+' pixels wide: '+over.join(', '));
+  }
+ }finally{await f.close();}});
  await check('Migration plans: Verify copy reads a VM\'s copies back, shows its progress and opens its pass or fail report',async()=>{const f=await fixture(browser);try{
   f.plans.plans=[{id:'p1',name:'Wave 1',server:'vc01.example.com',paused:false,settings:{syncMinutes:60,concurrency:2},throttle:'no limit',summary:{total:3,waiting:1,copying:0,ready:1,testing:0,scheduled:0,done:1,failed:0},vms:[
    {id:'vm-a',name:'APP01',wave:1,state:'ready',seeded:true,failures:0},
@@ -9667,6 +9685,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   {const said=async m=>{Object.assign(f.plans.plans[0].vms[0],{rolledBack:{at:new Date(Date.now()-300000).toISOString(),newId:'id-a',newName:'APP01',message:m}});};
    const box=w=>f.page.waitForFunction(x=>{const b=document.querySelector('#asPane [data-mp-rb-box="vm-a"]');return b&&b.textContent.includes(x);},w,{timeout:15000});
    await said('APP01 is rolled back: the new VM is off and disconnected, and the old one is starting. Whether its system answers is being checked.');await box('The old VM is starting.');
+   const row=w=>f.page.waitForFunction(x=>{const n=document.querySelector(x[0]);return n&&n.textContent.includes(x[1]);},[rbr,w],{timeout:15000});const vb=f.plans.plans[0].vms[1];vb.rolledBack=Object.assign({},f.plans.plans[0].vms[0].rolledBack,{newId:'id-b',newName:'WEB01'});await row('old VM is starting');vb.rolledBack.message=vb.rolledBack.message.replace(/is starting.*/,'was started, but its system has not answered yet.');delete vb.rolledBack;
    await said('APP01 is rolled back: the new VM is off and disconnected, and the old one was started, but its system has not answered yet. Open its console on its host.');await box('The old VM was started, but its system has not answered yet.');
    assert((await f.page.locator('#asPane [data-mp-rb-box="vm-a"] .mp-cutblocked').first().textContent()).startsWith("Open the old VM's console"));
    await said('APP01 is rolled back: the new VM is off and disconnected, and the old one is back: its system answers.');await box('The old VM runs again.');assert.equal(await f.page.locator('#asPane [data-mp-rb-box="vm-a"] .mp-cutblocked').count(),0);

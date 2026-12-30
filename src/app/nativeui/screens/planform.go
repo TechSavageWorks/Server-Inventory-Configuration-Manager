@@ -775,6 +775,7 @@ func (s *PlanSettings) openForm(edit bool) {
 	}
 	s.apply()
 	s.relayout()
+	have := s.inv
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
@@ -784,11 +785,14 @@ func (s *PlanSettings) openForm(edit bool) {
 		if err == nil {
 			err = s.api.Get(ctx, "/api/state", &g)
 		}
-		inv := s.inv
+		inv := have
 		if edit && inv == nil && err == nil {
 			inv, _ = readInventory(ctx, s.api)
 		}
 		s.post(func() {
+			if s.inv != nil {
+				inv = s.inv
+			}
 			if seq != s.formSeq || s.formWait.Hidden {
 				return
 			}

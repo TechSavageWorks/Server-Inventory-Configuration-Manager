@@ -13,6 +13,7 @@ import (
 // a button that takes the one they have; a typed one is a choice (rule 632).
 func TestOldVLANIsNamed(t *testing.T) {
 	m := NewNewMigration(&fakeAPI{})
+	m.Post = make(uiThread, 64).post // reads in the background never draw beside the test
 	inv := &NwInventory{}
 	if err := readJSON([]byte(`{"inventory":{"server":"HV01","serverType":"Hyper-V host","networks":[{"name":"LAN","vlan":""},{"name":"DMZ","vlan":"20"},{"name":"Trunk","vlan":"1-9"}],
  "vms":[{"id":"a","name":"APP01","source":"hyperv","notCarried":["its disk speed limits","VLAN trunks"],"nics":[{"network":"LAN"},{"network":"DMZ"},{"network":"Trunk"}]}]}}`), inv); err != nil {
@@ -21,8 +22,6 @@ func TestOldVLANIsNamed(t *testing.T) {
 	m.inv, m.source, m.target, m.method = inv, "vms", "here", "plans"
 	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), m)
 	m.st.VMware.HyperVHere, m.step = true, 1
-	// No read of the switches may draw on its own thread beside this one.
-	m.switchesAsked = true
 	m.render()
 	m.target, m.method, m.step, m.picks["a"] = "here", "plans", 1, true
 	var lan, dmz, trunk nwNetwork

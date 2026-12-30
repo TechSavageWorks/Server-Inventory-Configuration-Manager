@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"encoding/binary"
+	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -106,6 +108,33 @@ func TestTheLogNamesTheLargestFilesReadWhole(t *testing.T) {
 	}
 	if got := l.text(); !strings.HasPrefix(got, `the largest of the changed files, each read whole, with its size: Data\f 6.0 GB (open), Data\e 5.0 GB,`) || !strings.HasSuffix(got, ", 1 more.") {
 		t.Fatal(got)
+	}
+}
+
+// Rule 646: records cut off while they are read are no reason to give up.
+func TestAJournalCutWhileItIsReadIsReadAgain(t *testing.T) {
+	begins, tries := int64(500), []int64{}
+	read := func(first int64) error {
+		tries = append(tries, first)
+		if len(tries) < 3 {
+			begins += 100
+		}
+		if first < begins {
+			return errReplJournalCut
+		}
+		return nil
+	}
+	first, err := replReadCutJournal(400, read, func() (int64, error) { return begins, nil })
+	if err != nil || first != 700 || fmt.Sprint(tries) != "[400 600 700]" {
+		t.Errorf("began at %d, %v, tries %v", first, err, tries)
+	}
+	n := 0
+	if _, err := replReadCutJournal(400, func(int64) error { n++; return errReplJournalCut }, func() (int64, error) { return 400, nil }); err == nil || n != 10 {
+		t.Errorf("a journal cut off again and again: %v after %d", err, n)
+	}
+	n = 0
+	if _, err := replReadCutJournal(400, func(int64) error { n++; return errors.New("other") }, nil); err == nil || n != 1 {
+		t.Errorf("another error: %v after %d", err, n)
 	}
 }
 
