@@ -294,6 +294,9 @@ func mbSpaceSay(vm *mbVM, spaces []mbSpace, now time.Time) (text string, stops b
 	if vm.Seeded && (short != "" || mbSpaceTight(vm, spaces, now)) {
 		for _, s := range spaces {
 			if s.Copies {
+				if s.Free < s.need() {
+					return "The disk of its copies has " + mbFreeText(s.Free) + " free and the cutover needs about " + vmFormatBytes(int64(s.need())) + " there. One more sync runs first and removes earlier recovery points to make room. If that isn't enough, the cutover does not start and the old VM keeps running.", false
+				}
 				return mbSpaceSyncFirst(s.Free), false
 			}
 		}

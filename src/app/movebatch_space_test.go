@@ -289,3 +289,12 @@ func TestCutoverSpaceNotes(t *testing.T) {
 		}
 	}
 }
+
+// With earlier points kept and too little free, the window names the need.
+func TestCutoverSpaceNoteWithEarlierPoints(t *testing.T) {
+	vm := &mbVM{Name: "app01", Seeded: true, Points: []vmVMPoint{{Latest: true}, {}}}
+	text, stops := mbSpaceSay(vm, []mbSpace{{Where: `D:\Copies`, Free: 0, Copies: true}}, time.Now())
+	if stops || !strings.Contains(text, "nothing free") || !strings.Contains(text, "2.0 GB") || !strings.Contains(text, "keeps running") {
+		t.Fatalf("%v %q", stops, text)
+	}
+}

@@ -12112,6 +12112,13 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#asRows tr[data-as-plan="p1"] [data-as-plan-act="sync"]').click();
   for(let i=0;i<100&&!f.serverCalls.some(c=>c.body.action==='sync');i++){await new Promise(r=>setTimeout(r,50));}
   {const c=f.serverCalls.filter(c=>c.body.action==='sync').pop();assert.deepEqual(c.body.keys,['plan:p1|vm-10'],'Sync plan syncs that plan\'s rows');}
+  // A filter that hides a VM of the plan doesn't leave it out of Pause plan (lab, 2026-12-30).
+  {const kept=f.servers.rows,sum=f.servers.summary;f.servers.rows=kept.concat([Object.assign({},kept[0],{key:'plan:p1|vm-11',name:'FS01',vm:'vm-11'})]);f.servers.summary=Object.assign({},sum,{total:4,states:{insync:4},plans:[Object.assign({},sum.plans[0],{count:2})]});
+   await f.page.waitForSelector('#asRows tr[data-as-key="plan:p1|vm-11"]',{timeout:20000});await f.page.locator('#asSearch').fill('DC01');await f.page.waitForFunction(()=>!document.querySelector('#asRows tr[data-as-key="plan:p1|vm-11"]'));
+   await f.page.locator('#asRows tr[data-as-plan="p1"] [data-as-plan-act="pause"]:not([disabled])').click();
+   for(let i=0;i<100&&!f.serverCalls.some(c=>c.body.action==='pause');i++){await new Promise(r=>setTimeout(r,50));}
+   assert.deepEqual(f.serverCalls.filter(c=>c.body.action==='pause').pop().body.keys,['plan:p1|vm-10','plan:p1|vm-11']);
+   await f.page.locator('#asSearch').fill('');f.servers.rows=kept;f.servers.summary=sum;await f.page.waitForFunction(()=>!document.querySelector('#asRows tr[data-as-key="plan:p1|vm-11"]')&&document.querySelector('#asRows tr[data-as-key="job:a1|j1"]'),null,{timeout:20000});}
   // Tick two jobs: Tasks says so and lists Add to plan.
   // Unticking the first of two shows the one that stays ticked, never the other one's actions.
   const title=t=>f.page.waitForFunction(x=>(document.querySelector('#asPane .dp-title')||{}).textContent===x,t,{timeout:10000});
