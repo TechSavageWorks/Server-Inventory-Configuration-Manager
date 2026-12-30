@@ -37,7 +37,7 @@ func (j *Jobs) menuOrder(key string, acts []rowAct) []rowAct {
 				}
 				return true
 			})
-			if v.State == "done" && v.Leftover == nil && !v.isRolledBack() {
+			if j.pastCutover(v) {
 				if db := j.diagBox(r); db != nil {
 					in := map[string]bool{}
 					widgetActs(db, func(a rowAct) { in[a.label] = true })

@@ -73,7 +73,7 @@ func (j *Jobs) planFix(r JobRow) (string, func()) {
 		}
 		return "", nil
 	}
-	if v.State == "done" && v.Leftover == nil {
+	if j.pastCutover(v) {
 		return j.acFix(r)
 	}
 	if v.CutoverBlocked != "" && (p.Paused || v.Paused) {

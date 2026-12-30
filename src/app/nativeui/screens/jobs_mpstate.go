@@ -172,7 +172,8 @@ func (j *Jobs) planStateLines(r JobRow) []ui.Widget {
 	}
 	if v.State == "done" {
 		// A cut-over VM whose old copy still stands in the way.
-		if v.Leftover != nil && r.Leftover != nil {
+		if v.Leftover != nil {
+			r.Leftover = v.Leftover
 			return []ui.Widget{j.leftoverBox(r, false)}
 		}
 		return nil

@@ -42,7 +42,7 @@ func (j *Jobs) PlanVMState(x *ui.Ctx, plan, vm string) (state ui.Widget, cut []u
 	// There are no Tasks here, so the rolled-back box keeps its buttons.
 	r.boxActs = true
 	acts := j.statusActs(r)
-	if v.State == "done" && v.Leftover == nil && !v.isRolledBack() {
+	if j.pastCutover(v) {
 		kids := []ui.Widget{&trackLine{States: planTrackStates(v, p, j.after)}}
 		if b := j.unsureBox(v.Name); b != nil {
 			kids = append(kids, b)

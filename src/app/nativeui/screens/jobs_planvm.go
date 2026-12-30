@@ -38,13 +38,19 @@ func (j *Jobs) planBody(r JobRow) []ui.Widget {
 	return out
 }
 
+// pastCutover is a VM that is cut over and shown as such. A note about a VM
+// in the way never hides a roll back that did not finish (fault 323).
+func (j *Jobs) pastCutover(v *PlanVMMore) bool {
+	return v.State == "done" && !v.isRolledBack() && (v.Leftover == nil || j.after.backOpen(v.Name))
+}
+
 // planMain is mpStateCell without its row of actions, which Jobs shows in
 // its Tasks column.
 func (j *Jobs) planMain(r JobRow) []ui.Widget {
 	p, v := j.planVM(r)
 	main := []ui.Widget{&trackLine{States: planTrackStates(v, p, j.after), Next: planNext(v, p, j)}}
 	rolled := v.RolledBack != nil && !when(v.RolledBack.Again)
-	if v.State == "done" && v.Leftover == nil && !rolled {
+	if j.pastCutover(v) {
 		if b := j.unsureBox(v.Name); b != nil {
 			main = append(main, b)
 		}
