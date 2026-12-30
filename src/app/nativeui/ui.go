@@ -144,6 +144,7 @@ type Overlay struct {
 
 // UI is one window's interface: a root widget plus overlays.
 type UI struct {
+	rowOf    *List // the list being drawn
 	Ctx      Ctx
 	Root     Widget
 	overlays []*Overlay
@@ -942,6 +943,9 @@ func (u *UI) moveFocus(forward bool) {
 		idx--
 	}
 	u.SetFocus(list[idx])
+	if l, ok := list[idx].(*List); ok {
+		l.tabInto(forward)
+	}
 	u.focusIdx, u.part = idx, 0
 	if !forward {
 		u.part = math.MaxInt32

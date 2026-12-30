@@ -1024,6 +1024,7 @@ func paintRowButton(x *ui.Ctx, c ui.Canvas, text string, primary bool, at float6
 		}
 	}
 	paintRowButtonIn(x, c, b, text, primary, fill, line, ink)
+	ui.RowButton(x, b)
 	return b
 }
 

@@ -306,6 +306,7 @@ func paintFixAs(x *ui.Ctx, c ui.Canvas, text string, at float64, cell ui.Rect, f
 		ui.Icon(c, ic, ui.Rect{X: b.X + 9, Y: b.Y + 5, W: 14, H: 14}, ink)
 	}
 	ui.TextCentered(c, f, ink, b.X+lead, b, text)
+	ui.RowButton(x, b)
 	return b
 }
 

@@ -1228,6 +1228,7 @@ func (v *vmInv) columns() []*ui.ListColumn {
 			lf := x.Theme.SansFont(x.FzSize(12, 10.5), ui.WeightSemibold)
 			lw := c.MeasureText(lf, link).W
 			ui.TextCentered(c, lf, x.Theme.Themed(x.Theme.Primary, ui.TwinText), right-lw, cell, link)
+			ui.RowButton(x, ui.Rect{X: right - lw, Y: cell.Y + (cell.H-18)/2, W: lw, H: 18})
 			right -= lw + 8
 		}
 		ui.TextCentered(c, f, x.Theme.Themed(ui.Hex("#23334b"), ui.TwinText), cell.X, cell, ui.TextFits(c, f, first.Text(k), right-cell.X))

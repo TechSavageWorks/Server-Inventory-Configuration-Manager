@@ -16,6 +16,7 @@ import (
 // (600 11px uppercase, 0.44 px letter spacing, ink-2 on surface-2), 12.5px
 // rows, 6px 8px cell padding, 1 px line borders and a 39 px tick-box column.
 type List struct {
+	listSpots
 	Node
 	// Pin is the scrolling area a list of its rows' own height is in: the
 	// header stays at its top and a picked row is scrolled into view.
@@ -773,6 +774,11 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 	body := l.body()
 	l.placeHeads(x)
 	l.cut = map[cellID]bool{}
+	l.spots = l.spots[:0]
+	if x.UI != nil {
+		x.UI.rowOf = l
+		defer func() { x.UI.rowOf = nil }()
+	}
 
 	// Rows (only those in view).
 	c.PushClip(body)
@@ -819,6 +825,7 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 			}
 			cell := Rect{cols[ci].X, row.Y, cols[ci].W, row.H}
 			in := cell.Inset(l.cellPad())
+			l.drawing = key
 			c.PushClip(cell)
 			switch {
 			case col.Paint != nil:
@@ -957,7 +964,13 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 		c.StrokeRoundRect(frame, l.Frame, 1, t.Themed(Hex("#e6eaf0"), TwinFill))
 	}
 	if x.FocusVisible(l) {
-		focusRing(c, x, r, 6)
+		if s := l.onSpot(); s != nil {
+			c.PushClip(body)
+			c.StrokeRoundRect(s.r.Inset(Uniform(-2)), 8, 2, t.Accent)
+			c.PopClip()
+		} else {
+			focusRing(c, x, r, 6)
+		}
 	}
 }
 
@@ -1114,6 +1127,7 @@ func (l *List) Event(x *Ctx, e *Event) bool {
 		return l.offset != was // at its end the area around it scrolls
 	case MouseDown:
 		x.Focus(l)
+		l.pressedSpot(e.Pos)
 		if th := l.hthumb(); !th.Empty() && e.Button == ButtonLeft && e.Pos.Y >= th.Y-2 {
 			if th.Inset(Insets{Top: -2}).Contains(e.Pos) {
 				l.hdrag, l.hgrab = true, e.Pos.X-th.X
@@ -1272,6 +1286,16 @@ func (l *List) RowText(key string) string {
 func (l *List) key(x *Ctx, e *Event) bool {
 	if len(l.order) == 0 {
 		return false
+	}
+	switch e.Key {
+	case KeyTab:
+		return !e.Ctrl() && l.tabKey(x, !e.Shift())
+	case KeyEnter, KeySpace:
+		if l.pressSpot(x) {
+			return true
+		}
+	case KeyArrowDown, KeyArrowUp, KeyPageDown, KeyPageUp, KeyHome, KeyEnd:
+		l.toSpot(nil)
 	}
 	i := l.index(l.Selected)
 	if isMenuKey(e) {
