@@ -72,3 +72,36 @@ func TestPlanHostsUsed(t *testing.T) {
 		t.Fatal(used)
 	}
 }
+
+// After a start the hosts of recent cutovers are connected as well, and a
+// node leads to the name whose account is kept (fault 300).
+func TestHostsOfFinishedPlans(t *testing.T) {
+	runner, now := mbTestRunner(t, &mbFakeTarget{fail: map[string]error{}})
+	plan, err := runner.Create("Done", "vc.example.com", mbSettings{StartAt: now.Add(time.Hour), SyncMinutes: 30, Concurrency: 1, RemoteHost: "hvclu01.example.com", CopyRoot: `D:\Copies`, VMFolder: `D:\VMs`}, mbVMs("app01"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hosts := runner.RecentRemoteHosts(); len(hosts) != 0 {
+		t.Fatal("nothing was cut over yet:", hosts)
+	}
+	at := *now
+	runner.mu.Lock()
+	vm := runner.plans[0].VMs[0]
+	vm.State, vm.CutOver, vm.StartedOn = mbDone, at, "HV02"
+	runner.mu.Unlock()
+	if hosts := runner.RecentRemoteHosts(); len(hosts) != 1 || hosts[0] != plan.Settings.RemoteHost {
+		t.Fatal(hosts)
+	}
+	if hosts := runner.WaitingRemoteHosts(); len(hosts) != 0 {
+		t.Fatal("a finished plan waits for its host:", hosts)
+	}
+	for node, want := range map[string]string{"hv02.example.com": "hvclu01.example.com", "HVCLU01": "hvclu01.example.com", "HV09": ""} {
+		if got := runner.RemoteHostFor(node); got != want {
+			t.Fatalf("%s: %q", node, got)
+		}
+	}
+	*now = now.Add(15 * 24 * time.Hour)
+	if hosts := runner.RecentRemoteHosts(); len(hosts) != 0 {
+		t.Fatal("an old cutover's host is still connected by itself:", hosts)
+	}
+}

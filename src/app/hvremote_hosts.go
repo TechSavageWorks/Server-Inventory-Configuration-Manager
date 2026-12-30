@@ -3,6 +3,7 @@ package main
 import (
 	"sort"
 	"strings"
+	"time"
 )
 
 // The Hyper-V hosts this application is connected to (rule 656).
@@ -140,4 +141,64 @@ func (r *mbRunner) RemoteHostsUsed() map[string]bool {
 		}
 	}
 	return used
+}
+
+// RemoteHostFor is the Hyper-V host or cluster, as a plan names it, that
+// node belongs to: its account is kept under that name. "" when no plan went
+// there.
+func (r *mbRunner) RemoteHostFor(node string) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	found := ""
+	for _, plan := range r.plans {
+		host := strings.TrimSpace(plan.Settings.RemoteHost)
+		if host == "" {
+			continue
+		}
+		if mbSameNode(host, node) {
+			return host
+		}
+		if mbSameNode(plan.Settings.Node, node) {
+			found = host
+		}
+		for _, vm := range plan.VMs {
+			if mbSameNode(vm.StartedOn, node) {
+				found = host
+			}
+		}
+	}
+	return found
+}
+
+// hvHostsWith adds host to the list unless it is there.
+func hvHostsWith(list []string, host string) []string {
+	for _, h := range list {
+		if strings.EqualFold(h, host) {
+			return list
+		}
+	}
+	return append(list, host)
+}
+
+// hvFinishedDays is how long after a cutover its host is still connected by
+// itself after a start. Older ones are connected when something needs them.
+const hvFinishedDays = 14
+
+// RecentRemoteHosts are the Hyper-V hosts that VMs were cut over to lately.
+func (r *mbRunner) RecentRemoteHosts() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	hosts := []string{}
+	for _, plan := range r.plans {
+		if plan.Settings.RemoteHost == "" {
+			continue
+		}
+		for _, vm := range plan.VMs {
+			if !vm.CutOver.IsZero() && r.now().Sub(vm.CutOver) < hvFinishedDays*24*time.Hour {
+				hosts = hvHostsWith(hosts, plan.Settings.RemoteHost)
+				break
+			}
+		}
+	}
+	return hosts
 }

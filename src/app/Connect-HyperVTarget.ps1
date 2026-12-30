@@ -57,7 +57,17 @@ $readHost = {
         $result.vhdPath = [string]$vmHost.VirtualHardDiskPath
         $result.vmPath = [string]$vmHost.VirtualMachinePath
         $result.switches = @(Hyper-V\Get-VMSwitch | ForEach-Object { @{ name = [string]$_.Name; type = [string]$_.SwitchType } })
-        $result.vms = @(Hyper-V\Get-VM | ForEach-Object { [string]$_.Name })
+        # One VM that Hyper-V can't read, such as the rest of a creation that
+        # failed on a full disk, does not stop the reading of the host. The
+        # names then come from WMI, which lists that VM too.
+        $unreadVMs = @()
+        $foundVMs = @()
+        try { $foundVMs = @(Hyper-V\Get-VM -ErrorAction SilentlyContinue -ErrorVariable unreadVMs | ForEach-Object { [string]$_.Name }) } catch { $unreadVMs = @($_) }
+        if (@($unreadVMs).Count) {
+            $foundVMs += @(Get-WmiObject -Namespace 'root\virtualization\v2' -Class Msvm_ComputerSystem -ErrorAction Stop | Where-Object { [string]$_.Name -match '^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$' } | ForEach-Object { [string]$_.ElementName })
+            [void]$warnings.Add('Hyper-V could not read every VM of ' + $env:COMPUTERNAME + ': ' + [string]@($unreadVMs)[0] + ' A VM whose creation failed can stay behind like this. Restarting the Hyper-V Virtual Machine Management service there clears it; running VMs keep running.')
+        }
+        $result.vms = @($foundVMs | Where-Object { $_ } | Select-Object -Unique)
     }
     $volumes = New-Object System.Collections.ArrayList
     foreach ($volume in @(Get-WmiObject -Class Win32_Volume -Filter 'DriveType = 3')) {
