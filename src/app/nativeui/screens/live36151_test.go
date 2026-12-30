@@ -9,7 +9,7 @@ import (
 // failed sync left incomplete says so (3.6.151).
 func TestSyncFirstAndNoWholeCopy(t *testing.T) {
 	st := LiveStep(JobRow{Seeded: true, Live: map[string]any{"phase": "sync", "cutover": true, "percent": 40.0, "bytesPerSecond": 1048576.0, "secondsLeft": 60.0}})
-	if st.Text != "Cutting over: copying the changes first 40%" || st.Short != "Syncing first" || st.Busy || st.Own || len(st.Bits) != 3 || st.Bits[0] != "The old VM still runs" {
+	if st.Text != "Cutting over: copying the changes first 40%" || st.Short != "Syncing first" || st.Busy || st.Own || len(st.Bits) != 3 || st.Bits[0] != "The old VM is not touched yet" {
 		t.Fatalf("%+v", st)
 	}
 	j := NewJobs(&fakeAPI{})

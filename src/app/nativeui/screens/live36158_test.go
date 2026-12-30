@@ -49,3 +49,41 @@ func TestConfirmSaysThatItChecksTheHost(t *testing.T) {
 		}
 	}
 }
+
+// An unfinished new VM has its button in the row, starts first when it is off,
+// and Next sync says what it waits for (faults 302 and 303, 3.6.159).
+func TestUnfinishedNewVMInItsRow(t *testing.T) {
+	j := NewJobs(&fakeAPI{})
+	r := JobRow{Key: "vm:r1", Kind: "plan", Name: "APP01", State: "failed", Leftover: &Leftover{Adoptable: true, CanClean: true, State: "Off"}}
+	if text, run := j.rowFix(r); text != "Use this VM and finish the cutover" || run == nil {
+		t.Error(text)
+	}
+	r.Leftover = &Leftover{CanClean: true}
+	if text, _ := j.rowFix(r); text != "Clean up and cut over again" {
+		t.Error(text)
+	}
+	r.Leftover = &Leftover{Adoptable: true, Step: "check"}
+	if text, _ := j.rowFix(r); text != "" {
+		t.Error(text)
+	}
+	if got := strings.Join(AdoptText("APP01", Leftover{}), " "); !strings.Contains(got, "If APP01 is off, it is started first, unless the plan leaves new VMs off.") {
+		t.Error(got)
+	}
+	style := ui.ConfirmStyle
+	ui.ConfirmStyle = "tick"
+	defer func() { ui.ConfirmStyle = style }()
+	for state, want := range map[string]string{"Running": checkingHost, "Off": "Starting the VM…"} {
+		q := make(uiThread, 256)
+		j := NewJobs(&hvAskAPI{})
+		j.Post = q.post
+		u := ui.NewUI(ui.Light, nativeuitest.NewHost(), j)
+		u.Resize(ui.Size{W: 1366, H: 768})
+		r.Leftover = &Leftover{Adoptable: true, State: state}
+		j.askAdopt(r)
+		j.planConfirmLast.tick.Checked = true
+		j.planConfirmLast.run.OnClick()
+		if got := j.planConfirmLast.run.Label; got != want {
+			t.Error(state, got)
+		}
+	}
+}

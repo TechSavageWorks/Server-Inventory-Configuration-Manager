@@ -116,7 +116,7 @@ func AdoptText(name string, lo Leftover) []string {
 		host = " on " + lo.Host
 	}
 	return []string{"The last cutover made the Hyper-V VM " + name + host + " and stopped before finishing it. The Hyper-V host (and its cluster) is read again first; the VM is used only if it still has the same ID, on this host or another node.",
-		"Check that the old VM is powered off first: the cutover shut it down, and it must stay off. Then " + name + " counts as cut over, and the steps after every cutover run: the old VM's network adapters are set to not connect and it is renamed as migrated (unless the plan says otherwise), Roll back is recorded, the VM is made highly available when the plan asks, and the fix-up runs if the VM is running. Start the VM first if it is off."}
+		"Check that the old VM is powered off first: the cutover shut it down, and it must stay off. Then " + name + " counts as cut over, and the steps after every cutover run: the old VM's network adapters are set to not connect and it is renamed as migrated (unless the plan says otherwise), Roll back is recorded, the VM is made highly available when the plan asks, and the fix-up runs. If " + name + " is off, it is started first, unless the plan leaves new VMs off. If it does not start, nothing is recorded and this row stays as it is."}
 }
 
 // progressBar is .mp-bar: a thin bar filled to Pct, or the busy look at 0.
@@ -214,7 +214,7 @@ func (j *Jobs) leftoverBox(r JobRow, down bool) ui.Widget {
 		var row []ui.Widget
 		if lo.Adoptable {
 			a := ui.PrimaryButton("Use this VM and finish the cutover", func() { j.askAdopt(r) })
-			a.Tooltip = "Reads the Hyper-V host again and, if it is the same VM, records it as " + r.Name + "'s new VM and runs the steps after a cutover. Nothing on the VM is changed."
+			a.Tooltip = "Reads the Hyper-V host again and, if it is the same VM, records it as " + r.Name + "'s new VM and runs the steps after a cutover. A VM that is off is started first."
 			row = append(row, a)
 		}
 		if lo.CanClean {
@@ -301,7 +301,8 @@ func (j *Jobs) confirmTo(path, title, button string, paras []string, understand 
 		status.Clear()
 		api := j.api
 		go func() {
-			ctx, c := context.WithTimeout(context.Background(), 2*time.Minute)
+			// Starting a VM that finds no memory is tried for two minutes.
+			ctx, c := context.WithTimeout(context.Background(), 10*time.Minute)
 			defer c()
 			err := api.Post(ctx, path, body, nil)
 			j.onUI(func() {
@@ -370,9 +371,29 @@ func (j *Jobs) askAdopt(r JobRow) {
 	if r.Leftover != nil {
 		lo = *r.Leftover
 	}
+	wait := "Starting the VM…"
+	if lo.State == "Running" {
+		wait = checkingHost
+	}
 	body := map[string]any{"action": "adoptLeftover", "id": r.Plan, "vmIds": []string{r.VM}, "confirm": r.Name}
-	j.planConfirm("Use "+r.Name+" and finish the cutover", "Use this VM", AdoptText(r.Name, lo),
+	j.planConfirm("Use "+r.Name+" and finish the cutover", "Use this VM", append(AdoptText(r.Name, lo), cfmWait+wait),
 		"I understand the VM "+r.Name+" the cutover made becomes the new VM and the steps after a cutover run now", body)
+}
+
+// leftoverFix is the main button of the leftover's box, for its row
+// ([data-lo-adopt] and [data-lo-clean] of dpFixFind).
+func (j *Jobs) leftoverFix(r JobRow, down bool) (string, func()) {
+	lo := r.Leftover
+	if lo == nil || lo.Step != "" || down && lo.saidByDown(r.Down) {
+		return "", nil
+	}
+	if lo.Adoptable {
+		return "Use this VM and finish the cutover", func() { j.askAdopt(r) }
+	}
+	if lo.CanClean {
+		return "Clean up and cut over again", func() { j.askCleanup(r) }
+	}
+	return "", nil
 }
 
 // checkLeftover is mpLoCheck: the host read again, nothing changed.

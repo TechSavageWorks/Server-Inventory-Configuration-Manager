@@ -34,6 +34,11 @@ func (j *Jobs) rowFix(r JobRow) (string, func()) {
 	if r.Kind == "plan" && rowDownCut(r) && r.Down.Step == "" {
 		return "Finish the cutover", func() { j.askFinishCut(r.Plan, r.PlanName, r.VM, r.Name) }
 	}
+	if r.Kind == "plan" {
+		if t, fn := j.leftoverFix(r, false); fn != nil {
+			return t, fn
+		}
+	}
 	if e := j.explain(r); e != nil && r.Leftover == nil && r.Placement == nil && !(r.Down != nil && r.Down.Interrupted) {
 		if run := j.errFix(r, e.Fix); run != nil {
 			return e.FixText, run
@@ -84,6 +89,11 @@ func (j *Jobs) planFix(r JobRow) (string, func()) {
 	}
 	if v.isDown() && v.Down.Step == "" && !v.Down.newRuns() && !v.Down.newMaybe() && v.canCut() {
 		return "Finish the cutover", func() { j.askFinishCut(p.ID, p.Name, v.ID, v.Name) }
+	}
+	lo := r
+	lo.Leftover, lo.Down = v.Leftover, v.Down
+	if t, fn := j.leftoverFix(lo, v.isDown()); fn != nil {
+		return t, fn
 	}
 	if v.Gate != nil && !v.Gate.Test && !v.Gate.Running && v.State != "done" {
 		b := j.gateCheckButton(p, v)

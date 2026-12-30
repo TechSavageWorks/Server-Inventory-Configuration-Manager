@@ -187,6 +187,8 @@ func (j *Jobs) planVMFacts(r JobRow) ui.Widget {
 		next = "Paused"
 	case v.State == "testing":
 		next = "After the test"
+	case v.Leftover != nil || v.Down != nil:
+		next = "Once the cutover is settled"
 	}
 	if next == "" {
 		next = "None"

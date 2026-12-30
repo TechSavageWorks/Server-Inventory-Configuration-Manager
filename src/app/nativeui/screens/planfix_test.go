@@ -28,7 +28,7 @@ func (a *planFixAPI) Get(ctx context.Context, path string, out any) error {
 // A plan VM's row has the first fix its details have (dpFixButton).
 func TestPlanRowFix(t *testing.T) {
 	loadCatalog(t)
-	want := map[string]string{"v1": "Copy again", "v2": "Check the old server again", "v3": "Run the checks on the test VM", "v4": "Migrate again", "v5": "Consolidate the disks", "v6": "Retry with VDDK", "v7": ""}
+	want := map[string]string{"v1": "Copy again", "v2": "Check the old server again", "v3": "Run the checks on the test VM", "v4": "Migrate again", "v5": "Consolidate the disks", "v6": "Retry with VDDK", "v7": "Clean up and cut over again"}
 	var rows []JobRow
 	for id := range want {
 		rows = append(rows, JobRow{Key: "plan:p1|" + id, Kind: "plan", Plan: "p1", VM: id, Method: "Migration plan", Name: "WEB0" + id[1:], State: "failed", StateText: "Failed", Percent: -1})

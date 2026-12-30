@@ -126,7 +126,7 @@ func LiveStep(r JobRow) *Step {
 		st.Text, st.Pct, st.Busy = "Cutting over: checking first", 0, true
 	case "sync":
 		st.Text = fmt.Sprintf("Cutting over: copying the changes first %d%%", st.Pct)
-		st.Bits = append(st.Bits, "The old VM still runs")
+		st.Bits = append(st.Bits, "The old VM is not touched yet")
 		if v := num(l, "bytesPerSecond"); v > 0 {
 			st.Bits = append(st.Bits, BytesShort(v)+"/s")
 		}
