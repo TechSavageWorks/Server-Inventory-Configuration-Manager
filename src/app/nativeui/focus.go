@@ -49,6 +49,13 @@ func (u *UI) keepFocus() {
 	}
 }
 
+// focusShows reports whether the focused control, or the one its screen made
+// anew in its place, is on screen.
+func (u *UI) focusShows() bool {
+	u.keepFocus()
+	return u.focus != nil && contains(u.rootOf(u.focus), u.focus)
+}
+
 // placeOf is where w is in list, or the control its screen made anew in its
 // place; -1 without either.
 func placeOf(list []Widget, w Widget) int {

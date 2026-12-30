@@ -615,7 +615,7 @@ func (u *UI) Dispatch(e *Event) {
 				return
 			}
 			if o := u.escapes(); o != nil {
-				if u.focus == nil || !u.focus.Event(x, e) {
+				if u.focus == nil || !u.focusShows() || !u.focus.Event(x, e) {
 					o.Dismiss()
 				}
 				if !o.Modal {
@@ -629,11 +629,13 @@ func (u *UI) Dispatch(e *Event) {
 			x.Invalidate()
 			return
 		}
-		if u.pressPart(e) {
+		if u.focus != nil && !u.focusShows() {
+			// Its control went away or belongs to a page that is not on
+			// screen: as Chromium, the key goes to nothing there.
+		} else if u.pressPart(e) {
 			x.Invalidate()
 			return
-		}
-		if u.focus != nil && u.bubble(u.focus, e) {
+		} else if u.focus != nil && u.bubble(u.focus, e) {
 			x.Invalidate()
 			return
 		}
@@ -883,6 +885,31 @@ func focusables(root Widget) []Widget {
 	return list
 }
 
+// tabOrder is focusables without what a list with rows holds: Tab goes
+// through its headings' controls between its rows' (List.tabKey).
+func tabOrder(root Widget) []Widget {
+	var list []Widget
+	for _, w := range focusables(root) {
+		if listOf(root, w) == w {
+			list = append(list, w)
+		}
+	}
+	return list
+}
+
+// listOf is the list with rows that w is in, else w itself.
+func listOf(root, w Widget) Widget {
+	if w == nil {
+		return nil
+	}
+	for p := Parent(root, w); p != nil; p = Parent(root, p) {
+		if l, ok := p.(*List); ok && len(l.order) > 0 && tabStop(l) {
+			return l
+		}
+	}
+	return w
+}
+
 // modalAbove reports a modal overlay above overlay i.
 func (u *UI) modalAbove(i int) bool {
 	for _, o := range u.overlays[i+1:] {
@@ -909,7 +936,7 @@ func (u *UI) moveFocus(forward bool) {
 		u.Ctx.Invalidate()
 		return
 	}
-	list := focusables(u.layerRoot())
+	list := tabOrder(u.layerRoot())
 	for i, o := range u.overlays {
 		if _, menu := o.Widget.(*Menu); menu || o.Modal || u.modalAbove(i) {
 			continue
@@ -917,17 +944,18 @@ func (u *UI) moveFocus(forward bool) {
 		// What a drawer or panel holds follows the control that opened it,
 		// which a bar may have made anew since; a notice comes last.
 		at := len(list)
-		if j := placeOf(list, o.restore); j >= 0 && !o.notice() {
+		if j := placeOf(list, listOf(u.Root, o.restore)); j >= 0 && !o.notice() {
 			at = j + 1
 		}
-		list = append(list[:at:at], append(focusables(o.Widget), list[at:]...)...)
+		list = append(list[:at:at], append(tabOrder(o.Widget), list[at:]...)...)
 	}
 	if len(list) == 0 {
 		return
 	}
 	idx := -1
+	from := listOf(u.rootOf(u.focus), u.focus)
 	for i, w := range list {
-		if w == u.focus {
+		if w == from {
 			idx = i
 		}
 	}
@@ -944,7 +972,7 @@ func (u *UI) moveFocus(forward bool) {
 	}
 	u.SetFocus(list[idx])
 	if l, ok := list[idx].(*List); ok {
-		l.tabInto(forward)
+		l.tabInto(&u.Ctx, forward)
 	}
 	u.focusIdx, u.part = idx, 0
 	if !forward {

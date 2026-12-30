@@ -35,6 +35,7 @@ type hvWaits struct {
 	changed func()
 	sig     string
 	parts   map[string]*hvWaitPart
+	forms   map[string]*hvWaitPart // the boxes with fields (hvWaitForm)
 	list    []HvWaitNow
 	// trying is on from Connect and sync until its try has ended.
 	trying bool
@@ -54,7 +55,7 @@ type hvWaitPart struct {
 }
 
 func newHvWaits(api API, onUI func(func()), relayout func()) *hvWaits {
-	w := &hvWaits{api: api, onUI: onUI, relayout: relayout, parts: map[string]*hvWaitPart{}}
+	w := &hvWaits{api: api, onUI: onUI, relayout: relayout, parts: map[string]*hvWaitPart{}, forms: map[string]*hvWaitPart{}}
 	in := ui.VBox(8)
 	in.Style.Padding = ui.Insets{Bottom: 8}
 	w.Children = []ui.Widget{in}
@@ -133,9 +134,11 @@ func (w *hvWaits) follow(running bool) {
 		return
 	}
 	w.trying = false
-	for _, p := range w.parts {
-		if p.status != nil && p.status.Tone != ui.ToneBad {
-			p.status.Text, p.status.Hidden = "", true
+	for _, list := range []map[string]*hvWaitPart{w.parts, w.forms} {
+		for _, p := range list {
+			if p.status != nil && p.status.Tone != ui.ToneBad {
+				p.status.Text, p.status.Hidden = "", true
+			}
 		}
 	}
 	w.relayout()
@@ -165,14 +168,31 @@ func (w *hvWaits) apply(si SignInState) {
 		w.relayout()
 		return
 	}
+	if w.typing() {
+		// As the page: nothing is taken from under a person who types an
+		// account while the app tries by itself (lab, 3.6.138).
+		for _, h := range list {
+			if p := w.parts[h.Host]; p != nil {
+				p.say(h)
+			}
+		}
+		w.relayout()
+		return
+	}
 	w.sig = s
 	var kids []ui.Widget
 	keep := map[string]*hvWaitPart{}
 	for _, h := range list {
 		p := w.parts[h.Host]
-		// A box made while it connected has no fields, so a failed try
-		// gets a new one (lab, 2026-12-29).
-		if p == nil || h.Connecting || p.go_ == nil {
+		if p != nil && p.go_ != nil {
+			w.forms[h.Host] = p
+		}
+		// A box made while it connected has no fields, so after a failed try
+		// the one from before comes back, with the account and the choice in
+		// it (hvWaitForm), or a new one (lab, 2026-12-29).
+		if h.Connecting {
+			p = w.build(h, si)
+		} else if p = w.forms[h.Host]; p == nil {
 			p = w.build(h, si)
 		}
 		p.say(h)
@@ -182,6 +202,19 @@ func (w *hvWaits) apply(si SignInState) {
 	w.parts = keep
 	w.Children[0].(*ui.Box).Children = kids
 	w.relayout()
+}
+
+// typing reports whether the keyboard is in an account or password field.
+func (w *hvWaits) typing() bool {
+	if w.ctx == nil || w.ctx.UI == nil {
+		return false
+	}
+	for _, p := range w.parts {
+		if f := w.ctx.UI.Focus(); f != nil && p.user != nil && (f == ui.Widget(p.user) || f == ui.Widget(p.pass)) {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *hvWaitPart) say(h HvWaitNow) {

@@ -227,7 +227,7 @@ func (u *UI) Access(h *Hearing) *AccView {
 			b.add(root, w, root.Bounds)
 			continue
 		}
-		n := &AccNode{Role: AccWindow, Bounds: w.Base().Bounds, Live: o.PassShortcuts}
+		n := &AccNode{Role: AccWindow, Bounds: w.Base().Bounds, Live: o.notice()}
 		if !o.Modal {
 			n.Role = AccGroup
 		}
@@ -318,7 +318,7 @@ func (u *UI) AccMark() string {
 	case *Slider:
 		out += fmt.Sprint(v.Value)
 	case *List:
-		out += v.Selected + fmt.Sprint(v.Checked[v.Selected])
+		out += v.Selected + fmt.Sprint(v.Checked[v.Selected], v.spotKey, v.spotN)
 	case *Tree:
 		out += v.Selected
 		if i := v.index(v.Selected); i >= 0 {
@@ -1015,7 +1015,7 @@ func (b *accBuild) list(p *AccNode, l *List) {
 	}
 	body := l.body()
 	of := len(l.order) - len(l.groupAt)
-	groups := 0
+	groups, on := 0, l.onSpot(l.spots)
 	for i, key := range l.order {
 		r := Rect{body.X, body.Y + l.rowTop(i) - l.offset, body.W, l.rowHOf(key)}
 		group := IsGroupRow(key)
@@ -1084,8 +1084,22 @@ func (b *accBuild) list(p *AccNode, l *List) {
 			}
 		}
 		b.put(g, n, key)
-		if u.focus == l && n.Picked {
+		if u.focus == l && n.Picked && on == nil {
 			b.tree.Focus = n
+		}
+		for i := range l.spots {
+			s := l.spots[i]
+			if s.key != key {
+				continue
+			}
+			name, _ := b.in(l, s.r)
+			sb := &AccNode{Role: AccButton, Name: name, Bounds: s.r, Focusable: true}
+			sb.Focus = func() { u.SetFocus(l); l.toSpot(&s); u.Ctx.Invalidate() }
+			sb.Act = func() { sb.Focus(); l.pressSpot(&u.Ctx) }
+			b.put(n, sb, strconv.Itoa(s.n))
+			if u.focus == l && on != nil && s == *on {
+				b.tree.Focus = sb
+			}
 		}
 	}
 	if len(l.order) == 0 && l.EmptyCard == nil {

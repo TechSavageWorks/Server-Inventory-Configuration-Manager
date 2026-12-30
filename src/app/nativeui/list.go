@@ -964,7 +964,7 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 		c.StrokeRoundRect(frame, l.Frame, 1, t.Themed(Hex("#e6eaf0"), TwinFill))
 	}
 	if x.FocusVisible(l) {
-		if s := l.onSpot(); s != nil {
+		if s := l.onSpot(l.spots); s != nil {
 			c.PushClip(body)
 			c.StrokeRoundRect(s.r.Inset(Uniform(-2)), 8, 2, t.Accent)
 			c.PopClip()
@@ -1047,16 +1047,24 @@ func (l *List) Select(key string) {
 				l.toShow = key
 				break
 			}
-			top := l.rowTop(i)
-			b := l.body()
-			l.nearest(i)
-			if s := l.Pin; s != nil {
-				s.Reveal(b.Y+top-l.offset-l.headH(), b.Y+top-l.offset+l.rowHOf(key))
-			}
+			l.showRow(i)
 		}
 	}
 	if l.OnSelect != nil {
 		l.OnSelect(key)
+	}
+}
+
+// showRow scrolls row i just into view, also where the page scrolls instead
+// of the list.
+func (l *List) showRow(i int) {
+	top, b := l.rowTop(i), l.body()
+	if b.H <= 0 {
+		return
+	}
+	l.nearest(i)
+	if s := l.Pin; s != nil {
+		s.Reveal(b.Y+top-l.offset-l.headH(), b.Y+top-l.offset+l.rowHOf(l.order[i]))
 	}
 }
 

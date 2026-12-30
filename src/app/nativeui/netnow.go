@@ -291,7 +291,7 @@ func (n *NetNow) Toggle(x *Ctx) {
 		return
 	}
 	n.panel = &netPanel{n: n}
-	o := &Overlay{Widget: n.panel, Motion: MotionMenu}
+	o := &Overlay{Widget: n.panel, Motion: MotionMenu, PassShortcuts: true}
 	o.Dismiss = func() { n.close(x) }
 	o.Place = func(x *Ctx, win Rect) Rect { return n.panelRect(x, win) }
 	n.open = o

@@ -148,3 +148,34 @@ func TestHvWaitFollowsItsTry(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// The app's own try takes neither the fields from under a person who types an
+// account nor, once it ends, the account and the choice (tools lab, 3.6.138).
+func TestHvWaitKeepsWhatIsTyped(t *testing.T) {
+	q := make(uiThread, 32)
+	w := newHvWaits(&fakeAPI{}, q.post, func() {})
+	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), w)
+	u.Resize(ui.Size{W: 900, H: 400})
+	w.ctx = &u.Ctx
+	si := SignInState{SignedInAccount: `APP01\admin`}
+	idle, busy := []HvWaitNow{{Host: "HV02", Text: "Connecting failed."}}, []HvWaitNow{{Host: "HV02", Connecting: true, Text: "Connecting to HV02."}}
+	w.set(idle, si)
+	p := w.parts["HV02"]
+	p.choice.oth.OnPick()
+	p.user.SetValue(`EXAMPLE\admin`)
+	u.Layout()
+	u.SetFocus(p.pass)
+	w.set(busy, si)
+	if w.parts["HV02"] != p || p.text.Text != "Connecting to HV02." {
+		t.Fatal("the fields went away while typing")
+	}
+	u.SetFocus(nil)
+	w.set(busy, si)
+	if strings.Contains(hbTexts(w), "Connect and sync") {
+		t.Fatal("not shown as connecting")
+	}
+	w.set(idle, si)
+	if p = w.parts["HV02"]; p.choice.isCurrent() || p.user.Value != `EXAMPLE\admin` {
+		t.Fatal("the account or the choice is gone")
+	}
+}
