@@ -97,3 +97,19 @@ func TestSavedOneNodeReadIsReworded(t *testing.T) {
 		t.Fatalf("warnings: %v", inventory.Warnings)
 	}
 }
+
+// An old saved read misses which adapters are on no network, so the question
+// before a cutover said nothing about them (the tools lab, 2026-12-29).
+func TestSavedReadNamesAdaptersOnNoNetwork(t *testing.T) {
+	read := func(server string) []vmNIC {
+		inventory := vmInventory{ServerType: server, VMs: []vmMachine{{NICs: []vmNIC{{Label: "a"}, {Label: "b", Network: "LAN", Connected: true}, {Label: "c", Network: "LAN"}}}}}
+		hypervUpdateOldWarnings(&inventory)
+		return inventory.VMs[0].NICs
+	}
+	if nics := read(hypervServerType); !nics[0].NotConnecting || nics[1].NotConnecting || nics[2].NotConnecting {
+		t.Errorf("got %+v", nics)
+	}
+	if nics := read("VMware vCenter Server"); nics[0].NotConnecting {
+		t.Error("only a Hyper-V read tells it this way")
+	}
+}
