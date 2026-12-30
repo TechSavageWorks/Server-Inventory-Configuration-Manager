@@ -21,6 +21,12 @@ type mbAdoptTarget interface {
 	AfterAdopt(ctx context.Context, plan *mbPlan, vm *mbVM, id, node string, running bool, log func(string)) []string
 }
 
+// mbAdoptStart starts the VM the cutover made, after asking the old VM's own
+// host that the old VM is off. A VM that runs is left as it is.
+type mbAdoptStart interface {
+	StartMade(ctx context.Context, plan *mbPlan, vm *mbVM, id string) error
+}
+
 // mbAdoptable is "" when the VM's leftover may be taken as its new VM, else
 // why not.
 func mbAdoptable(vm *mbVM) string {
@@ -36,6 +42,23 @@ func mbAdoptable(vm *mbVM) string {
 		return vm.Name + " is busy; try again when it finishes"
 	}
 	return ""
+}
+
+// mbAdoptStartFailed keeps the reason in plain words, with the host's own
+// text under Details.
+func mbAdoptStartFailed(name string, err error) error {
+	var msg *userMsg
+	if errors.As(err, &msg) {
+		return err
+	}
+	text := strings.TrimSpace(err.Error())
+	if mbStartFailedForMemory(text) {
+		return &userMsg{Say: "The new VM " + name + " did not start, because its host has too little free memory", Do: "Make room on the host or give the new VM less memory, then try again. Nothing was changed", Details: text}
+	}
+	if strings.Contains(text, "was not started") {
+		return err // The old VM's own check says what to do.
+	}
+	return &userMsg{Say: "The new VM " + name + " did not start, so the cutover is not finished", Do: "Look at the reason under Details, then try again", Details: text}
 }
 
 // AdoptLeftover reads the host again and, when the same VM (by its ID) is
@@ -83,6 +106,17 @@ func (r *mbRunner) AdoptLeftover(ctx context.Context, id, vmID string) error {
 		return errors.New("the VM named " + vmCopy.Name + " on " + info.Host + " is not the one the cutover made (its ID differs), so nothing was recorded")
 	default:
 		return errors.New("the VM " + vmCopy.Name + " the cutover made is no longer on the Hyper-V host or in its cluster, so nothing was recorded; cut over again")
+	}
+	// A server that is off is not moved (lab fault 303): unless the plan
+	// leaves new VMs off, the VM is started first, and a start that fails
+	// leaves the row as it is, with its reason.
+	if starter, ok := r.target.(mbAdoptStart); ok && !running && mbSettingsFor(planCopy.Settings, &vmCopy).StartVMs {
+		r.logFor(vmCopy.Name, "Starting the VM the cutover made, which is off.")
+		if err := starter.StartMade(ctx, &planCopy, &vmCopy, want); err != nil {
+			r.logFor(vmCopy.Name, "The VM the cutover made did not start: "+err.Error())
+			return mbAdoptStartFailed(vmCopy.Name, err)
+		}
+		running = true
 	}
 	r.mu.Lock()
 	plan, err = r.planLocked(id)

@@ -275,16 +275,42 @@ func (p *vmHyperVPlan) keptScript(report string) string {
 	return s.String()
 }
 
+// vmStartWaited is the line of a start that worked only after more tries.
+const vmStartWaited = "VM-START-WAITED "
+
+// vmStartRetryScript starts $vm and tries again for two minutes when the host
+// refuses for a reason that passes by itself: Windows still holds the memory
+// of a large copy, or a disk file is still open (lab fault 302). The old
+// server is off by then, so one refusal must not end the cutover. The codes
+// are there for hosts in other languages. Any other error ends it at once.
+func vmStartRetryScript(report string) string {
+	s := `$startUntil = (Get-Date).AddSeconds(120)
+$startWaits = 0
+while ($true) {
+  try { Hyper-V\Start-VM -VM $vm -ErrorAction Stop; break } catch {
+    $startText = [string]$_.FullyQualifiedErrorId + ' ' + [string]$_.Exception.Message
+    if ($startText -notmatch 'not enough memory|OutOfMemory|0x8007000E|0x800705AA|Insufficient system resources|0x80070020|being used by another process' -or (Get-Date) -ge $startUntil) { throw }
+    $startWaits++
+    Start-Sleep -Seconds 10
+  }
+}
+`
+	if report != "" {
+		s += fmt.Sprintf("if ($startWaits -gt 0) { "+report+" }\n", "'"+vmStartWaited+"' + $startWaits")
+	}
+	return s
+}
+
 // startScript starts the new VM. A processor reserve the new host can't give
 // must not leave the server off.
 func (p *vmHyperVPlan) startScript(report string) string {
 	for _, item := range p.Kept {
 		if item.Key == vmKeptReserve {
-			return "try { Hyper-V\\Start-VM -VM $vm } catch {\n  Hyper-V\\Set-VMProcessor -VM $vm -Reserve 0\n  Hyper-V\\Start-VM -VM $vm\n" +
+			return "try {\n" + vmStartRetryScript(report) + "} catch {\n  Hyper-V\\Set-VMProcessor -VM $vm -Reserve 0\n  Hyper-V\\Start-VM -VM $vm\n" +
 				fmt.Sprintf("  "+report+"\n", "'"+vmKeptFailed+vmKeptReserve+" the new VM started only without it'") + "}\n"
 		}
 	}
-	return "Hyper-V\\Start-VM -VM $vm\n"
+	return vmStartRetryScript(report)
 }
 
 // KeptNotes says what the host confirmed and what it did not take.

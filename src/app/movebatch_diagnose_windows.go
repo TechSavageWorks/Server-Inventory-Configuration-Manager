@@ -150,16 +150,35 @@ func (a *application) oldVMOffBeforeStart(ctx context.Context, name, hyperVID, h
 	return mbOldVMOff(name, rec.Source.Server, next, read, err)
 }
 
-// DiagStart starts a new VM that is off after its cutover.
-func (t *mbHostTarget) DiagStart(ctx context.Context, plan *mbPlan, vm *mbVM, id string) error {
+// startNewVM starts a new VM where it is now, once its old VM's own host has
+// said that the old VM is off.
+func (t *mbHostTarget) startNewVM(ctx context.Context, plan *mbPlan, vm *mbVM, id, name string) (string, error) {
 	node, err := t.diagNodeNow(ctx, plan, vm, id)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if err = t.oldVMOffNow(ctx, plan, vm); err != nil {
-		return err
+		return "", err
 	}
-	if _, err = t.diagRun(ctx, plan, node, func(string) string { return mbDiagStartScript(id, mbDiagVMName(vm)) }); err != nil {
+	_, err = t.diagRun(ctx, plan, node, func(string) string { return mbDiagStartScript(id, name) })
+	return node, err
+}
+
+// StartMade starts the VM a cutover made and could not start, before it is
+// used as the new VM. The steps after a cutover follow in AfterAdopt.
+func (t *mbHostTarget) StartMade(ctx context.Context, plan *mbPlan, vm *mbVM, id string) error {
+	name := vm.Name
+	if vm.Leftover != nil && vm.Leftover.Name != "" {
+		name = vm.Leftover.Name
+	}
+	_, err := t.startNewVM(ctx, plan, vm, id, name)
+	return err
+}
+
+// DiagStart starts a new VM that is off after its cutover.
+func (t *mbHostTarget) DiagStart(ctx context.Context, plan *mbPlan, vm *mbVM, id string) error {
+	node, err := t.startNewVM(ctx, plan, vm, id, mbDiagVMName(vm))
+	if err != nil {
 		return err
 	}
 	// A fix-up that is done, or done by hand, is not run again.

@@ -550,3 +550,26 @@ func TestProductionNewSettingsForgetTheOldReason(t *testing.T) {
 		t.Fatalf("the reason of the old settings is still shown: %+v", holds)
 	}
 }
+
+// Lab fault 304: the banner still said that a copy waits for free space after
+// its server was cut over or taken out of the plan.
+func TestAWaitForSpaceEndsWithTheVMsPlan(t *testing.T) {
+	g := newPGGuard(defaultPGSettings())
+	fake := &mbFakeTarget{}
+	runner, now := mbTestRunner(t, fake)
+	runner.guard = g
+	plan, err := runner.Create("Wave 1", "vc", mbSettings{StartAt: now.Add(time.Hour), SyncMinutes: 30, Concurrency: 2}, mbVMs("app01"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	full := []pgVolume{{Key: "target:c", Label: "C:", Free: pgGiB, Capacity: 1000 * pgGiB, Target: true}}
+	if _, err := g.Admit("app01", full); err == nil || len(g.View().Holds) != 1 {
+		t.Fatal("the copy does not wait")
+	}
+	if err := runner.Remove(plan.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if holds := g.View().Holds; len(holds) != 0 {
+		t.Fatalf("still waits: %+v", holds)
+	}
+}
