@@ -458,6 +458,10 @@ func (app *application) openNativeWindow(address string) bool {
 		}()
 	}
 	screens.FixTool, screens.FixElevate = mv.OpenTool, restartAsAdmin
+	screens.FixHvAsk = func(host string) {
+		mv.OpenTool("servers")
+		jobs.AskHost(host)
+	}
 	// What's facts about this computer open the tool each names.
 	wizard.OpenFact = func(id string, admin bool) {
 		switch id {

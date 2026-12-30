@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -46,12 +47,12 @@ func TestRollBackWindowFollowsTheRecord(t *testing.T) {
 	if !strings.Contains(w.tick.Text, "APP01 is turned off and the original starts again") {
 		t.Error(w.tick.Text)
 	}
-	w.err.Text = "Another roll back runs."
+	w.err.Show(errors.New("Another roll back runs."))
 	now := &AfterCutover{}
 	now.Rollback.Records = []RBRecord{r}
 	w.news(now)
-	if w.err.Text != "" || !strings.Contains(w.tick.Text, "APP01 stays off and the original starts again") {
-		t.Errorf("%q %q", w.err.Text, w.tick.Text)
+	if !w.err.Hidden || !strings.Contains(w.tick.Text, "APP01 stays off and the original starts again") {
+		t.Errorf("%v %q", hbTexts(w.err), w.tick.Text)
 	}
 }
 

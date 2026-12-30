@@ -18,6 +18,9 @@ import (
 var (
 	FixTool    func(tool string)
 	FixElevate func()
+	// FixHvAsk opens the window that asks for a Hyper-V host's account (the
+	// page's hvask).
+	FixHvAsk func(host string)
 )
 
 // confirmSending turns a confirmation off while its request is under way:
@@ -89,6 +92,10 @@ func refusalOf(err error) (ui.UserMsg, refusalFix) {
 	}
 	switch fix.Action {
 	case "trust", "hvconnect":
+	case "hvask":
+		if FixHvAsk == nil {
+			fix.Label = ""
+		}
 	case "tool":
 		if FixTool == nil {
 			fix.Label = ""
@@ -152,6 +159,10 @@ func (r *refusalLine) Show(err error) {
 			done("")
 			r.close()
 			FixTool(tool)
+		case "hvask":
+			done("")
+			r.close()
+			FixHvAsk(fix.Host)
 		case "elevate":
 			done("")
 			FixElevate()

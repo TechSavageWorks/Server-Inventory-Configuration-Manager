@@ -167,7 +167,7 @@ type RBWindow struct {
 	go_     *ui.Button
 	tick    *ui.ConfirmTick
 	dc      *ui.Checkbox
-	err     *ui.Label
+	err     *refusalLine
 	// head, about and turnOff follow whether the new VM is off.
 	head, about *ui.Label
 	turnOff     *ui.Checkbox
@@ -305,8 +305,7 @@ func openRBWindow(h rbHost, r RBRecord) *RBWindow {
 	w.tick = ui.NewConfirmTick("", func(bool) { w.sync() })
 	typedAs(w.tick, r.Name, "")
 	w.tick.Hidden = h.confirmStyle == "none" || h.confirmStyle == "prompt"
-	w.err = ui.Text("", 12.5, ui.WeightNormal, ui.ToneBad)
-	w.err.Wrap = true
+	w.err = newRefusalLine(h.ctx, h.api, h.onUI, func() { w.dlg.Close() })
 	kids = append(kids, w.tick, w.err)
 	w.go_ = ui.PrimaryButton("Roll back", w.run)
 	cancel := ui.SecondaryButton("Cancel", "", func() {
@@ -389,7 +388,7 @@ func (w *RBWindow) news(a *AfterCutover) {
 		}
 	}
 	if w.wasBusy && !running {
-		w.err.Text = ""
+		w.err.Clear()
 	}
 	w.wasBusy = running
 	w.sync()
@@ -425,7 +424,10 @@ func (w *RBWindow) run() {
 	if w.go_.Disabled {
 		return
 	}
-	w.busy, w.err.Text = true, ""
+	w.busy = true
+	w.err.Clear()
+	// The host of the new VM is connected here when it isn't yet.
+	w.go_.Label = "Checking the hosts…"
 	w.sync()
 	body := map[string]any{"id": w.r.ID, "turnOff": w.o.TurnOff, "reconnect": w.o.Reconnect, "start": w.o.Start, "dcConfirmed": w.o.DCConfirmed, "confirm": w.r.Name}
 	api, name := w.j.api, w.r.Name
@@ -434,9 +436,9 @@ func (w *RBWindow) run() {
 		defer c()
 		err := api.Post(ctx, "/api/rollback/run", body, nil)
 		w.j.onUI(func() {
-			w.busy = false
+			w.busy, w.go_.Label = false, "Roll back"
 			if err != nil {
-				w.err.Text = err.Error()
+				w.err.Show(err)
 				w.sync()
 				return
 			}

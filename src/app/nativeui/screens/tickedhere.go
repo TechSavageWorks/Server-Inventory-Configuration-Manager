@@ -2,6 +2,8 @@ package screens
 
 import (
 	"strconv"
+	"strings"
+	"time"
 
 	ui "serverinventory/src/app/nativeui"
 )
@@ -38,12 +40,38 @@ type hvWaitLine struct {
 	open *ui.Button
 	wrap *ui.Box
 	dlg  *ui.Dialog
+	ask  func() // opens the window
+}
+
+// hvAskEvery and hvAskTries are how long the page's hvask looks for the host
+// among those that wait.
+var hvAskEvery = 300 * time.Millisecond
+
+const hvAskTries = 20
+
+// AskHost is hvask of the page: the window that asks for the account of a
+// Hyper-V host, once the application says that it waits for that host.
+func (j *Jobs) AskHost(host string) { j.askHost(host, hvAskTries) }
+
+func (j *Jobs) askHost(host string, left int) {
+	for _, h := range j.hvw.list {
+		if strings.EqualFold(h.Host, host) {
+			j.hvLine.ask()
+			return
+		}
+	}
+	if left--; left <= 0 {
+		j.answer("Connect to "+host+" in New migration, under Where.", true)
+		return
+	}
+	j.hvw.refresh(j.onUI)
+	time.AfterFunc(hvAskEvery, func() { j.onUI(func() { j.askHost(host, left) }) })
 }
 
 func newHvWaitLine(w *hvWaits, ctx func() *ui.Ctx) *hvWaitLine {
 	b := &hvWaitLine{text: ui.Text("", 13, ui.WeightBold, ui.ToneText)}
 	b.text.Wrap = true
-	b.open = ui.PrimaryButton("Connect…", func() {
+	b.ask = func() {
 		x := ctx()
 		if x == nil || b.dlg != nil {
 			return
@@ -52,7 +80,8 @@ func newHvWaitLine(w *hvWaits, ctx func() *ui.Ctx) *hvWaitLine {
 		d.OnClose = func() { b.dlg = nil }
 		b.dlg = d
 		d.Show(x)
-	})
+	}
+	b.open = ui.PrimaryButton("Connect…", b.ask)
 	row := ui.HBox(6, grow(b.text), b.open)
 	row.Align = ui.AlignCenter
 	b.Children = []ui.Widget{row}
