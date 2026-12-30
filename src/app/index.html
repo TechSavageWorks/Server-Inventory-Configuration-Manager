@@ -11892,6 +11892,23 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // window (inside the left rail on wide windows), so the workspace never moves. Plain news hides itself after a
   // while (not while the pointer or focus is on it); errors stay until Dismiss.
   var noticeTimer=null;
+  // focusKeep remembers which row or button of a list has the keyboard, for a
+  // list a poll draws again (a poll must never drop the focus). It returns
+  // what puts it back: the same button, else its row, else the row in its place.
+  // Never another button: a second Enter must not start something else.
+  function focusKeep(box,rowSel,rowKey){
+    var a=document.activeElement;if(!a||a===box||!box.contains(a)){return function(){};}
+    var sig=function(e){return Array.prototype.filter.call(e.attributes,function(x){return x.name.indexOf('data-')===0;}).map(function(x){return x.name+'='+x.value;}).sort().join('|')||trimText(e.textContent);};
+    var row=a.closest(rowSel),key=row?rowKey(row):'',nr=Array.prototype.indexOf.call(box.querySelectorAll(rowSel),row),self=row===a,want=self?'':sig(a),at=box.scrollTop;
+    return function(){
+      box.scrollTop=at;if(!row){return;}
+      var rows=box.querySelectorAll(rowSel),same=Array.prototype.filter.call(rows,function(r){return rowKey(r)===key;})[0],now=same||rows[Math.min(nr,rows.length-1)];if(!now){return;}
+      var to=null;
+      if(same&&!self){var all=Array.prototype.filter.call(now.querySelectorAll('button,input,select,a[href]'),function(e){return !e.disabled;});to=all.filter(function(e){return sig(e)===want;})[0];}
+      if(!to){to=now;if(now.tabIndex<0&&!now.hasAttribute('tabindex')){now.tabIndex=-1;}}
+      to.focus({preventScroll:true});
+    };
+  }
   function noticeAutoHide(on){clearTimeout(noticeTimer);noticeTimer=null;if(!on){return;}var nb=byId('appNotice'),wait=function(){noticeTimer=setTimeout(function(){if(nb.matches(':hover')||nb.contains(document.activeElement)){wait();return;}if(!nb.classList.contains('error')){nb.classList.add('hidden');}},9000);};wait();}
   function choices(){var inv=getCheckedValues('input[data-inventory]'),days=Number(byId('eventDays').value);if(inv.indexOf('EventLogs')<0&&(!Number.isInteger(days)||days<1||days>365)){days=30;}return {outputRoot:byId('outputPath').value.trim(),inventoryCategories:inv,exportCategories:getCheckedValues('input[data-export]'),eventLogDays:days,aclExportTimeoutSeconds:Number(byId('aclExportTimeout').value),includeSensitive:byId('includeSensitive').checked,migrationBundle:byId('migrationBundle').checked,bundleWebContent:byId('bundleWebContent').checked,bundleContentLimitGB:Number(byId('bundleContentLimit').value)};}
   function markChoicesDirty(){var invalid=document.querySelectorAll('#configBody [aria-invalid]');for(var i=0;i<invalid.length;i++){invalid[i].removeAttribute('aria-invalid');}preferencesDirty=true;byId('preferencesStatus').textContent='Unsaved choices';updateRevertButton();}
@@ -36614,10 +36631,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     bar.classList.toggle('hidden',!(asFilter||asMethodFilter||asText||custFilterValue||asPlanPick));
     renderAsCustomers(sum);
     renderAsSelectBy(rows);
-    var body=byId('asRows'),fa=document.activeElement,fk=fa&&fa.matches&&fa.matches('#asRows tr[data-dp-id]')?fa.getAttribute('data-dp-id'):'';body.textContent='';
+    var body=byId('asRows'),keep=focusKeep(body,'tr',function(r){return r.hasAttribute('data-dp-id')?'r'+r.getAttribute('data-dp-id'):'p'+r.getAttribute('data-as-plan');});body.textContent='';
     asDrawGrouped(body,shown,sum);
-    // A redraw keeps the keyboard on the row it was on (a poll must never drop the focus).
-    if(fk){var ft=Array.prototype.filter.call(body.querySelectorAll('tr[data-dp-id]'),function(t){return t.getAttribute('data-dp-id')===fk;})[0];if(ft){if(!ft.hasAttribute('tabindex')){ft.tabIndex=-1;}ft.focus({preventScroll:true});}}
+    keep();
     asPaneRender(shown);
     asPaneHead(shown);
     sdFixesRender(rows);sdServersRender(rows);
@@ -38044,6 +38060,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(pillText){pillText.textContent=summary;}
     pill.classList.toggle('is-attn',act.attention>0);
     if(popTitle){popTitle.textContent='Moving now'+(custFilterValue?' for '+custFilterText():'');}
+    var popKeep=focusKeep(popList,'.act-pop-item',function(b){return b.getAttribute('data-act-filter')||b.querySelector('.act-pop-name').textContent;});
     popList.textContent='';
     act.items.forEach(function(it){
       var b=el('button','act-pop-item');
@@ -38067,6 +38084,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       b.addEventListener('click',function(){setActivityPopOpen(false);it.run();});
       popList.appendChild(b);
     });
+    popKeep();
   }
 
   // Only saved notification settings and delivery results belong on the bell.
