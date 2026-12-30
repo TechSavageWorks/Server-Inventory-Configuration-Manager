@@ -25,7 +25,7 @@ func TestRollBackThatDoesNotKnow(t *testing.T) {
 	if opened != 1 || checked != 1 || !strings.Contains(hbTexts(box), "This server may be down: the roll back did not finish") || !strings.Contains(hbTexts(box), "HV02 did not answer.") {
 		t.Error(opened, checked, hbTexts(box))
 	}
-	if b := findButton(rbUnsureBox(r, true, nil, nil), "Checking the new VM…"); b == nil || !b.Disabled {
+	if b := findButton(rbUnsureBox(r, true, nil, nil), "Checking the VMs…"); b == nil || !b.Disabled {
 		t.Error("does not say that it reads")
 	}
 	if tone, head, short := acHead(nil, "Hyper-V", nil, &r); tone != "danger" || short != "Server may be down" || head != "The roll back did not finish: this server may be down." {

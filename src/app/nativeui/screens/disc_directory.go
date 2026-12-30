@@ -327,6 +327,7 @@ type Directory struct {
 	tree *dxTree
 
 	errLine           *ui.Label
+	answered          bool // the sources were read once
 	tiles             *StatTiles
 	addAD, addEx, add *ui.Button
 	mode              *ui.SegSwitch
@@ -422,6 +423,10 @@ func (d *Directory) Start() {
 		return
 	}
 	d.stop = make(chan struct{})
+	if !d.answered {
+		// A slow first answer leaves no empty space.
+		d.show("", false)
+	}
 	discLoop(d.stop, func() time.Duration {
 		if d.fast.Load() {
 			return 1500 * time.Millisecond
@@ -468,7 +473,7 @@ func (d *Directory) apply(rows []DxSource) {
 			rows[i].LastRead = ""
 		}
 	}
-	d.rows = rows
+	d.rows, d.answered = rows, true
 	d.render()
 	d.tree.sourcesChanged()
 }
@@ -681,6 +686,8 @@ func paintWorkCell(x *ui.Ctx, c ui.Canvas, cell ui.Rect, label, bits string, pct
 	paintStack(x, c, workStack(label, bits, pct), false, cell)
 }
 
+const dxReading = "Reading the saved sources…"
+
 const dxEmpty = "Pick a source in the list to see what was found."
 
 // show is dxShow.
@@ -694,7 +701,11 @@ func (d *Directory) show(key string, byHand bool) {
 	d.pane.SetTools()
 	if !ok {
 		d.pane.SetHead("Nothing selected", "")
-		d.body.Children = []ui.Widget{dpEmpty(dxEmpty)}
+		text := dxEmpty
+		if !d.answered {
+			text = dxReading
+		}
+		d.body.Children = []ui.Widget{dpEmpty(text)}
 		return
 	}
 	now := d.Now()

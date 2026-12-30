@@ -86,6 +86,9 @@ func (a *AfterCutover) runsNow(name string) bool {
 // RBOptions is rbOptions.
 type RBOptions struct{ TurnOff, Reconnect, Start, DCConfirmed bool }
 
+// newOff is rbNewOff: an earlier try already turned the new VM off.
+func (r RBRecord) newOff() bool { return r.State == "partial" }
+
 // RBPlannedSteps is rbPlannedSteps: what Roll back does, in order.
 func RBPlannedSteps(r RBRecord, o RBOptions) []string {
 	name := r.New.Name
@@ -102,7 +105,13 @@ func RBPlannedSteps(r RBRecord, o RBOptions) []string {
 		where = "on " + r.New.Host
 	}
 	var steps []string
-	if r.New.Kind == "platform" {
+	if r.newOff() {
+		rest := ", disconnected and not set to start with the host. It is not deleted."
+		if r.New.Kind == "platform" {
+			rest = "."
+		}
+		steps = append(steps, "Check that the new VM "+name+" is still off "+where+rest)
+	} else if r.New.Kind == "platform" {
 		steps = append(steps, "Turn the new VM "+name+" off "+where+".")
 	} else {
 		off := ""
@@ -146,20 +155,22 @@ func RBPlannedSteps(r RBRecord, o RBOptions) []string {
 
 // RBWindow is #rbDialog.
 type RBWindow struct {
-	j     rbHost
-	r     RBRecord
-	o     RBOptions
-	busy  bool
-	dlg   *ui.Dialog
-	steps *ui.Box
-	sign  *ui.Box
-	go_   *ui.Button
-	tick  *ui.ConfirmTick
-	dc    *ui.Checkbox
-	err   *ui.Label
-	user  *ui.TextField
-	pass  *ui.TextField
-	sayIn *ui.Label
+	j    rbHost
+	r    RBRecord
+	o    RBOptions
+	busy bool
+	// wasBusy is rbWasBusy: a roll back ran at the last reading.
+	wasBusy bool
+	dlg     *ui.Dialog
+	steps   *ui.Box
+	sign    *ui.Box
+	go_     *ui.Button
+	tick    *ui.ConfirmTick
+	dc      *ui.Checkbox
+	err     *ui.Label
+	user    *ui.TextField
+	pass    *ui.TextField
+	sayIn   *ui.Label
 }
 
 func cfmSame(a, b string) bool {
@@ -242,11 +253,13 @@ func (j *Jobs) openRollback(id string) *RBWindow {
 func openRBWindow(h rbHost, r RBRecord) *RBWindow {
 	w := &RBWindow{j: h, r: r, o: RBOptions{TurnOff: true, Reconnect: true, Start: true}}
 	newVM := "migrated VM will be shut down"
-	if r.State == "partial" {
+	about := "Shuts down and disconnects the new VM first, then restores the original server's name and adapters only after the new VM is confirmed off."
+	if r.newOff() {
 		newVM = "the migrated VM is already off"
+		about = "Checks that the new VM is still off and disconnected, then finishes what the last try left undone on the original server."
 	}
 	banner := ui.VBox(4, ui.Text("Roll back to the original server — "+newVM, 13, ui.WeightBold, ui.ToneBad),
-		formHelp("Shuts down and disconnects the new VM first, then restores the original server's name and adapters only after the new VM is confirmed off."))
+		formHelp(about))
 	kids := []ui.Widget{&NoteBox{Node: ui.Node{Children: []ui.Widget{banner}}, Fill: ui.Hex("#fdeeee"), Line: ui.Hex("#f3c4bd"), Pad: ui.Insets{Top: 8, Right: 12, Bottom: 8, Left: 12}}}
 	if r.DataWarning != "" {
 		kids = append(kids, &NoteBox{Node: ui.Node{Children: []ui.Widget{formHelp(r.DataWarning)}}, Fill: ui.Hex("#fff9ea"), Line: ui.Hex("#f0cf8a"), Pad: ui.Insets{Top: 8, Right: 12, Bottom: 8, Left: 12}})
@@ -307,6 +320,7 @@ func openRBWindow(h rbHost, r RBRecord) *RBWindow {
 	w.dlg.UseCloseText("Close")
 	w.dlg.BodyMaxH = func(h float64) float64 { return h - 160 }
 	w.dlg.Show(h.ctx)
+	w.news(h.after())
 	w.sync()
 	return w
 }
@@ -325,7 +339,11 @@ func (w *RBWindow) sync() {
 	if !w.o.Start || w.r.Source.Kind == "other" {
 		old = "stays off until I start it myself"
 	}
-	w.tick.Text = "I understand the new " + w.r.Name + " is turned off and the original " + old + "; changes made on the new one since the cutover stay on it"
+	new := " is turned off"
+	if w.r.newOff() {
+		new = " stays off"
+	}
+	w.tick.Text = "I understand the new " + w.r.Name + new + " and the original " + old + "; changes made on the new one since the cutover stay on it"
 	sign := w.needsSignIn()
 	w.sign.Hidden = !sign
 	ok := w.j.confirmStyle == "none" || w.j.confirmStyle == "prompt" || w.tick.Checked
@@ -345,6 +363,28 @@ func (w *RBWindow) sync() {
 		w.go_.Tooltip = ""
 	}
 	w.j.relayout()
+}
+
+// news is what the page's state brings an open window: its record as it is
+// now. A refusal because another roll back ran goes once that one has ended.
+func (w *RBWindow) news(a *AfterCutover) {
+	if w == nil || a == nil || w.busy {
+		return
+	}
+	running := false
+	for _, r := range a.Rollback.Records {
+		if r.State == "running" {
+			running = true
+		}
+		if r.ID == w.r.ID {
+			w.r = r
+		}
+	}
+	if w.wasBusy && !running {
+		w.err.Text = ""
+	}
+	w.wasBusy = running
+	w.sync()
 }
 
 func (w *RBWindow) signIn() {

@@ -695,6 +695,7 @@ func (j *Jobs) load() {
 		j.hvw.refresh(j.Post)
 		if rxErr == nil {
 			j.rx, j.after = rx, after
+			j.rbWin.news(after)
 			if after != nil {
 				j.cpb.sync(after.Checkpoints, j.Now())
 			}

@@ -12,7 +12,8 @@ import (
 // so the server may be down (rule 648; rbUnsure in rollback_unsure.go).
 
 func rbUnsure(r *RBRecord) bool {
-	return r != nil && r.State == "failed" && strings.Contains(r.Message, "It isn't known whether the new VM is off")
+	return r != nil && r.State == "failed" && (strings.Contains(r.Message, "It isn't known whether the new VM is off") ||
+		strings.HasPrefix(r.Message, "The application closed while this roll back ran"))
 }
 
 // waitButton shows b as reading until the answer comes.
@@ -37,9 +38,9 @@ func rbUnsureBox(r RBRecord, reading bool, again, check func()) ui.Widget {
 	a := ui.PrimaryButton(againText, again)
 	a.Tooltip = "Start the original " + r.Source.Name + " again once the new VM is off"
 	c := ui.SecondaryButton("Check now", "", check)
-	c.Tooltip = "Reads the new VM on its host again; nothing is changed"
+	c.Tooltip = "Reads the VMs on their hosts again; nothing is changed"
 	if reading {
-		waitButton(c, "Checking the new VM…", "Reading the new VM on its host. A host that does not answer can take a minute.")
+		waitButton(c, "Checking the VMs…", "Reading the VMs on their hosts. A host that does not answer can take a minute.")
 	}
 	return rbPart("#fff4f3", "#f1b3ad", append(kids, stateRow(a, c))...)
 }

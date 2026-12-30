@@ -44,6 +44,7 @@ type RollbackView struct {
 	note  string
 	// reads are the roll backs whose new VM is read again (rbReads).
 	reads  map[string]bool
+	win    *RBWindow // the last opened
 	sortBy string
 	guides []rbGuide
 	guide  string
@@ -238,6 +239,7 @@ func (v *RollbackView) load() {
 			a := out.VMware.AfterCutover
 			a.ConfirmStyle = out.UI.ConfirmStyle
 			v.after = &a
+			v.win.news(&a)
 			v.err = ""
 			if a.Rollback.Error != "" {
 				v.err = "The rollback records could not be read: " + a.Rollback.Error
@@ -920,7 +922,8 @@ func (v *RollbackView) open(id string) *RBWindow {
 				})
 			})
 		}}
-	return openRBWindow(h, r)
+	v.win = openRBWindow(h, r)
+	return v.win
 }
 
 // saveSort and loadSort keep Sort by (tsSet('own:rb')).
