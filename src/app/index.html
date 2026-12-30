@@ -12334,6 +12334,15 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     elevate:function(f,done){restartAsAdmin(done);},
     trust:function(f,done){trustAsk(f.server,done);},
     tool:function(f,done){showTool(f.tool||'environment');done(null,true);},
+    // A host that needs an account: the window that the plans use for it.
+    hvask:function(f,done){
+      done(null,true);if(typeof rbCloseDialog==='function'){rbCloseDialog();}showTool('servers');
+      var left=20,look=function(){
+        var h=(vmwareState()||{}).hvRemote||{},there=vmArr(h.waiting).some(function(w){return w.host.toLowerCase()===String(f.host).toLowerCase();});
+        if(there){renderHvWaits();actShow(byId('asHvDialog'),true);return;}
+        if(--left>0){setTimeout(look,300);}else{notice('Connect to '+f.host+' in New migration, under Where.',true);}
+      };look();
+    },
     hvconnect:function(f,done){
       request('POST','/api/hvremote/connect',{host:f.host,user:'',password:''},function(err){
         if(err){done(err);return;}
@@ -18320,7 +18329,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var r=rbDialogRec;if(!r||byId('rbDialogGo').disabled){return;}
     var body=rbOptions();body.id=r.id;body.confirm=cfmStyle()==='typed'?trimText(byId('rbConfirmInput').value):r.name;
     rbBusy=true;rbSyncDialog();byId('rbDialogError').classList.add('hidden');
-    request('POST','/api/rollback/run',body,function(err){rbBusy=false;if(err){var box=byId('rbDialogError');box.textContent=err;box.classList.remove('hidden');rbSyncDialog();return;}rbCloseDialog();vaOpenRollback(r.id);notice('Rolling '+r.name+' back. Each step shows in Roll back as it happens.');});
+    byId('rbDialogGo').textContent='Checking the hosts\u2026';request('POST','/api/rollback/run',body,function(err,data){rbBusy=false;byId('rbDialogGo').textContent='Roll back';if(err){var box=byId('rbDialogError');box.textContent='';box.appendChild(msgLine(data&&data.error?data:err));box.classList.remove('hidden');rbSyncDialog();return;}rbCloseDialog();vaOpenRollback(r.id);notice('Rolling '+r.name+' back. Each step shows in Roll back as it happens.');});
   });
   document.addEventListener('click',function(e){
     var t=e.target.closest&&e.target.closest('[data-rb-open],[data-rb-stop],[data-rb-log]');if(!t){return;}

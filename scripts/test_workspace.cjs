@@ -822,6 +822,7 @@ async function fixture(browser,old=false){
    const action=url.pathname.slice('/api/rollback/'.length);
    if(action==='guides'){send(200,{ok:true,guides:[{id:'movevms',title:'Move VMs, Migration plans and New migration (VMware or Hyper-V to Hyper-V)',automatic:'yes',covers:'VMware and Hyper-V VMs moved to Hyper-V.',steps:['Use Roll back beside the VM below.'],warnings:['Anything written on the new machine since the cutover is not on the old one.']},{id:'shares',title:'Move file shares',automatic:'partly',covers:'Shares moved to a new file server.',steps:['In Move file shares, use Undo read-only on the old server.','Point users back to the old server.'],warnings:[]}]});return;}
    let body='';for await(const chunk of req)body+=chunk;const data=JSON.parse(body||'{}');rollbackCalls.push({action,body:data});
+   if(action==='run'&&state.rbAnswer){send(400,state.rbAnswer);return;}
    if(action==='run'){const rb=state.vmware.rollback,r=rb&&rb.records.find(x=>x.id===data.id);if(r&&r.dc&&!data.dcConfirmed){send(400,{ok:false,error:'Tick the box to confirm you understand the domain controller warning.'});return;}if(r){r.state='running';rb.running=r.id;rb.serial++;}send(202,{ok:true});return;}
    send(200,{ok:true});return;
   }
@@ -11824,6 +11825,14 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert((await f.page.locator('#rbDialogSteps li').first().textContent()).includes('on HV02'));
   await f.page.locator('#rbDialogCancel').click();assert(!(await f.page.evaluate(()=>document.querySelector('#rbDialog').open)));
   assert.equal(f.rollbackCalls.filter(c=>c.action==='run').length,1);
+  // The new VM's host needs an account: the window says it with a button that opens the account's window (fault 300).
+  f.state.rbAnswer={ok:false,error:'DC01 runs on HV02, which is not connected. Connect to hv02.example.com with the account you used last time, then try again.',say:'DC01 runs on HV02, which is not connected.',do:'Connect to hv02.example.com with the account you used last time, then try again.',fix:{label:'Connect to hv02.example.com',action:'hvask',host:'hv02.example.com'}};
+  f.state.vmware.hvRemote={connected:false,serial:7,waiting:[{host:'hv02.example.com',user:'EXAMPLE\\admin',text:'Connect to the Hyper-V host hv02.example.com below.'}]};
+  await f.page.locator('[data-rb-item="r2"] [data-rb-open]').click();await f.page.waitForFunction(()=>document.querySelector('#rbDialog').open);
+  await f.page.locator('#rbConfirmInput').fill('DC01');await f.page.locator('#rbDCTick').check();await f.page.locator('#rbDialogGo').click();
+  await f.page.locator('#rbDialogError [data-msg-fix="hvask"]').click();
+  await f.page.waitForFunction(()=>!document.querySelector('#rbDialog').open&&document.querySelector('#asHvDialog').open&&/hv02\.example\.com/.test(document.querySelector('#asHvConnect').textContent),null,{timeout:15000});
+  assert.equal(await f.page.locator('#asHvConnect input[type=password]').count(),1);
   assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('All jobs and servers shows the same live step as the plan row (a rolled-back VM checking its copies, a round taking its snapshot), keeps a filtered row in view when its state moves on, and says when the filter hides work that runs now',async()=>{const f=await fixture(browser);try{

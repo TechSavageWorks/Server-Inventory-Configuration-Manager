@@ -35,8 +35,8 @@ const (
 	// displayName is the name people see.
 	appName            = "Server Inventory Configuration Manager"
 	displayName        = "Server Inventory and Migration Manager"
-	appVersion         = "3.6.155"
-	collectorVersion   = "3.6.155"
+	appVersion         = "3.6.156"
+	collectorVersion   = "3.6.156"
 	applicationPageCSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-src 'self' blob:"
 	maximumCollectors  = 49
 
@@ -356,6 +356,8 @@ type application struct {
 	hvRemote    hvRemoteRuntime
 	// hvBeside are the other Hyper-V hosts plans use (hvremote_hosts.go).
 	hvBeside map[string]*hvRemoteRuntime
+	// hvAsked are hosts whose account a roll back or fix-up asked for.
+	hvAsked map[string]string
 	// hvAuto is what connecting plans' Hyper-V hosts again by themselves
 	// did, per host (lower case); hvRemoteLast keeps each host's last
 	// account name (hvremote_auto.go).
