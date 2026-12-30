@@ -2,7 +2,6 @@ package screens
 
 import (
 	"context"
-	"fmt"
 	"math"
 	"strings"
 	"time"
@@ -101,7 +100,7 @@ func nrpBytes(n *float64) string {
 		v /= 1024
 		i++
 	}
-	s := fmt.Sprintf("%.1f", v)
+	s := fixed(v, 1)
 	s = strings.TrimSuffix(s, ".0")
 	return s + " " + units[i]
 }

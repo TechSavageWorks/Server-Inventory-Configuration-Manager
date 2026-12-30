@@ -78,9 +78,9 @@ func bwBits(n float64) string {
 	case i == 0:
 		return fmt.Sprintf("%d %s", int64(math.Round(n)), u[i])
 	case n >= 100:
-		return fmt.Sprintf("%.0f %s", n, u[i])
+		return fixed(n, 0) + " " + u[i]
 	}
-	return fmt.Sprintf("%.1f %s", n, u[i])
+	return fixed(n, 1) + " " + u[i]
 }
 
 // bwNiceTop is bwNiceTop: the graph's top in Mbit/s, a 1-1.5-2-2.5-3-4-5-

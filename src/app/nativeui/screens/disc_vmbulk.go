@@ -876,7 +876,7 @@ func (v *vmInv) vaActs(vm jv) []vmAct {
 	}
 	if rb != nil && rb.State != "done" && rb.State != "running" && !half {
 		id := rb.ID
-		out = append(out, vmAct{label: rbLabel(rb), tip: "Turn the new VM off and start the original " + rb.Source.Name + " again", group: "This VM", fn: func() { s.Jobs.openRollback(id) }})
+		out = append(out, vmAct{label: rbLabel(rb), tip: "Turn the new VM off and start the original " + rb.Source.Name + " again", group: "This VM", danger: true, fn: func() { s.Jobs.openRollback(id) }})
 	}
 	if pv != nil && moved == nil && s.OpenJobs != nil {
 		pid, pname, key := plan.s("id"), plan.s("name"), "plan:"+plan.s("id")+"|"+pv.s("id")

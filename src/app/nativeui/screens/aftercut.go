@@ -245,7 +245,7 @@ func rcMBText(mb int64) string {
 	if mb%1024 == 0 {
 		return fmt.Sprintf("%d GB", mb/1024)
 	}
-	return fmt.Sprintf("%.1f GB", float64(mb)/1024)
+	return fixed(float64(mb)/1024, 1) + " GB"
 }
 
 // acCtx is acPanel's c for a plan VM.

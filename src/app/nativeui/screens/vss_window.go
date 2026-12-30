@@ -298,7 +298,7 @@ func (w *VSSWindow) seed(reset bool) {
 			if s <= 0 {
 				s = 536870912
 			}
-			w.custom[k] = strconv.FormatFloat(float64(s)/1073741824, 'f', 1, 64)
+			w.custom[k] = fixed(float64(s)/1073741824, 1)
 		}
 		if _, ok := w.tasks[k]; !ok {
 			w.tasks[k] = v.EnableSchedule && !hasSched

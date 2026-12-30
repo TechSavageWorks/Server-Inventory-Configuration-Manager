@@ -540,7 +540,7 @@ func cnBytes(n int64) string {
 		return strconv.FormatInt(n, 10) + " bytes"
 	}
 	if v >= 100 {
-		return strconv.FormatFloat(v, 'f', 0, 64) + " " + units[i]
+		return fixed(v, 0) + " " + units[i]
 	}
-	return strconv.FormatFloat(v, 'f', 1, 64) + " " + units[i]
+	return fixed(v, 1) + " " + units[i]
 }

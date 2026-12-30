@@ -43,9 +43,9 @@ func BytesShort(v float64) string {
 	case i == 0:
 		return fmt.Sprintf("%d %s", int(math.Round(v)), units[i])
 	case v >= 100:
-		return fmt.Sprintf("%.0f %s", v, units[i])
+		return fixed(v, 0) + " " + units[i]
 	}
-	return fmt.Sprintf("%.1f %s", v, units[i])
+	return fixed(v, 1) + " " + units[i]
 }
 
 // XferDuration is xferDuration.

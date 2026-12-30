@@ -140,7 +140,7 @@ func updBytes(n int64) string {
 	if n < 1048576 {
 		return fmt.Sprintf("%d KB", int64(math.Round(float64(n)/1024)))
 	}
-	return fmt.Sprintf("%.1f MB", float64(n)/1048576)
+	return fixed(float64(n)/1048576, 1) + " MB"
 }
 
 func updClock(ms int64, seconds bool) string {

@@ -3,7 +3,6 @@ package screens
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"math"
 	"net/url"
 	"strings"
@@ -27,11 +26,11 @@ func formatBytesShort(v float64) string {
 	}
 	switch {
 	case i == 0:
-		return fmt.Sprintf("%.0f %s", v, units[i])
+		return fixed(v, 0) + " " + units[i]
 	case v >= 100:
-		return fmt.Sprintf("%.0f %s", v, units[i])
+		return fixed(v, 0) + " " + units[i]
 	}
-	return fmt.Sprintf("%.1f %s", v, units[i])
+	return fixed(v, 1) + " " + units[i]
 }
 
 // discTime is mpTime: local 12-hour time with the date (rule 148).

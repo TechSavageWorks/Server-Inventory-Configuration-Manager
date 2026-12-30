@@ -121,9 +121,9 @@ func rpAge(sec float64) string {
 	case s < 7200:
 		return fmt.Sprintf("%d minutes", int(math.Round(s/60)))
 	case s < 172800:
-		return fmt.Sprintf("%.1f hours", s/3600)
+		return fixed(s/3600, 1) + " hours"
 	}
-	return fmt.Sprintf("%.1f days", s/86400)
+	return fixed(s/86400, 1) + " days"
 }
 
 // formatCount is the page's formatCount (thousands commas).

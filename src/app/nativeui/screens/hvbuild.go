@@ -1360,7 +1360,7 @@ func hbSpeedText(mb float64) string {
 		if g == float64(int(g)) {
 			return fmt.Sprintf("%d Gbps", int(g))
 		}
-		return fmt.Sprintf("%.1f Gbps", g)
+		return fixed(g, 1) + " Gbps"
 	}
 	return fmt.Sprintf("%d Mbps", int(mb))
 }

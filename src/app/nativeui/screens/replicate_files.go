@@ -714,7 +714,7 @@ func vsCopiedBefore(p VSPair) bool {
 	return (p.LastPass != "" && !strings.HasPrefix(p.LastPass, "0001-")) || p.Bytes > 0
 }
 
-func gbText(n int64) string { return strconv.FormatFloat(float64(n)/1073741824, 'f', 1, 64) + " GB" }
+func gbText(n int64) string { return fixed(float64(n)/1073741824, 1) + " GB" }
 
 var growLetterRe = regexp.MustCompile(`(?i)^[a-z]:[\\/]?$`)
 var growSysRe = regexp.MustCompile(`(?i)^[a-z]:[\\/]`)

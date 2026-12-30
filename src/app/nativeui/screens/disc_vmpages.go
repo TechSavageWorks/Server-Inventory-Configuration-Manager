@@ -1461,9 +1461,9 @@ func vmCounted(m map[string]int, n int) string {
 func hvuGHz(mhz float64) string {
 	g := mhz / 1000
 	if g >= 100 {
-		return fmt.Sprintf("%.1f GHz", g)
+		return fixed(g, 1) + " GHz"
 	}
-	return fmt.Sprintf("%.1f GHz", g)
+	return fixed(g, 1) + " GHz"
 }
 
 func (p *vmPg) hardwareCard(g *vmCardsW, hosts []*vmHostN) {

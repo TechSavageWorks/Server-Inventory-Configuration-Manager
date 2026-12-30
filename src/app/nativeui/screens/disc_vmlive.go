@@ -309,9 +309,9 @@ func vmLiveBits(bps float64) string {
 	case i == 0:
 		return fmt.Sprintf("%d %s", int(math.Round(n)), u[i])
 	case n >= 100:
-		return fmt.Sprintf("%.0f %s", n, u[i])
+		return fixed(n, 0) + " " + u[i]
 	}
-	return fmt.Sprintf("%.1f %s", n, u[i])
+	return fixed(n, 1) + " " + u[i]
 }
 
 // vmLiveRate is hvuRate.
@@ -334,7 +334,7 @@ func vmLiveUptime(sec float64) string {
 }
 
 // vmLiveGHz is hvuGHz.
-func vmLiveGHz(mhz float64) string { return fmt.Sprintf("%.1f GHz", mhz/1000) }
+func vmLiveGHz(mhz float64) string { return fixed(mhz/1000, 1) + " GHz" }
 
 // liveClock is hvuClock: local time with seconds (rule 148).
 func (s *VmPlatforms) liveClock(ts string) string {
@@ -636,7 +636,7 @@ func vmLiveRatio(a, b float64) string {
 	if v == math.Trunc(v) {
 		return fmt.Sprintf("%d", int(v))
 	}
-	return fmt.Sprintf("%.1f", v)
+	return fixed(v, 1)
 }
 
 // ---- The Utilization tab (renderHvUtilization, hvuDraw).
@@ -1288,7 +1288,7 @@ func (s *VmPlatforms) dsCell(x jv) ui.Widget {
 // vmLiveReady is hvuReadyText.
 func vmLiveReady(p float64) string {
 	if p < 10 {
-		return fmt.Sprintf("%.1f%%", p)
+		return fixed(p, 1) + "%"
 	}
 	return fmt.Sprintf("%d%%", int(math.Round(p)))
 }

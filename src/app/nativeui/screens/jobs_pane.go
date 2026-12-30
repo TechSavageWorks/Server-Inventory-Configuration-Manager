@@ -419,7 +419,9 @@ func (j *Jobs) arrange(list []paneTask) {
 	t.Head, t.Primary, t.Groups, t.Danger, t.Also = nextStep, nil, nil, nil, nil
 	t.Hidden = len(list) == 0 // no Tasks column without tasks
 	sort.SliceStable(list, func(a, b int) bool { return list[a].order < list[b].order })
-	danger := func(p paneTask) bool { return dpDestructive.MatchString(p.Text) || p.Text == "Roll back…" }
+	danger := func(p paneTask) bool {
+		return dpDestructive.MatchString(p.Text) || p.Text == "Roll back…" || p.Text == againText
+	}
 	for i := range list {
 		if list[i].Icon == "" {
 			if list[i].Icon = ui.IconFor(list[i].Text); list[i].Icon == "" {

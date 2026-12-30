@@ -701,7 +701,7 @@ func (p *VmPlan) renderSizing() {
 	head.Align = ui.AlignCenter
 	p.sizingBox.Children = append(p.sizingBox.Children, head)
 	if s.b("configured") {
-		l := vmText("On "+vmPlural(s.i("usableNodes"), "usable node")+": "+strconv.FormatFloat(s.n("vcpuPerCore"), 'f', 1, 64)+" vCPU per core, memory "+strconv.Itoa(int(math.Round(s.n("memoryPercent"))))+"% used, storage "+strconv.Itoa(int(math.Round(s.n("storagePercent"))))+"% used ("+strconv.Itoa(int(math.Round(s.n("provisionedPercent"))))+"% if every disk fills).", 12, ui.WeightNormal, ui.ToneText)
+		l := vmText("On "+vmPlural(s.i("usableNodes"), "usable node")+": "+fixed(s.n("vcpuPerCore"), 1)+" vCPU per core, memory "+strconv.Itoa(int(math.Round(s.n("memoryPercent"))))+"% used, storage "+strconv.Itoa(int(math.Round(s.n("storagePercent"))))+"% used ("+strconv.Itoa(int(math.Round(s.n("provisionedPercent"))))+"% if every disk fills).", 12, ui.WeightNormal, ui.ToneText)
 		inked(l, "#334156")
 		l.Wrap = true
 		p.sizingBox.Children = append(p.sizingBox.Children, l)

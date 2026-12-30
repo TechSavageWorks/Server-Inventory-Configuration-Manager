@@ -605,9 +605,9 @@ func ncSize(b float64) string {
 		return fmt.Sprintf("%g %s", b, u[i])
 	}
 	if b >= 100 {
-		return fmt.Sprintf("%.0f %s", b, u[i])
+		return fixed(b, 0) + " " + u[i]
 	}
-	return fmt.Sprintf("%.1f %s", b, u[i])
+	return fixed(b, 1) + " " + u[i]
 }
 
 func (c *hbConn) groupsLink(host string, snap, an map[string]any) ui.Widget {

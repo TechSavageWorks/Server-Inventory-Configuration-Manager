@@ -130,7 +130,7 @@ type BhPermRec struct {
 }
 
 // BhGB is bhGB.
-func BhGB(n float64) string { return strconv.FormatFloat(n/1073741824, 'f', 1, 64) + " GB" }
+func BhGB(n float64) string { return fixed(n/1073741824, 1) + " GB" }
 
 // BhServers is bhServers: the copies grouped by round, one server each.
 func BhServers(copies []FvCopy) [][]FvCopy {
