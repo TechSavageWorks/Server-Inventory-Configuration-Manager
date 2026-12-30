@@ -331,6 +331,9 @@ func (a *application) handleRollback(response http.ResponseWriter, request *http
 				a.rbRefresh()
 				a.tcAfterRollback(ended.New.ID, log)
 			}
+			if ended.New.Kind == "hyperv" && ended.New.ID != "" && (unsure || ended.State == rbStatePartial) {
+				a.tcAfterHalfRollback(ended.New.ID)
+			}
 			ended.LogPath = logPath
 			if file != nil {
 				file.Close()
@@ -635,6 +638,14 @@ func (a *application) rbReadAnswer(ctx context.Context, rec *rbRecord) (string, 
 	return rbAnswerOf(state.PowerState, state.Heartbeat), nil
 }
 
+// rbLogLater writes what was found after a roll back's own log was closed into
+// that log too, not only into the VM's.
+func (a *application) rbLogLater(rec rbRecord, text string) {
+	text = vmLogBare(text)
+	a.vmwareLogFor(rec.Name, "Roll back %s: %s", rec.Name, text)
+	rbAppendLog(rec.LogPath, text, time.Now())
+}
+
 // rbWatchAnswer looks whether the system of a rolled back old VM answers and
 // says so on the roll back and in its plan (rollback_answer.go).
 func (a *application) rbWatchAnswer(rec rbRecord) {
@@ -650,7 +661,7 @@ func (a *application) rbWatchAnswer(rec rbRecord) {
 		if err != nil {
 			return false
 		}
-		a.vmwareLogFor(rec.Name, "Roll back %s: %s.", rec.Name, rbOldVMNow(saved.Message))
+		a.rbLogLater(saved, rbOldVMNow(saved.Message)+".")
 		if runner, _ := a.mbRunner(); runner != nil && saved.Plan != "" {
 			runner.SetRollbackMessage(saved.Plan, saved.New.ID, saved.Message)
 		}
@@ -714,7 +725,10 @@ func (a *application) rbSettle(rec *rbRecord) (bool, error) {
 		defer func() { go a.rbWatchAnswer(saved) }()
 	}
 	if saved.New.Kind == "hyperv" && saved.State == rbStateDone {
-		a.tcAfterRollback(saved.New.ID, func(text string) { a.vmwareLogFor(saved.Name, "Roll back %s: %s", saved.Name, text) })
+		a.tcAfterRollback(saved.New.ID, func(text string) { a.rbLogLater(saved, text) })
+	}
+	if saved.New.Kind == "hyperv" && saved.State == rbStatePartial {
+		a.tcAfterHalfRollback(saved.New.ID)
 	}
 	if saved.New.Kind == "hyperv" {
 		if state == "off" {
@@ -723,10 +737,13 @@ func (a *application) rbSettle(rec *rbRecord) (bool, error) {
 			a.fixups.Release(saved.New.ID, true)
 		}
 	}
-	a.vmwareLogFor(saved.Name, "Roll back %s: %s", saved.Name, saved.Message)
+	a.rbLogLater(saved, saved.Message)
 	if mbRollbackMarks(saved) {
 		if runner, _ := a.mbRunner(); runner != nil && runner.MarkRolledBack(saved.Plan, saved.New.ID, saved.New.Name, saved.New.Host, saved.Message, saved.State != rbStateDone, time.Now()) {
-			a.vmwareLogFor(saved.Name, "Roll back %s: %s", saved.Name, rbPlanLogLine(saved))
+			a.rbLogLater(saved, rbPlanLogLine(saved))
+			if saved.State == rbStateDone {
+				go runner.CheckSourceAfterRollback(saved.Plan, saved.New.ID, func(d time.Duration) bool { time.Sleep(d); return true })
+			}
 		}
 	}
 	a.rbRefresh()

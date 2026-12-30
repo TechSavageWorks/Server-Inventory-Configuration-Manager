@@ -9724,7 +9724,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   f.state.ui={schema:1,confirmStyle:'none'};f.plans.plans[0].vms[0].leftover.ran=true;f.plans.plans[0].vms[0].leftover.why='It ran for a while.';
   await f.page.waitForFunction(()=>document.querySelector('#asPane').textContent.includes('It ran for a while.')&&latestState.ui.confirmStyle==='none',null,{timeout:15000}).catch(()=>f.page.waitForTimeout(3000));
   await f.page.locator('[data-lo-clean]').click();await dialog.waitFor({state:'visible'});
-  const lost=await dialog.innerText();assert(lost.includes('is lost for good')&&lost.includes('use this VM and finish the cutover'),lost);
+  const lost=await dialog.innerText();assert(lost.includes('is lost for good')&&lost.includes('copy it out of the VM first')&&!lost.includes('use this VM and finish the cutover'),lost);
   assert(await f.page.locator('#migrateConfirmButton').isDisabled(),'it waits for the tick');await f.page.locator('#migrateConfirmTick').check();
   await f.page.locator('#migrateConfirmButton').click();
   for(let i=0;i<50&&f.planCalls.filter(c=>c.body.action==='cleanupCutover').length<2;i++){await f.page.waitForTimeout(100);}
@@ -11831,6 +11831,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await asPick(f,'plan:p1|vm-7');await f.page.waitForSelector('#asPane [data-rb-unsure="r7"]',{timeout:15000});
   const pane=await f.page.locator('#asPane').textContent();assert(/This server may be down/.test(pane)&&/HV02 did not answer/.test(pane),pane);
   assert(/Server may be down/.test(await f.page.locator('#asRows tr').textContent()),await f.page.locator('#asRows tr').textContent());
+  await f.page.waitForFunction(()=>{const b=document.querySelector('#asPane .dp-task-primary');return b&&/^Roll back again/.test(b.getAttribute('data-label'));},null,{timeout:10000});
+  assert.deepEqual((await f.page.locator('#asPane [data-label]').evaluateAll(l=>l.map(b=>b.getAttribute('data-label')||''))).filter(x=>/^Roll back|Diagnose/.test(x)),['Roll back again…'],'one way on, and nothing on the new VM first');
   await f.page.locator('#asPane [data-rb-check]').click();for(let i=0;i<50&&!f.rollbackCalls.some(c=>c.action==='check');i++){await f.page.waitForTimeout(100);}assert(f.rollbackCalls.some(c=>c.action==='check'&&c.body.id==='r7'),'the new VM is read');
   await layoutAt(f,'Roll back that lost the new host');
   await f.page.locator('#asPane [data-rb-unsure] [data-rb-open]').click();await f.page.waitForFunction(()=>document.querySelector('#rbDialog').open);await f.page.locator('#rbDialogCancel').click();
@@ -11848,6 +11850,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   f.state.vmware.rollback={running:'',serial:1,records:[rec]};
   const srow={key:'plan:p1|vm-7',kind:'plan',method:'Migration plan',name:'DESK07',detail:'Plan Wave 1',plan:'p1',vm:'vm-7',state:'rolledback',stateText:'Partly rolled back',reason:'Partly rolled back: both VMs are off.',percent:-1,lagSeconds:-1,wave:1,actions:[],rolledBack:vm.rolledBack};
   f.servers.rows=[srow];f.servers.summary={total:1,states:{rolledback:1},scheduled:0,methods:{}};
+  f.state.targetCheckpoints=[{id:'c7',vm:'DESK07',hyperVId:'id-7',host:'HV02',checkpointId:'cp7',name:'SIMM before first start',why:'first start',created:new Date(Date.now()-3600000).toISOString(),state:'kept'}];
   await goTool(f,'servers');await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr').length===1,null,{timeout:15000});
   await asPick(f,'plan:p1|vm-7');await f.page.waitForFunction(()=>/Both VMs are off/.test(document.querySelector('#asPane').textContent)&&document.querySelector('#asPane [data-rb-again]'),null,{timeout:15000});
   const pane=await f.page.locator('#asPane').textContent();
@@ -11857,6 +11860,9 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>{const b=document.querySelector('#asPane .dp-task-primary');return b&&/^Roll back again/.test(b.getAttribute('data-label'));},null,{timeout:10000});
   await f.page.locator('#asPane .dp-task-primary').click();await f.page.waitForFunction(()=>document.querySelector('#rbDialog').open);
   const again=await f.page.locator('#rbDialog').textContent();assert(/already off/.test(again)&&/is still off on HV02/.test(again)&&/stays off and the original/.test(again)&&!/Shut the new VM|Shuts down and disconnects|is turned off and/.test(again),again);
+  // Its checkpoint is left alone before the next sweep says so.
+  assert.equal(await f.page.locator('[data-tc-restore],[data-tc-remove]').count(),0,'no Go back and no Remove now');
+  assert.deepEqual(await f.page.evaluate(()=>{const t=document.querySelector('#cpOwned');return t?t.querySelectorAll('[data-cp-remove]').length:0;}),0);
   // A refusal goes when the roll back that caused it has ended.
   await f.page.evaluate(()=>{const b=document.querySelector('#rbDialogError');b.textContent='Another rollback is running; wait for it to finish.';b.classList.remove('hidden');});
   f.state.vmware.rollback.running='r9';f.state.vmware.rollback.serial=11;await f.page.waitForTimeout(2500);assert(await f.page.locator('#rbDialogError').isVisible(),'the refusal stays while it runs');

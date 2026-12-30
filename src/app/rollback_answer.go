@@ -37,6 +37,8 @@ const (
 	rbAnswerEvery = 15 * time.Second
 	rbAnswerSay   = 10 * time.Minute
 	rbAnswerStop  = time.Hour
+	// rbAnswerOffFor: an old VM read as off for this long was turned off again.
+	rbAnswerOffFor = time.Minute
 	// rbAnswerTry: a check taken up after the application was closed tries
 	// this long to reach the host before it says that it can't tell.
 	rbAnswerTry = 2 * time.Minute
@@ -118,8 +120,12 @@ func rbWatch(started time.Time, read func() (string, error), sleep func(time.Dur
 	if started.IsZero() || started.After(began) {
 		started = began
 	}
+	since := now()
 	for {
 		if answer, err := read(); err == nil {
+			if answer != rbAnswerOff || last != rbAnswerOff {
+				since = now()
+			}
 			last, got = answer, true
 		}
 		if last == rbAnswerYes {
@@ -127,8 +133,9 @@ func rbWatch(started time.Time, read func() (string, error), sleep func(time.Dur
 			return
 		}
 		waited, tried := now().Sub(started), got || now().Sub(began) >= rbAnswerTry
-		// Waiting doesn't change a heartbeat service that is off.
-		if tried && (waited >= rbAnswerSay || last == rbAnswerMute) && last != said {
+		// Waiting doesn't change a heartbeat service that is off, or a VM that
+		// stays off.
+		if tried && (waited >= rbAnswerSay || last == rbAnswerMute || last == rbAnswerOff && now().Sub(since) >= rbAnswerOffFor) && last != said {
 			if !say(last) {
 				return
 			}

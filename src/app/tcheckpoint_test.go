@@ -366,3 +366,29 @@ func TestCheckpointNamesArePlainWords(t *testing.T) {
 		t.Fatal("an old checkpoint is no longer found by its real name")
 	}
 }
+
+// While a roll back is not finished, and after one, nobody goes back to the
+// new VM's checkpoint or merges it by hand (tools lab, 2026-12-30).
+func TestCheckpointOfARolledBackVMIsLeftAloneByHand(t *testing.T) {
+	if tcRefuseRolledBack("APP01", false, false) != nil {
+		t.Error("a VM that was not rolled back")
+	}
+	if err := tcRefuseRolledBack("APP01", false, true); err == nil || !strings.Contains(err.Error(), "Roll back again") {
+		t.Error(err)
+	}
+	if err := tcRefuseRolledBack("APP01", true, false); err == nil || !strings.Contains(err.Error(), "Migrate again") {
+		t.Error(err)
+	}
+	r := tcRecord{ID: "c1", VM: "APP01", State: tcStateKept, Created: time.Now().Add(-9 * 24 * time.Hour), Hold: tcHoldHalfBack}
+	(&tcStore{}).decorateLocked(&r, time.Now())
+	if r.Old {
+		t.Error("told to remove it while the roll back is not finished")
+	}
+	raw, err := os.ReadFile("tcheckpoint_windows.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(string(raw), "err = a.tcRollbackHolds(record); err != nil") != 2 {
+		t.Error("Go back and Remove both ask whether the VM was rolled back")
+	}
+}

@@ -8,6 +8,8 @@ package main
 
 import (
 	"errors"
+	"fmt"
+	"os"
 	"strings"
 	"time"
 )
@@ -59,6 +61,20 @@ func rbSettleWentOff(saved, watched *rbRecord) error {
 	}
 	saved.State, saved.Message = rbStatePartial, "The new VM went off after the roll back had stopped, and the old VM was not started. Choose Roll back again to finish."
 	return nil
+}
+
+// rbAppendLog adds a line to a roll back's own log. A log that was removed is
+// not started again.
+func rbAppendLog(path, text string, now time.Time) {
+	if path == "" {
+		return
+	}
+	file, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		return
+	}
+	defer file.Close()
+	fmt.Fprintf(file, "%s %s\r\n", uiLogStamp(now), text)
 }
 
 func rbCutShort(rec rbRecord) bool {
