@@ -35,6 +35,14 @@ func TestLeftoverBox(t *testing.T) {
 	j.showPane()
 	u.Resize(ui.Size{W: 1366, H: 768})
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "leftover-box")
+	// Nothing is copied beside the VM in the way, so no Sync now, not even a gray one.
+	j.plansMore = &PlansMore{Plans: []PlanMore{{ID: "p1", VMs: []PlanVMMore{{ID: "vm-7", Name: "WEB01", State: "failed", Seeded: true, Leftover: lo}}}}}
+	for _, x := range j.rowTasks(j.row("plan:p1|vm-7"), true) {
+		if x.Text == "Sync now" {
+			t.Error("Sync now is offered beside the VM in the way")
+		}
+	}
+	j.plansMore = nil
 	j.askCleanup(j.row("plan:p1|vm-7"))
 	j.planConfirmLast.tick.Checked = true
 	j.planConfirmLast.run.Disabled = false

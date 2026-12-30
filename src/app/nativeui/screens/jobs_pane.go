@@ -45,9 +45,14 @@ func (t *trackLine) two(x *ui.Ctx, w float64) bool {
 	return at+4+x.Measure(x.Theme.SansFont(x.FzSize(12, 10.5), ui.WeightNormal), t.Next).W > w
 }
 
+// lines is the Next line on lines of its own: a long one wraps.
+func (t *trackLine) lines(x *ui.Ctx, w float64) []string {
+	return ui.WrapText(x, x.Theme.SansFont(x.FzSize(12, 10.5), ui.WeightNormal), t.Next, w-4)
+}
+
 func (t *trackLine) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
 	if t.two(x, avail.W) {
-		return ui.Size{W: avail.W, H: 17.8 + 2 + 15.2}
+		return ui.Size{W: avail.W, H: 17.8 + 2 + 15.2*float64(len(t.lines(x, avail.W)))}
 	}
 	return ui.Size{W: avail.W, H: 17.8}
 }
@@ -64,7 +69,12 @@ func (t *trackLine) Paint(x *ui.Ctx, c ui.Canvas) {
 	f := x.Theme.SansFont(x.FzSize(12, 10.5), ui.WeightNormal)
 	at += 4
 	if t.Bounds.H > 30 {
-		at, line = t.Bounds.X+4, ui.Rect{X: t.Bounds.X, Y: line.Bottom() + 2, W: t.Bounds.W, H: 15.2}
+		line = ui.Rect{X: t.Bounds.X, Y: line.Bottom() + 2, W: t.Bounds.W, H: 15.2}
+		for _, s := range t.lines(x, t.Bounds.W) {
+			ui.TextCentered(c, f, x.Theme.Themed(ui.Hex("#334156"), ui.TwinText), line.X+4, line, s)
+			line.Y += line.H
+		}
+		return
 	}
 	ui.TextCentered(c, f, x.Theme.Themed(ui.Hex("#334156"), ui.TwinText), at, line, ui.TextFits(c, f, t.Next, t.Bounds.Right()-at))
 }
@@ -643,10 +653,10 @@ func (j *Jobs) rowTasks(r JobRow, own bool) []paneTask {
 			// under the pointer when the job is paused or a round starts (rule 413).
 			// A plan VM's own rounds start after its first copy, never while a
 			// test VM runs or its copy waits for the cutover (mpStateCell).
-			if a.act == "sync" && v != nil && (!v.Seeded || v.Method == "offline" || v.Test != nil || v.isRolledBack() || v.State == "done" || v.State == "cutting" || v.downMayRun()) {
+			if a.act == "sync" && v != nil && (!v.Seeded || v.Method == "offline" || v.Test != nil || v.isRolledBack() || v.State == "done" || v.State == "cutting" || v.copiesInUse()) {
 				continue
 			}
-			if a.act == "sync" && v != nil && v.Leftover == nil {
+			if a.act == "sync" && v != nil {
 				held := v.Paused || p.Paused
 				if held || v.State != "ready" && v.State != "failed" {
 					add(group, order, &ui.Task{Text: a.text, Icon: a.icon, Disabled: true, Tooltip: syncOffWhy(held)})
