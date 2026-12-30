@@ -334,7 +334,10 @@ func (m *NewMigration) renderSrvStatus() {
 		return
 	}
 	var shown []JobRow
+	past := &AfterCutover{}
+	past.Rollback.Records = m.st.VMware.Rollback.Records
 	for _, r := range rows {
+		r.mayBeDown = r.State == "cutover" && past.backOpen(r.Name)
 		if m.statusFilter == "" || r.State == m.statusFilter {
 			shown = append(shown, r)
 		}
@@ -361,7 +364,7 @@ func (m *NewMigration) renderSrvStatus() {
 		if r.Detail != "" {
 			n.Children = append(n.Children, formHelp(r.Detail))
 		}
-		stText := r.StateText
+		stText := chipText(r)
 		if stText == "" {
 			stText = r.State
 		}

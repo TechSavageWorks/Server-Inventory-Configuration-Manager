@@ -256,6 +256,9 @@ func (j *Jobs) rowTrackStates(r JobRow) []string {
 		m = []string{trkDone, trkDone, tested, trkCurrent}
 	case "cutover":
 		m = []string{trkDone, trkDone, tested, trkDone, fixupStage(j.after, r.Name, true, nil)}
+		if j.after.backOpen(r.Name) {
+			m[3], m[4] = trkFailed, trkTodo
+		}
 	case "rolledback":
 		m = []string{trkDone, trkDone, tested, trkWarn}
 		if halfRow(r) {
@@ -332,6 +335,9 @@ func planTrackStates(v *PlanVMMore, p *PlanMore, a *AfterCutover) []string {
 	}
 	if done {
 		st[4] = fixupStage(a, v.Name, on, v.Roles)
+		if !v.isRolledBack() && a.backOpen(v.Name) {
+			st[3], st[4] = trkFailed, trkTodo
+		}
 	}
 	if v.State == "ready" && (p != nil && p.Blocked != "" || when(v.CutoverAt) && (v.Paused || p != nil && p.Paused)) {
 		st[1] = trkWarn
@@ -615,7 +621,7 @@ func (j *Jobs) rowTasks(r JobRow, own bool) []paneTask {
 		}
 		if v != nil {
 			// A plan VM's test starts at once on the plan's test network.
-			if v.State == "ready" && !when(v.CutoverAt) && !v.isRolledBack() {
+			if v.State == "ready" && !when(v.CutoverAt) && !v.isRolledBack() && !v.copiesInUse() {
 				net := "disconnected"
 				if p.Settings.TestSwitch != "" {
 					net = "on " + p.Settings.TestSwitch

@@ -45,6 +45,10 @@ func (v *PlanVMMore) downMayRun() bool {
 	return v.isDown() && (!d.off() && d.Problem == "" || d.New == "runs" || d.New == "unknown")
 }
 
+// copiesInUse is a VM whose copies a new VM may run on, so they are neither
+// tested nor verified (rule 663).
+func (v *PlanVMMore) copiesInUse() bool { return v.Leftover != nil || v.downMayRun() }
+
 // downHint is mpDownHint, and the track's short words.
 func downHint(d *PlanDown) (text, tone string) {
 	switch {

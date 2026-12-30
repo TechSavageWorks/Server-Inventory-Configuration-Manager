@@ -16,6 +16,17 @@ func rbUnsure(r *RBRecord) bool {
 		strings.HasPrefix(r.Message, "The application closed while this roll back ran"))
 }
 
+// backOpenText names a moved server whose roll back did not finish: it isn't
+// called cut over (asChipText, rule 664).
+const backOpenText = "Roll back not finished"
+
+func chipText(r JobRow) string {
+	if r.mayBeDown {
+		return backOpenText
+	}
+	return r.StateText
+}
+
 // rbLabel is the one name of a record's Roll back button, wherever it stands.
 func rbLabel(r *RBRecord) string {
 	if rbUnsure(r) || r != nil && r.State == "partial" {

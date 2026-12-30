@@ -274,7 +274,7 @@ func PlanState(sm PlanSummary, paused bool) (string, string) {
 	case sm.HalfBack > 0:
 		return itoa(sm.HalfBack) + " partly rolled back", "failed"
 	case sm.Unsure > 0:
-		return "Roll back not finished", "failed"
+		return backOpenText, "failed"
 	case sm.Rolling > 0:
 		return "Rolling back", "rolledback"
 	case paused:

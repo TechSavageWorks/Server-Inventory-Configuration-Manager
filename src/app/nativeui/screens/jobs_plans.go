@@ -91,7 +91,7 @@ func (j *Jobs) planHead(id string) *ui.Box {
 		fmt.Fprintf(&sig, "|%s %v", r.Key, r.Actions)
 	}
 	// A VM whose roll back runs isn't cut over any more (rule 621).
-	rolling, less, worstLeft, halfLeft := 0, 0, false, false
+	rolling, less, open, worstLeft, halfLeft := 0, 0, 0, false, false
 	var mine []JobRow // every row of the plan, also those a filter hides
 	if j.state != nil {
 		for _, r := range j.state.Rows {
@@ -100,6 +100,9 @@ func (j *Jobs) planHead(id string) *ui.Box {
 			}
 			mine = append(mine, r)
 			fmt.Fprintf(&sig, "|%s %v", r.Key, r.Actions)
+			if r.mayBeDown {
+				open++
+			}
 			if (r.State == "cutover" || halfRow(r)) && j.after.runsNow(r.Name) {
 				rolling++
 				if r.State == "cutover" {
@@ -111,7 +114,7 @@ func (j *Jobs) planHead(id string) *ui.Box {
 			}
 		}
 	}
-	fmt.Fprint(&sig, "|", rolling, less, worstLeft, halfLeft)
+	fmt.Fprint(&sig, "|", rolling, less, open, worstLeft, halfLeft)
 	if h := j.planHeads[id]; h != nil && h.sig == sig.String() {
 		return h.box
 	}
@@ -129,7 +132,7 @@ func (j *Jobs) planHead(id string) *ui.Box {
 	line := ui.HBox(8, title, sub)
 	line.Align = ui.AlignCenter
 	if p != nil {
-		tone, cut := ui.ChipNeutral, p.Done-less
+		tone, cut := ui.ChipNeutral, p.Done-less-open
 		if cut < 0 {
 			cut = 0
 		}
@@ -144,7 +147,9 @@ func (j *Jobs) planHead(id string) *ui.Box {
 		if rolling > 0 {
 			line.Children = append(line.Children, ui.NewChip("Rolling back", ui.ChipWarning))
 		}
-		if p.Worst != "" && p.Count > 0 && (rolling == 0 || worstLeft) {
+		if open > 0 {
+			line.Children = append(line.Children, ui.NewChip(backOpenText, ui.ChipDanger))
+		} else if p.Worst != "" && p.Count > 0 && (rolling == 0 || worstLeft) {
 			text := p.WorstText
 			if text == "" || text == halfBackText && rolling > 0 && !halfLeft {
 				text = optionText(stateOptions, p.Worst)

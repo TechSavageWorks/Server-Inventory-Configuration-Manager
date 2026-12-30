@@ -30,6 +30,8 @@ type ptVM struct {
 	CutoverAt string          `json:"cutoverAt"`
 	Test      any             `json:"test"`
 	Points    []RecoveryPoint `json:"points"`
+	Leftover  *Leftover       `json:"leftover"`
+	Down      *PlanDown       `json:"down"`
 }
 
 type ptPlan struct {
@@ -146,6 +148,11 @@ func (w *RecoveryPoints) when(t string) string { return FmtWhen(t, w.Now(), fals
 
 // ptCanTest says why a test cannot start from a point ("" when it can).
 func ptCanTest(v *ptVM, when func(string) string) string {
+	row := PlanVMMore{Leftover: v.Leftover, Down: v.Down}
+	row.State = v.State
+	if row.copiesInUse() {
+		return "A new VM may run on the copies of " + v.Name + ". Settle that on its row first."
+	}
 	if v.Test != nil {
 		return v.Name + " already has a test VM. End it first."
 	}

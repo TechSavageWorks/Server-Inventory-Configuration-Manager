@@ -120,6 +120,9 @@ func planNext(v *PlanVMMore, p *PlanMore, j *Jobs) string {
 	if v.isHalfBack() && j.after.runsNow(v.Name) {
 		return "Rolling back again."
 	}
+	if v.State == "done" && !v.isRolledBack() && j.after.backOpen(v.Name) {
+		return "The roll back did not finish. Next: check the VMs, or Roll back again."
+	}
 	_, next := planTrackWords(*v, p, j.Now())
 	return next
 }
@@ -359,7 +362,7 @@ func (j *Jobs) planVMTasks(r JobRow) []paneTask {
 			add("Actions", 45, "Settings…", "Choose settings for "+v.Name+" only, for example when it needs a different setting than the other VMs of the plan", func() { j.openVMSettings(plan, vm) })
 		}
 		checking := v.Verify != nil && v.Verify.Running
-		if v.Seeded && !v.isRolledBack() && v.State != "done" && v.State != "copying" && v.State != "cutting" && !checking {
+		if v.Seeded && !v.isRolledBack() && v.State != "done" && v.State != "copying" && v.State != "cutting" && !checking && !v.copiesInUse() {
 			add("Actions", 52, "Verify copy", "Reads every chunk of "+v.Name+"'s copies back and compares it with its record, then writes a pass or fail report. Nothing is changed; syncs of "+v.Name+" wait until it ends", j.planAct("verify", plan, vm, "Verifying the copy..."))
 		}
 		if !v.Seeded && !v.isRolledBack() && v.Test == nil && (v.State == "ready" || v.State == "failed" || v.State == "waiting") && !checking && !(v.Seed != nil && v.Seed.Running) {

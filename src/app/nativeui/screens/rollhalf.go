@@ -37,7 +37,7 @@ func halfRow(r JobRow) bool { return r.State == "rolledback" && r.StateText == h
 
 // rowTone is asChipClass, the color of a row's state chip.
 func rowTone(r JobRow, by map[string]ui.ChipTone) ui.ChipTone {
-	if halfRow(r) {
+	if halfRow(r) || r.mayBeDown {
 		return ui.ChipDanger
 	}
 	return by[r.State]

@@ -95,7 +95,7 @@ type JobRow struct {
 	PlanTone  string `json:"-"`
 	PlanTitle string `json:"-"`
 	rollsNow  bool
-	// mayBeDown: no plan row says that its roll back did not finish.
+	// mayBeDown is asBackOpen: cut over, but its roll back did not finish.
 	mayBeDown bool
 	// boxActs keeps the rolled-back box's buttons in it, where there are no Tasks.
 	boxActs    bool

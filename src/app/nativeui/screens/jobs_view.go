@@ -1163,7 +1163,7 @@ func (j *Jobs) showPane() {
 		j.tasks.Head = ""
 		return
 	}
-	chips := []ui.Widget{ui.NewChip(r.StateText, rowTone(r, stateTone))}
+	chips := []ui.Widget{ui.NewChip(chipText(r), rowTone(r, stateTone))}
 	if (r.State == "cutover" || halfRow(r)) && j.after.runsNow(r.Name) {
 		chips[0] = ui.NewChip("Rolling back", ui.ChipWarning)
 	}
