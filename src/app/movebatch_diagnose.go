@@ -759,18 +759,23 @@ func (r *mbRunner) BeginDiagSecureBoot(id, vmID string) error {
 // run together. An older reading is not enough, because someone can have
 // started the old VM since (rule 589). next is what to press afterwards.
 func mbOldVMOff(name, server string, next string, read vmOldVMRead, err error) error {
-	const both = "Two servers with the same name and address must not run at the same time, so the new VM was not started. "
+	// What to do is a part of its own, so a window shows it at once and not
+	// only under Details (rule 662).
+	const both = "Two servers with the same name and address must not run at the same time, so the new VM was not started"
+	refuse := func(why, do string) error {
+		return &userMsg{Say: why + " " + both, Do: do + ", then " + next}
+	}
 	switch {
 	case errors.Is(err, errMBOldVMNoSignIn):
-		return errors.New("The app can't see whether the old VM of " + name + " is off, because " + server + " is not open. " + both + "Read " + server + " in Discovery, then " + next + ".")
+		return refuse("The app can't see whether the old VM of "+name+" is off, because "+server+" is not open.", "Read "+server+" in Discovery")
 	case err != nil:
-		return errors.New("The app can't see whether the old VM of " + name + " is off: " + mbDiagFirstLine(err.Error()) + " " + both + "Check that " + server + " can be reached, then " + next + ".")
+		return refuse("The app can't see whether the old VM of "+name+" is off: "+mbDiagFirstLine(err.Error()), "Check that "+server+" can be reached")
 	case read.Missing || strings.EqualFold(read.PowerState, "poweredOff"):
 		return nil
 	case strings.EqualFold(read.PowerState, "poweredOn"):
-		return errors.New("The old VM of " + name + " is on. " + both + "Shut the old VM down on " + server + ", then " + next + ".")
+		return refuse("The old VM of "+name+" is on.", "Shut the old VM down on "+server)
 	}
-	return errors.New("The old VM of " + name + " is not off (" + vmNonEmpty(read.PowerState, "its state is not known") + "). " + both + "Turn the old VM off on " + server + ", then " + next + ".")
+	return refuse("The old VM of "+name+" is not off ("+vmNonEmpty(read.PowerState, "its state is not known")+").", "Turn the old VM off on "+server)
 }
 
 // hypervSaysNoSuchVM is Move-HyperVVM.ps1's own answer for an ID the host

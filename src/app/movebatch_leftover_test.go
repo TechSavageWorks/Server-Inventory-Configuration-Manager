@@ -308,6 +308,18 @@ func TestNoSyncWhileANewVMMayRunOnTheCopies(t *testing.T) {
 		if err != nil || answer.Queued != 0 || len(answer.Skipped) != 1 || !strings.Contains(answer.Skipped[0], "may run on the copies") {
 			t.Fatalf("sync now %+v %v", answer, err)
 		}
+		// Nor is the copy checked or tested, and the row offers none of it
+		// (rule 663): the new VM may have changed it.
+		if _, err := runner.BeginVerify(plan.ID, "vm-app01"); err == nil || !strings.Contains(err.Error(), "copy is not verified while a VM named") {
+			t.Fatalf("verified the copies of a new VM that may run: %v", err)
+		}
+		runner.mu.Lock()
+		held := p.Settings
+		view := *mbFindVM(p, "vm-app01")
+		runner.mu.Unlock()
+		if row := asPlanRow(mbPlanView{ID: plan.ID, Settings: held}, mbVMView{mbVM: view}, *now); asHas(row, asActSync) || asHas(row, asActTest) {
+			t.Fatalf("offered while the new VM may run: %v", row.Actions)
+		}
 		runner.Sweep()
 		fake.mu.Lock()
 		if len(fake.rounds) != rounds {

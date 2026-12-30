@@ -211,6 +211,19 @@ func mbDownUnread(d *mbDown) bool {
 	return d.State != mbDownOff && d.Problem == ""
 }
 
+// mbCopiesInUse says, after "X does not sync", why nobody may touch the
+// copies of vm now, or "". A new VM that runs on them has already changed
+// them, so a check would call a good copy damaged (rule 663).
+func mbCopiesInUse(vm *mbVM) string {
+	if vm.Leftover != nil {
+		return "while a VM named " + vm.Name + " is on the Hyper-V host, because it may run on the copies"
+	}
+	if mbDownNewMayRun(vm) {
+		return "until its Hyper-V host was read, because the new VM may run on the copies"
+	}
+	return ""
+}
+
 // mbDownNewMayRun is true while the new VM may run on the copies: nothing
 // writes to them then, whoever asks (lab fault 306).
 func mbDownNewMayRun(vm *mbVM) bool {

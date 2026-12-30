@@ -111,7 +111,7 @@ func (r *mbRunner) AdoptLeftover(ctx context.Context, id, vmID string) error {
 	// leaves new VMs off, the VM is started first, and a start that fails
 	// leaves the row as it is, with its reason.
 	if starter, ok := r.target.(mbAdoptStart); ok && !running && mbSettingsFor(planCopy.Settings, &vmCopy).StartVMs {
-		r.logFor(vmCopy.Name, "Starting the VM the cutover made, which is off.")
+		r.logFor(vmCopy.Name, "The VM the cutover made is off. It is started once its old VM is seen to be off.")
 		if err := starter.StartMade(ctx, &planCopy, &vmCopy, want); err != nil {
 			r.logFor(vmCopy.Name, "The VM the cutover made did not start: "+err.Error())
 			return mbAdoptStartFailed(vmCopy.Name, err)
