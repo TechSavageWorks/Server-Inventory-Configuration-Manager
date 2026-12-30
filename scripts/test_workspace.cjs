@@ -11943,6 +11943,11 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   // Unticking the first of two shows the one that stays ticked, never the other one's actions.
   const title=t=>f.page.waitForFunction(x=>(document.querySelector('#asPane .dp-title')||{}).textContent===x,t,{timeout:10000});
   await f.page.locator('[data-as-row="job:a1|j1"]').check();await title('APP01');await f.page.locator('[data-as-row="job:a2|j2"]').check();await title('2 servers selected');
+  // A click on a row shows that row's own details, and the way back shows the ticked ones; ticks stay.
+  await f.page.locator('#asRows tr[data-as-key="job:a1|j1"] .as-name').click();await title('APP01');
+  assert.equal(await f.page.locator('#asRows [data-as-row]:checked').count(),2,'the ticks stay');
+  await viaTask(f,'#asPane [data-dp-back]');await title('2 servers selected');
+  await f.page.locator('#asRows tr[data-as-key="plan:p1|vm-10"] .as-name').click();await title('DC01');
   await f.page.locator('[data-as-row="job:a1|j1"]').uncheck();await title('SQL01');
   await f.page.locator('[data-as-row="job:a1|j1"]').check();await f.page.locator('[data-as-row="job:a2|j2"]').check();
   await f.page.waitForFunction(()=>/2 servers selected/.test(document.querySelector('#asPane .dp-title,#asPane').textContent));

@@ -36608,7 +36608,13 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function asAge(sec){sec=Number(sec)||0;if(sec<60){return 'under a minute';}if(sec<3600){return Math.round(sec/60)+' min';}if(sec<172800){var m=Math.round(sec%3600/60);return Math.floor(sec/3600)+' h'+(m?' '+m+' min':'');}return Math.round(sec/86400)+' days';}
   function asSetFilter(name){asFilter=(asFilter===name||name==='all')?'':name;renderAs();}
   function asBadge(){var b=byId('serversBadge'),st=(asState&&asState.summary&&asState.summary.states)||{},busy=(st.seeding||0)+(st.cuttingover||0);b.classList.toggle('hidden',!st.failed&&!busy);b.textContent=st.failed?st.failed+' failed':busy+' copying';}
-  function asPaneHead(shown){sdPaneHead(asSelected().length>1?null:shown.filter(function(x){return x.key===asPaneKey;})[0]||null);}
+  // With several rows ticked the details are about all of them, until a row is
+  // clicked: then they are that row's own, with a way back to the ticked ones.
+  // Ticking or unticking anything ends that, as in the other lists.
+  var asPaneOne='';
+  function asTickSig(){return JSON.stringify(Object.keys(asChosen).sort());}
+  function asPaneSel(){var sel=asSelected();if(asPaneOne!==asTickSig()){asPaneOne='';}return sel.length>1&&asPaneOne?[]:sel;}
+  function asPaneHead(shown){sdPaneHead(asPaneSel().length>1?null:shown.filter(function(x){return x.key===asPaneKey;})[0]||null);}
   function renderAs(){bwDrawSoon('asBwBox');
     if(!asState){return;}
     var rows=asRows(),keys={},sum=asState.summary||{},states=sum.states||{};
@@ -36914,8 +36920,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function asMpVm(r){if(!r||r.kind!=='plan'){return null;}if(!mpState){if(typeof mpLoad==='function'&&Date.now()-mpLastPoll>2000){mpLoad();}return null;}var p=vmArr(mpState.plans).filter(function(x){return x.id===r.plan;})[0];var v=p&&vmArr(p.vms).filter(function(x){return x.id===r.vm;})[0];if(!(p&&v)&&typeof mpLoad==='function'&&Date.now()-mpLastPoll>2000){mpLoad();}return p&&v?{p:p,v:v}:null;}
   function asPaneRender(shown){
     var d=dpPane('as',{id:'asPane',label:'Details of the selected server',bar:byId('asBar'),click:asListClick});
-    dpRows(byId('asRows'),d,function(k,byHand){asPaneKey=k;if(byHand){place.pick.asrow=k;placeSave();sdHand(k);}var now=asShown();asPaneRender(now);asPaneHead(now);});
-    var keys=shown.map(function(r){return r.key;}),want=asPaneKey||place.pick.asrow||'',sel=asSelected(),selKeys=sel.map(function(x){return x.key;});
+    dpRows(byId('asRows'),d,function(k,byHand,menu){asPaneKey=k;if(byHand){asPaneOne=menu?'':asTickSig();place.pick.asrow=k;placeSave();sdHand(k);}var now=asShown();asPaneRender(now);asPaneHead(now);});
+    var keys=shown.map(function(r){return r.key;}),want=asPaneKey||place.pick.asrow||'',ticks=asSelected().length,sel=asPaneSel(),selKeys=sel.map(function(x){return x.key;});
     // Ticked rows (rule 207): one ticked row shows its own details with the
     // actions for it; several show "N selected" and the actions for all.
     if(keys.indexOf(want)<0){var att=shown.filter(function(r){return r.state==='failed'||r.state==='unreachable'||r.leftover||r.rolledBack;})[0];want=(att||shown[0]||{}).key||'';asPickedAnew=want;}
@@ -36948,9 +36954,10 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       closeDriveInspector();
     }
     var mpx=r.kind==='plan'?asMpVm(r):null;
-    var sig=JSON.stringify([r,fx,typeof rbFor==='function'?rbFor(r.name):null,tcSigFor(r.name),vaSig(),selKeys,jobPlan,jobAgErr,isJob?rpJournalSig(r.agent,r.job,rpShortJournals(r.jobStatus)):'',mpx?[mpx.v,mpx.p.paused,mpx.p.settings,rckSigFor(mpx.v),cxOf(mpx.v.name),rcStatusOf(mpx.v.name),mpBusy]:null]);
+    var sig=JSON.stringify([r,fx,typeof rbFor==='function'?rbFor(r.name):null,tcSigFor(r.name),vaSig(),selKeys,ticks,jobPlan,jobAgErr,isJob?rpJournalSig(r.agent,r.job,rpShortJournals(r.jobStatus)):'',mpx?[mpx.v,mpx.p.paused,mpx.p.settings,rckSigFor(mpx.v),cxOf(mpx.v.name),rcStatusOf(mpx.v.name),mpBusy]:null]);
     dpShow(d,r.name,dpChips((r.state==='cutover'||asHalfRow(r))&&rbRunsNow(r.name)?el('span','mp-chip warning','Rolling back'):el('span','as-chip '+asChipClass(r),r.stateText),r),sig,function(f,lead){
       f.appendChild(asStagePath(r));
+      if(ticks>1){lead.appendChild(dpBackToTicked(ticks,'servers',function(){asPaneOne='';asPaneRender(asShown());asPaneHead(asShown());}));}
       // A plan VM shows the plan's own per-VM details and tools here (one home, James 2026-12-17), with the Jobs actions for it below.
       if(mpx){
         lead.appendChild(vmLogButton(r.name));
@@ -46112,7 +46119,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var rowOf=function(){var tb=(tbId&&byId(tbId))||tbody;return tb.querySelector('tr[data-dp-id="'+CSS.escape(id)+'"]');};
     var cb=tr.querySelector('td input[type=checkbox]'),auto=false;
     if(cb&&!cb.checked&&!cb.disabled&&!ctxBoxes(scope).filter(function(c){return c.checked;}).length){cb.click();auto=true;}
-    tbody.dpPick(id,true);
+    tbody.dpPick(id,true,true);
     tr=rowOf()||tr;cb=tr.querySelector('td input[type=checkbox]');
     var ticked=function(){return ctxBoxes(scope).filter(function(c){return c.checked;});},n=ticked().length;
     // With several rows ticked the details in Jobs are about all of them, so
