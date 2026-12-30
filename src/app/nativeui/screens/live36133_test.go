@@ -21,6 +21,8 @@ func TestOldVLANIsNamed(t *testing.T) {
 	m.inv, m.source, m.target, m.method = inv, "vms", "here", "plans"
 	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), m)
 	m.st.VMware.HyperVHere, m.step = true, 1
+	// No read of the switches may draw on its own thread beside this one.
+	m.switchesAsked = true
 	m.render()
 	m.target, m.method, m.step, m.picks["a"] = "here", "plans", 1, true
 	var lan, dmz, trunk nwNetwork
