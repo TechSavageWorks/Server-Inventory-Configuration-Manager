@@ -13582,6 +13582,36 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await f.page.waitForFunction(()=>document.querySelector('#rpAgents tr[data-rp-row="ag1|paused-files"]')?.innerText.includes('Now'),null,{timeout:12000});
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Replicate servers: a file copy that stopped half way names the files and is never in sync',async()=>{const f=await fixture(browser);try{
+  const now=new Date().toISOString(),gib=1073741824;
+  const job={spec:{id:'half-files',name:'File sync',filesOnly:true,rpoMinutes:15,disks:[]},status:{state:'paused',rounds:2,recoveryPoint:now,disks:[]}};
+  Object.assign(f.repl,{serial:1,local:{computer:'TARGET',running:true},agents:[{id:'ag1',name:'SOURCE',os:'Windows',live:{reachable:true,computer:'SOURCE',platform:'Windows',jobs:[job],alerts:[]}}]});
+  f.volsync.running=true;
+  const pl=f.volsync.plan={source:'SOURCE',agent:'ag1',job:job.spec.id,systemMethod:'files',every:15,paused:true,pairs:[
+   {letter:'D',dest:'D:\\',state:'waiting',resume:true,usedBytes:gib,sourceBytes:gib,syncedBytes:gib,lastPass:now,lastOk:now,half:{at:now,checking:true}},
+   {letter:'E',dest:'E:\\',state:'done',usedBytes:gib,lastPass:now,lastOk:now}
+  ]};
+  await goTool(f,'replicate');
+  await f.page.locator('#rpAgents tr[data-rp-row="ag1|half-files"] td:first-child').click();
+  const badge=l=>f.page.locator('#rpPane #rpCardsGrid [data-drive-key="file:'+l+'"] .rp-card-badge').textContent();
+  const waitText=t=>f.page.waitForFunction(x=>document.querySelector('#rpHeadMsg')?.textContent.includes(x),t,{timeout:12000});
+  await waitText('The application is looking for them.');
+  assert.equal(await badge('D'),'Paused \u00b7 not finished');assert.equal(await badge('E'),'In sync');
+  pl.pairs[0].half={at:now,files:['Data\\big1.bin','Data\\big2.bin']};
+  await waitText('2 files on the new server may be half written: Data\\big1.bin, Data\\big2.bin.');
+  assert.match(await f.page.locator('#rpHeroTiles').innerText(),/./);
+  await f.page.locator('#rpPane #rpCardsGrid [data-drive-key="file:D"]').click();
+  await f.page.waitForSelector('#rpDriveDrawer[open]');
+  assert.match(await f.page.locator('#rpDriveDrawer').innerText(),/not finished[\s\S]*big2\.bin[\s\S]*Choose Resume on the job to finish it/);
+  await f.page.locator('#rpDriveClose').click();
+  // A quick copy that failed leaves the drive "done": still not in sync.
+  pl.paused=false;job.status.state='idle';pl.pairs[0].state='done';delete pl.pairs[0].resume;f.repl.serial++;
+  await f.page.waitForFunction(()=>document.querySelector('#rpAgents tr[data-rp-row="ag1|half-files"]')?.innerText.includes('Copy not finished'),null,{timeout:12000});
+  assert.equal(await badge('D'),'Copy not finished');
+  delete pl.pairs[0].half;f.repl.serial++;
+  await f.page.waitForFunction(()=>document.querySelector('#rpPane [data-drive-key="file:D"] .rp-card-badge')?.textContent==='In sync',null,{timeout:12000});
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('Replicate servers: successful NTFS journal passes keep the drive card healthy without masking warnings',async()=>{const f=await fixture(browser);try{
   const now=new Date().toISOString(),gib=1073741824;
   const idle='NTFS journal checked 0 paths. Copied 0 files (0 GB transferred).';

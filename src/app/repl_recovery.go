@@ -164,7 +164,10 @@ type replRecovery struct {
 	ClockError bool   `json:"clockError"`
 	Files      bool   `json:"files"`
 	Hold       string `json:"hold,omitempty"`
-	Summary    string `json:"summary"`
+	// Half says that a later copy stopped half way, so the drives are no
+	// longer the copy of CopyAt (rule 669).
+	Half    string `json:"half,omitempty"`
+	Summary string `json:"summary"`
 }
 
 func recoveryHasDrives(p *vsPlan) bool {
@@ -433,6 +436,9 @@ func recoveryForJob(row replAgentRow, v replJobView, plan *vsPlan, now time.Time
 	case !r.VerifiedCurrent:
 		r.Hold = "The latest disk copy has not been verified."
 	}
+	if r.Half = vsPlanHalf(plan, false); r.Half != "" {
+		r.Current = false
+	}
 	if r.Hold != "" {
 		r.VerifiedCurrent = false
 	}
@@ -462,6 +468,9 @@ func (r replRecovery) describe() string {
 		detail += label + ": " + replAge(time.Duration(r.VerifiedAgeSeconds)*time.Second) + " old."
 	} else {
 		detail += " Verified recovery age: unknown."
+	}
+	if r.Half != "" {
+		detail += " " + r.Half
 	}
 	if r.Hold != "" {
 		detail += " " + r.Hold
