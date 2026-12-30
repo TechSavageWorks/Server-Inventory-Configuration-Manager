@@ -831,3 +831,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [649](rules/641-650.md#rule-649) | A roll back keeps the new VM as it is, checkpoint included |
 | [650](rules/641-650.md#rule-650) | A roll back that ended early is read again, not guessed |
 | [651](rules/651-660.md#rule-651) | The checkpoint of a rolled back VM is left alone by hand too |
+| [652](rules/651-660.md#rule-652) | A moved VM without a plan says how its roll back ended |
