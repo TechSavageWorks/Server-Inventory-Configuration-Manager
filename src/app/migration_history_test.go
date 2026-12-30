@@ -4565,3 +4565,16 @@ func TestMigrationHistorySummaryCountsMigrationsWithErrors(t *testing.T) {
 		t.Fatalf("the page doesn't get migrationsWithErrors: %s %v", raw, err)
 	}
 }
+
+// Lab fault 320: History called a rolled back plan VM completed. A new
+// cutover after Migrate again completes it as before.
+func TestHistorySaysThatAPlanVMWasRolledBack(t *testing.T) {
+	plan, vm := &mbPlan{ID: "p1", Name: "Wave 1"}, &mbVM{ID: "vm-1", Name: "APP01"}
+	m := mhMigration{Kind: "plan", State: "completed"}
+	if meta := mbHistoryMeta(plan, vm); meta.ID != "plan:p1|vm-1" || !mhApplyMigrationMeta(&m, meta) || m.State != "rolled-back" {
+		t.Fatalf("%+v: still %q", meta, m.State)
+	}
+	if mhApplyMigrationMeta(&m, mhMigrationMeta{Kind: "plan", State: "active"}); m.State != "active" {
+		t.Fatalf("a sync after Migrate again left it %q", m.State)
+	}
+}

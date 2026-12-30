@@ -80,6 +80,9 @@ func (a *application) startPlans() {
 	runner.onHistory = func(ev mbHistoryEvent) {
 		mhRecordMoveBatch(mhStoreForDir(a.update.appDataRoot), ev, a.computerName)
 	}
+	runner.onRolledBack = func(meta mhMigrationMeta) {
+		_ = mhStoreForDir(a.update.appDataRoot).UpsertMigration(meta)
+	}
 	if a.update.appDataRoot != "" {
 		if err := a.cutovers.Open(filepath.Join(a.vmwareRoot(), "cutover-actions.json")); err != nil {
 			a.appendVMwareLogLocked(uiLogStamp(time.Now()) + " The saved cutover actions could not be read: " + err.Error())
@@ -151,6 +154,9 @@ func (a *application) catchUpPlanRollbacks(runner *mbRunner) {
 	a.mu.Unlock()
 	for _, name := range runner.CatchUpRollbacks(list) {
 		a.vmwareLog("%s was rolled back earlier; its migration plan now shows it as rolled back.", name)
+	}
+	for _, meta := range runner.HeldRollbacks() {
+		_ = mhStoreForDir(a.update.appDataRoot).UpsertMigration(meta)
 	}
 	a.fillPlanNewVMIDs(runner, list)
 }
