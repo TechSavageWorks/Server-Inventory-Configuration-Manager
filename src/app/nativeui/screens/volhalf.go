@@ -94,7 +94,7 @@ func (h *VSHalf) amount() string {
 
 // halfHint is the line under a copy's age while part of it is overwritten.
 func (r *RpRecovery) halfHint() string {
-	if r != nil && r.Half {
+	if r != nil && r.Half != "" {
 		return halfUnder
 	}
 	return ""

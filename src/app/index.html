@@ -25650,6 +25650,22 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     }
     return null;
   }
+  // Rule 669: a copy writes into the files that are there, so one that
+  // stopped leaves some half written. The same words as vsHalfText in volhalf.go.
+  function vsHalfText(p){
+    var h=p&&p.half;if(!h||p.state==='running'){return '';}
+    var names=vmArr(h.own).slice();vmArr(h.files).forEach(function(n){if(names.indexOf(n)<0){names.push(n);}});
+    var total=names.length+(Number(h.more)||0),shown=names.slice(0,5);
+    var s='The copy of '+trimText(p.letter).toUpperCase().replace(/:+$/,'')+':'+(rpTime(h.at)?' that began '+rpWhen(h.at):'')+' is not finished, so ';
+    if(total){
+      s+=vmPlural(total,'file')+' on the new server may be half written: '+shown.join(', ')+(total>shown.length?' and '+(total-shown.length)+' more':'')+'.'+
+        (h.checking?' The application is looking for more.':h.unsure?' Some folders could not be read, so there may be more.':'');
+    }else{
+      s+='files on the new server may be half written. '+(h.checking?'The application is looking for them.':'Some folders could not be read to find them.');
+    }
+    return s+' A finished copy puts that right.';
+  }
+  function rpHalfText(ds){return ds?vmArr(ds.pairs).map(vsHalfText).filter(Boolean).join(' '):'';}
   function vsPairHasCleanCopy(p){
     return !!(p&&!p.stagePending&&(rpTime(p.lastOk)||p.finalOk));
   }
@@ -25815,7 +25831,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(state==='paused'&&ds){
       if(!plan||!plan.paused){return {label:'Source paused',message:'The target has not confirmed the pause. File copies may still run. Check the target service.'};}
       if(ds.pairs.some(function(p){return p.state==='running'||(p.watchStatus&&p.watchStatus.mode==='copying');})){return {label:'Pausing',message:'Stopping file copies on the target.'};}
-      return {label:'Paused',message:'File copies are paused. Choose Resume to continue.'};
+      return {label:'Paused',message:'File copies are paused. Choose Resume to continue.'+(rpHalfText(ds)?' '+rpHalfText(ds):'')};
     }
     if(plan&&state!=='cut-over'&&state!=='cutting-over'&&state!=='held'){
       if(plan.jobUnavailable){var away=rpAwayText(rpAgentOfJob(j));if(away){return {label:'Not copying',message:away};}return {label:'Waiting for source',message:'New file copies are on hold until the target can confirm the source job.'};}
@@ -25838,6 +25854,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       if(fs.state==='error'){return fs.failedCount>0?(fs.runningCount>0?'Failed \u00b7 copying':'Failed'):(fs.runningCount>0?'Files in use \u00b7 copying':'Files in use');}
       if(fs.state==='syncing'){return 'Copying';}
       if(fs.state==='waiting'){return 'Waiting';}
+      if(rpHalfText(fs)){return 'Copy not finished';}
       return rpBehind(j)?'Behind':(fs.plan&&fs.plan.watch&&rpTransferSnapshot(j,fs).waiting||'In sync');
     }
     var ds=rpHybridDriveSummary(j);
@@ -25845,6 +25862,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       if(ds.state==='error'){return ds.failedCount>0?(ds.runningCount>0?'Failed \u00b7 copying':'Failed'):'Files in use';}
       if(ds.state==='syncing'){return 'Copying';}
       if(ds.state==='waiting'){return 'Waiting';}
+      if(rpHalfText(ds)){return 'Copy not finished';}
       if(ds.plan&&ds.plan.watch&&!rpBehind(j)){var pending=rpTransferSnapshot(j,ds).waiting;if(pending){return pending;}}
     }
     var label=rpStateLabels[st.state]||st.state||'Unknown';if(st.state==='held'&&st.message&&!/test failover/.test(st.message)){label='Held on the target';}if(st.state==='idle'&&rpBehind(j)){label='Behind';}if(st.pauseAfterRound&&st.state!=='paused'){label+=', pauses after this round';}return label;
@@ -26083,11 +26101,11 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function rpJobTrack(j,stale){
     var st=j.status||{},fs=rpFilesSummary(j),ds=fs||rpHybridDriveSummary(j),seeded=rpSeeded(j),cut=st.state==='cut-over',cutting=st.state==='cutting-over';
     var err=st.state==='error'||!!(ds&&ds.state==='error'),hardErr=st.state==='error'||!!(ds&&ds.failedCount>0);
-    var copying=st.state==='syncing'||!!(ds&&ds.state==='syncing');
+    var copying=st.state==='syncing'||!!(ds&&ds.state==='syncing'),half=!!rpHalfText(ds);
     var s0=seeded?'done':(err?(hardErr?'failed':'warn'):'current');
-    var s1=!seeded?'todo':(cut||cutting?'done':(err?(hardErr?'failed':'warn'):(copying?'current':(rpJobBucket(j)==='behind'?'warn':'done'))));
+    var s1=!seeded?'todo':(cut||cutting?'done':(err?(hardErr?'failed':'warn'):(copying?'current':(half||rpJobBucket(j)==='behind'?'warn':'done'))));
     var s2=cut||cutting?'skip':'todo',s3=cut?'done':(cutting?'current':'todo');
-    var next=stale?'Waiting for the agent to answer':cut?'Cut over':cutting?'Cutting over now':rpCutAsked(j)?'Preparing the cutover':err?(hardErr?'Drive copy failed':'Files in use on old server'):copying?(seeded?'Copying changes':'Finishing the first copy'):seeded?(fs?'Cut over':'Test failover or cut over'):'Finishing the first copy';
+    var next=stale?'Waiting for the agent to answer':cut?'Cut over':cutting?'Cutting over now':rpCutAsked(j)?'Preparing the cutover':err?(hardErr?'Drive copy failed':'Files in use on old server'):half?'Finish the copy':copying?(seeded?'Copying changes':'Finishing the first copy'):seeded?(fs?'Cut over':'Test failover or cut over'):'Finishing the first copy';
     return statusTrack([s0,s1,s2,s3,'todo'],next,stale==='pending'?'Checking the agent':stale?'Agent not answering':rpStateText(j));
   }
   function rpLocalVsState(){
@@ -26137,6 +26155,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       else if(p.state==='failed'){tone='is-bad';stText='Failed';}
       else if(fails>0){tone='is-bad';stText=fails+' skipped';}
       else if(p.state==='waiting'&&p.full){tone='is-bad';stText='Drive full';}
+      else if(vsHalfText(p)){tone='is-bad';stText='Not finished';}
       else if(p.state==='waiting'){tone='is-run';stText='Queued';}
       else if(p.finalOk){tone='is-ok';stText='Final copy';}
       else if(p.state==='done'){tone='is-ok';stText=p.snapMissed?'Shadow pending':'In sync';}
@@ -26251,6 +26270,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
           if(j.recovery){
             var rec=j.recovery,ageCell=el('td','',rec.ageSeconds>=0?rpAge(rec.ageSeconds)+' old':'Unknown');
             ageCell.title=rec.summary||'';
+            if(rec.half){ageCell.appendChild(el('div','dp-hint warn','Partly overwritten'));}
             if(rec.stale||rec.clockError||rec.verifiedAgeSeconds>=0){ageCell.appendChild(el('div','dp-hint'+(rec.stale||rec.clockError?' warn':''),rec.clockError?'Check clocks':rec.stale?'Last known':(rec.verifiedCurrent?'Verified ':'Last verified ')+rpAge(rec.verifiedAgeSeconds)+' ago'));}
             tr.appendChild(ageCell);
           }else{
@@ -27796,9 +27816,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(hold&&(fs||st.state==='paused')){td.title=hold.message;td.appendChild(el('span','rp-progress-text',short?hold.label:hold.message));return td;}
     if(fs&&st.state!=='cut-over'&&st.state!=='cutting-over'&&st.state!=='paused'&&st.state!=='held'){
       var fRun=fs.runningCount>0||fs.state==='syncing',fErr=fs.state==='error',fHard=fErr&&fs.failedCount>0;
-      var stage=fs.comparing;
+      var stage=fs.comparing,fHalf=rpHalfText(fs);
       var comparison=stage?(stage.state==='running'?'Comparing files':'Comparison pending'):'';
-      var fTone=fErr?(fHard?'danger':'warning'):(fRun?'active':(rpJobBucket(j)==='behind'?'warning':'good'));
+      var fTone=fErr?(fHard?'danger':'warning'):(fRun?'active':(fHalf||rpJobBucket(j)==='behind'?'warning':'good'));
       var fBar=el('div','rp-bar '+fTone);fBar.setAttribute('role','progressbar');fBar.setAttribute('aria-valuemin','0');fBar.setAttribute('aria-valuemax','100');fBar.setAttribute('aria-valuenow',String(fs.pct));fBar.setAttribute('aria-label',((j.spec&&j.spec.name)||'Job')+' progress');
       var fFill=el('span','rp-bar-fill');fFill.style.width=fs.pct+'%';fBar.appendChild(fFill);
       if(stage){fBar.removeAttribute('aria-valuenow');fFill.style.width='0%';}
@@ -27815,13 +27835,13 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
           fLine='Initial copy: '+fs.pct+'%, '+formatBytesShort(fs.copied)+' of '+formatBytesShort(fs.used)+(fs.rate>=1024?', '+formatBytesShort(fs.rate)+'/s':'')+(fEta?', '+fEta+' left':'');
         }
       }else if(fs.seeded){
-        fLine='All '+vmPlural(fs.count,'drive')+' copied. Ready to cut over.';
+        fLine=fHalf||'All '+vmPlural(fs.count,'drive')+' copied. Ready to cut over.';
       }else{
         fLine='Waiting for the first file copy of the drives.';
       }
       if(short){
         var fCell=el('div','dp-cell');fBar.classList.add('rp-bar-thin');fCell.appendChild(fBar);
-        var fWord=fErr?(fHard?(fs.runningCount>0?'Drive copy failed \u00b7 copying':'Drive copy failed'):(vmPlural(fs.failedFilesTotal,'file')+' in use')):(fRun?(!fs.seeded?'Initial copy':(fs.rate>=1024?'Syncing changes':'Checking changes')):(fs.seeded?'Ready to cut over':'Waiting for the first copy'));
+        var fWord=fErr?(fHard?(fs.runningCount>0?'Drive copy failed \u00b7 copying':'Drive copy failed'):(vmPlural(fs.failedFilesTotal,'file')+' in use')):(fRun?(!fs.seeded?'Initial copy':(fs.rate>=1024?'Syncing changes':'Checking changes')):(fHalf?'Copy not finished':fs.seeded?'Ready to cut over':'Waiting for the first copy'));
         if(stage&&!fErr){fWord=comparison;}
         var fKeep=[];if(fRun){if(!stage){fKeep.push(fs.pct+'%');if(fs.used){fKeep.push(fs.seeded?(formatBytesShort(fs.copied)+' verified'):(formatBytesShort(fs.copied)+' of '+formatBytesShort(fs.used)));}}if(fs.rate>=1024){fKeep.push(formatBytesShort(fs.rate)+'/s');}if(fEta){fKeep.push(fEta+' left');}}
         fCell.appendChild(el('span','rp-progress-text',fWord));fCell.appendChild(dpPct(fKeep));td.appendChild(fCell);td.title=fLine;return td;
@@ -27858,7 +27878,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       // One line in the list (rule 137): a thin bar, a few words and the
       // percentage and time left kept whole; the full line is in the details.
       td.textContent='';var cell=el('div','dp-cell');bar.classList.add('rp-bar-thin');cell.appendChild(bar);
-      var word=running?(first?'Initial copy':(st.state==='cutting-over'?'Final round':'Round '+((st.rounds||0)+1))):st.state==='error'?'Failed, retries on its own':st.state==='held'?'Held on the target':st.state==='paused'?'Paused':st.state==='cut-over'?'Cut over':away?'Not copying':rpSeeded(j)?'Ready to cut over':st.rounds?'Last round '+(st.lastSent!=null?formatBytesShort(st.lastSent):'done'):'Waiting for the first round';
+      var word=running?(first?'Initial copy':(st.state==='cutting-over'?'Final round':'Round '+((st.rounds||0)+1))):st.state==='error'?'Failed, retries on its own':st.state==='held'?'Held on the target':st.state==='paused'?'Paused':st.state==='cut-over'?'Cut over':away?'Not copying':rpHalfText(rpHybridDriveSummary(j))?'Copy not finished':rpSeeded(j)?'Ready to cut over':st.rounds?'Last round '+(st.lastSent!=null?formatBytesShort(st.lastSent):'done'):'Waiting for the first round';
       var keep=[];if(running){keep.push(pct+'%');var mm=meter(),fl=rpRecvFlow(rpAgentOfJob(j));if(byData){keep.push(formatBytesShort(wd)+' of '+formatBytesShort(wt));}if(mm.speed!=='measuring speed'){keep.push(mm.speed);}else if(fl&&fl.bps>=1024){keep.push(formatBytesShort(fl.bps)+'/s at the receiver');}if(mm.left){keep.push(mm.left+' left');}}
       if(measure){
         word=measure.name+' · '+measure.phase;keep=[];
@@ -27896,7 +27916,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // current. Only completed copies contribute a recovery time.
   function rpTransferSnapshot(j,ds,offline){
     var st=j.status||{},plan=ds&&ds.plan,pairs=ds&&ds.pairs||[],disk=!rpIsFilesOnly(j);
-    var out={meters:rpTransferMeters(j,ds,offline),at:'',age:null,waiting:'',rows:[],pending:0,unknown:false,bytes:0,bytesUnknown:false},times=[];
+    var out={meters:rpTransferMeters(j,ds,offline),at:'',age:null,waiting:'',rows:[],pending:0,unknown:false,bytes:0,bytesUnknown:false},times=[],halves=[];
     var watch=!!(plan&&plan.agent&&plan.job&&(plan.watch||!plan.watchOff)),deferred=false,copying=false;
     if(disk){
       times.push(st.recoveryPoint);
@@ -27934,6 +27954,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
           if(w&&w.detail){info.push(w.detail);}
         }
         info.push(ok?'Last successful copy '+rpWhen(ok):'No successful copy yet');
+        var half=vsHalfText(p);if(half){info.push(half);halves.push(half);}
         out.rows.push([p.letter+':',info.join(' · ')]);
       });
     }
@@ -27946,14 +27967,15 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(receipt){
       out.age=receipt.ageSeconds>=0?receipt.ageSeconds:null;
       out.at=out.age!==null?rpTime(receipt.copyAt):'';
-      out.rows.push(['Last complete copy',out.at?rpAge(out.age)+' old · '+rpWhen(out.at):'Unknown'+(rpTime(receipt.copyAt)?' · reported '+rpWhen(receipt.copyAt):'')]);
+      out.rows.push(['Last complete copy',out.at?rpAge(out.age)+' old · '+rpWhen(out.at)+(halves.length?' · partly overwritten since':''):'Unknown'+(rpTime(receipt.copyAt)?' · reported '+rpWhen(receipt.copyAt):'')]);
       if(rpTime(receipt.completedAt)){out.rows.push(['Copy finished',rpWhen(receipt.completedAt)]);}
       out.rows.push([receipt.verifiedCurrent?'Verified primary disks':'Last verified primary disks',receipt.verifiedAgeSeconds>=0?rpAge(receipt.verifiedAgeSeconds)+' old · '+rpWhen(receipt.verifiedAt):'Unknown']);
       if(rpTime(receipt.observedAt)){out.rows.push(['Source observed',rpWhen(receipt.observedAt)+(receipt.stale?' · last known':'')]);}
       if(receipt.queueBytes!=null){out.rows.push(['Remaining read',formatBytesShort(receipt.queueBytes)]);}
       if(receipt.rate!=null){out.rows.push([receipt.files?'File copy rate':'Read rate',formatBytesShort(receipt.rate)+'/s']);}
     }else if(times.length){var missing=times.filter(function(t){return !rpTime(t);}).length;out.rows.push(['Recovery age',out.at?rpAge(out.age)+' (the oldest complete copy, '+rpWhen(out.at)+')':(missing<times.length?'Unknown: '+vmPlural(missing,'drive')+' without a complete copy':'None yet')]);}
-    if(!offline&&watch&&pairs.length&&(!receipt||!receipt.clockError&&!receipt.stale)){
+    if(halves.length){out.half=halves.join(' ');out.rows.unshift(['Not finished',out.half]);}
+    if(!halves.length&&!offline&&watch&&pairs.length&&(!receipt||!receipt.clockError&&!receipt.stale)){
       // Live only while every NTFS drive reported "caught up" in the last
       // two minutes; the recovery age above stays the last complete copy.
       var caught=pairs.filter(function(p){return !p.finalOk&&/^NTFS$/i.test(p.fileSystem||'');}).map(function(p){
@@ -28266,7 +28288,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     // The old server's agent gives no answer: this is the state of the last copy (rule 528).
     // A final copy stays done: after a cutover the old server is normally off.
     if(badgeTone==='good'&&!p.finalOk&&plan&&plan.jobUnavailable){badgeTone='muted';badgeText='Last known: in sync';}
+    var half=vsHalfText(p);
     if(paused&&p.state==='running'){badgeText='Stopping';}
+    else if(half&&p.state!=='failed'&&!p.full){badgeTone='warning';badgeText=paused?'Paused \u00b7 not finished':'Copy not finished';}
     else if(paused&&p.state==='waiting'&&!p.full){badgeTone='muted';badgeText='Paused';}
     var excluded=vsExcludedBreakdown(p),excludedBytes=excluded?excluded.excluded:0;
     var amountText='',rateText='',rateMuted=false,etaText='',ctxText='',ctxTitle='';
@@ -28311,6 +28335,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     }else{
       amountText=expected>0?(formatBytesShort(expected)+' to copy'):'Destination not chosen';
     }
+    var halfNow=half&&badgeTone==='warning'&&/not finished/.test(badgeText)?half:'';
+    if(halfNow){var hn=vmArr(p.half.own).length+vmArr(p.half.files).length+(Number(p.half.more)||0);amountText=hn?vmPlural(hn,'file')+' may be half written':'Files may be half written';etaText='';}
     var metricText=[amountText,rateText,etaText,ctxText].filter(Boolean).join(' \u00b7 ');
     var name=p.letter+':'+(p.label?' '+p.label:'');
     var where='Goes to '+(p.dest||'not chosen yet');
@@ -28339,7 +28365,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var swSuffix=waitingCount>0?(p.state==='failed'||errKind.hasNonInUse?(formatCount(waitingCount)+' skipped'):(formatCount(waitingCount)+' in use')):(badgeTone==='danger'?'Failed':(badgeTone==='good'?'Synced':(badgeTone==='active'?(isDelta&&!isSnap?badgeText:(pct+'%')):badgeText)));
     if(noPct&&badgeTone==='active'&&!waitingCount){swSuffix=sn.links?'Windows links':badgeText;}
     return {
-      key:driveItemKey('file',p.letter),kind:'file',letter:p.letter,raw:p,snap:sn,paused:paused,noPct:noPct,
+      key:driveItemKey('file',p.letter),kind:'file',letter:p.letter,raw:p,half:halfNow,snap:sn,paused:paused,noPct:noPct,
       name:name,how:'Files',where:where,whereTitle:whereTitle,inspectorSub:inspectorSub,pct:pct,
       amountText:amountText,rateText:rateText,rateMuted:rateMuted,etaText:etaText,ctxText:ctxText,ctxTitle:ctxTitle,
       metricText:metricText,lastText:lastText,liveInfo:liveInfo,excluded:excluded,
@@ -28762,6 +28788,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
           text:'Windows links or open files could not be read from a shadow copy yet. They copy once the old server\'s agent answers, or at Cut over.'
         };
       }
+      if(item.half){return {tone:'warning',title:'The last copy of '+item.name+' is not finished',text:item.half+(item.paused?' Choose Resume on the job to finish it.':'')};}
       if(item.badgeText==='Paused'){return {tone:'',title:'File copy paused',text:'Choose Resume on the job to continue this copy.'};}
       if(item.badgeText==='Stopping'){return {tone:'',title:'Stopping the file copy',text:'The target is finishing the current operation.'};}
       if(item.badgeTone==='active'){
@@ -29307,7 +29334,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var rec=j.recovery,recNote=byId('rpRecoverySummary');
     recNote.textContent=rec?rec.summary||'':'';
     recNote.classList.toggle('hidden',!recNote.textContent||st.state==='cut-over');
-    tiles.appendChild(rpTile(rec?'Last complete copy':'Recovery point',hasRP?rpAge(rpSec)+' old':rec?'Unknown':'None yet',hasRP?(late||offline||rec&&rec.stale?'warning':'good'):'',hasRP?(ds?'Oldest successful copy ':'')+rpWhen(rpAt)+', alert after '+(spec.rpoMinutes||15)+' minutes':''));
+    tiles.appendChild(rpTile(rec?'Last complete copy':'Recovery point',hasRP?rpAge(rpSec)+' old':rec?'Unknown':'None yet',hasRP?(late||offline||transfers.half||rec&&rec.stale?'warning':'good'):'',hasRP?(transfers.half?'Partly overwritten by a later copy that is not finished. ':'')+(ds?'Oldest successful copy ':'')+rpWhen(rpAt)+', alert after '+(spec.rpoMinutes||15)+' minutes':''));
     var copyTile=rpTile(fs?('Copied \u00b7 '+vmPlural(fs.count,'drive')):('Rounds \u00b7 '+formatCount(st.rounds||0)),fs?(fs.used?formatBytesShort(fs.copied)+' of '+formatBytesShort(fs.used):'0 B'):(st.totalSent?formatBytesShort(st.totalSent):formatCount(st.rounds||0)),'',st.lastDurationSeconds?'Last took '+rpAge(st.lastDurationSeconds):'');
     if(fs&&fs.comparing){copyTile=rpTile('Windows files',fs.comparing.state==='running'?'Comparing files':'Comparison pending','','Verified totals appear after the comparison.');}
     if(fs&&!fs.comparing&&fs.excludedBytes>=1073741824&&fs.rawUsed>fs.used){
@@ -33341,6 +33368,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     return {cls:'ok',text:'In sync',title:(w.detail||'Quick copies are waiting.')+' Sync now copies everything early.'};
   }
   function vsStateText(p,plan){
+    var half=vsHalfText(p);
+    if(half&&p.state!=='failed'&&!p.full&&!vsPairIsLive(p,plan)){return {cls:'warn',text:(plan&&plan.paused?'Paused, not finished':'Copy not finished'),title:half};}
     if(plan&&plan.paused&&p.state==='waiting'&&!p.full){return {cls:'',text:'Paused'};}
     if(plan&&plan.jobUnavailable&&p.state==='waiting'&&!p.full){return {cls:'',text:'Waiting for the source job'};}
     var live=vsPairIsLive(p,plan);
@@ -36880,6 +36909,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(r.recovery&&r.state!=='cutover'){
       var rec=r.recovery;
       last.title=rec.summary||'';
+      if(rec.half){last.appendChild(el('div','dp-hint warn','Partly overwritten'));}
       last.appendChild(el('div','dp-hint'+(rec.clockError||rec.stale?' warn':''),rec.clockError?'Check clocks':rec.stale?'Last known':rec.verifiedAgeSeconds>=0?(rec.verifiedCurrent?'Verified ':'Last verified ')+rpAge(rec.verifiedAgeSeconds)+' ago':'Verification unknown'));
     }
     tr.appendChild(last);

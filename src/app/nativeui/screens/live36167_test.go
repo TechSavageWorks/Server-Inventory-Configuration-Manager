@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -39,6 +40,12 @@ func TestUnfinishedCopyNamesTheHalfWrittenFiles(t *testing.T) {
 		t.Error("said while a copy runs")
 	}
 
+	// What the application sends for an unfinished copy.
+	var sent JobRow
+	if err := json.Unmarshal([]byte(`{"kind":"job","recovery":{"ageSeconds":60,"half":"The copy of D: is not finished."}}`), &sent); err != nil || lastHalf(sent) != "Partly overwritten" {
+		t.Errorf("a row with an unfinished copy: %v %q", err, lastHalf(sent))
+	}
+
 	job := func(state string, pl *VSPlan) RpJob {
 		j := RpJob{Spec: RpSpec{ID: "j1", FilesOnly: true, RPOMinutes: 15}}
 		j.Status.State = state
@@ -58,7 +65,7 @@ func TestUnfinishedCopyNamesTheHalfWrittenFiles(t *testing.T) {
 	if s, next := rpJobTrack(j, false); s[1] != trkWarn || next != "Finish the copy" {
 		t.Errorf("steps %v %q", s, next)
 	}
-	j.Recovery = &RpRecovery{AgeSeconds: 300, CopyAt: ok, Half: true}
+	j.Recovery = &RpRecovery{AgeSeconds: 300, CopyAt: ok, Half: text}
 	tr := rpTransferSnapshot(j, pl, false, now)
 	last := ""
 	for _, row := range tr.Rows {
@@ -112,7 +119,7 @@ func TestAgeSaysPartlyOverwritten(t *testing.T) {
 	k := "j|" + r.state.Agents[0].ID + "|" + jb.Spec.ID
 	jb.Recovery = &RpRecovery{AgeSeconds: 60, VerifiedAgeSeconds: 120}
 	plain := r.list.More(k)
-	jb.Recovery.Half = true
+	jb.Recovery.Half = "x"
 	if got := r.list.More(k); got <= plain {
 		t.Errorf("row %v, before %v", got, plain)
 	}

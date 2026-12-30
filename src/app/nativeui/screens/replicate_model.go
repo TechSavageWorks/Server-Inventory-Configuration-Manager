@@ -297,8 +297,8 @@ type RpRecovery struct {
 	ObservedAt         string `json:"observedAt"`
 	QueueBytes         *int64 `json:"queueBytes"`
 	Rate               *int64 `json:"rate"`
-	// Half: a later copy began and is not finished (live 3.6.167).
-	Half bool `json:"half"`
+	// Half names what a later, unfinished copy left half written.
+	Half string `json:"half"`
 }
 
 // RpTargetInfo is what a Target Service says about itself.

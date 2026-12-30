@@ -399,6 +399,8 @@ func asShortName(name string) string {
 }
 
 type asDriveSummary struct {
+	half             string // what a stopped copy left half written (rule 669)
+	halfRunning      bool
 	count            int
 	used             int64
 	copied           int64
@@ -564,6 +566,9 @@ func asVolSyncSummary(plan *vsPlan, now time.Time) asDriveSummary {
 		}
 		if live {
 			out.runningCount++
+			if p.State == "running" && p.Half != nil && p.Half.At.Before(p.StartedAt) {
+				out.halfRunning = true
+			}
 			if p.Rate > 0 {
 				out.rate += p.Rate
 			}
@@ -621,6 +626,7 @@ func asVolSyncSummary(plan *vsPlan, now time.Time) asDriveSummary {
 			out.oldestPass = okAt
 		}
 	}
+	out.half = vsPlanHalf(plan, false)
 	out.seeded = out.count > 0 && allClean && out.issueCount == 0
 	if out.used > 0 {
 		pct := int(out.copied * 100 / out.used)
@@ -639,6 +645,12 @@ func asVolSyncSummary(plan *vsPlan, now time.Time) asDriveSummary {
 }
 
 func asDriveSyncingReason(vs asDriveSummary) string {
+	if vs.half != "" {
+		return vs.half
+	}
+	if vs.halfRunning && !vs.finalRunning {
+		return "Copying again after a copy that stopped half way. Files on the new server may be half written until this one finishes."
+	}
 	switch {
 	case vs.snapRunningCount > 0:
 		if vs.snapRunningCount == 1 && vs.snapRunningFile > 0 && vs.snapRunningFiles > 0 && vs.snapRunningName != "" {
@@ -848,6 +860,19 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 	}
 	if job.RecoveryTracking && !st.Consistent && !filesOnly {
 		row.UsableAt = time.Time{}
+	}
+	if vs.half != "" {
+		switch row.State {
+		case asCutOver, asCuttingOver, asRolledBack:
+		default:
+			// Rule 669: no whole copy at the moment, and never a green row.
+			row.UsableAt = time.Time{}
+			if row.State == asInSync || row.State == asBehind {
+				row.State, row.Reason = asBehind, vs.half
+			} else if !strings.Contains(row.Reason, vs.half) {
+				row.Reason = strings.TrimSpace(row.Reason + " " + vs.half)
+			}
+		}
 	}
 	if row.CutoverMissed != "" {
 		row.Reason = strings.TrimSpace(row.CutoverMissed + " " + row.Reason)
