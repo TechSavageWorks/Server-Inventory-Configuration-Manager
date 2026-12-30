@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html data-demo-version="3.6.136" lang="en">
+<html data-demo-version="3.6.137" lang="en">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
@@ -358,6 +358,13 @@ button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visi
 .shortcuts-link{padding:0;margin-top:calc(3*var(--sp));font-size:max(10.5px,calc(11*var(--fz)))}
 .bo-strip{display:flex;flex-direction:column;gap:var(--s1,4px);padding:var(--s2,8px) var(--s3,10px);border:1px solid #c9d6e8;border-left:4px solid #2f6fb5;border-radius:6px;background:#f5f8fc;margin:var(--s1,4px) 0}.bo-strip.warn{border-left-color:#c0392b;background:#fdf4f2}.bo-strip.good{border-left-color:#2e8b57}.bo-strip.muted{border-left-color:#8a96a3}.bo-strip-head{display:flex;align-items:center;gap:var(--s2,8px);flex-wrap:wrap}.bo-strip-step{flex:1 1 auto;min-width:0}.bo-bar{display:inline-block;width:120px;height:6px;border-radius:3px;background:#dde5ef;overflow:hidden}.bo-bar-fill{display:block;height:100%;background:#2f6fb5}.bo-strip-actions{display:flex;flex-wrap:wrap;gap:var(--s2,8px)}.bo-groups{display:flex;flex-direction:column;gap:var(--s2,8px);max-height:min(52vh,520px);overflow:auto}.bo-group{border:1px solid #d5dde8;border-radius:6px;padding:var(--s2,8px) var(--s3,10px);display:flex;flex-direction:column;gap:var(--s2,8px)}.bo-head{display:flex;align-items:flex-start;gap:var(--s2,8px);flex-wrap:wrap}.bo-name{flex:1 1 160px;min-width:120px}.bo-num{font-weight:600;min-width:1.5em;align-self:flex-end;padding-bottom:6px}.bo-head>button{align-self:flex-end}.bo-field{display:flex;flex-direction:column;gap:var(--s1,4px)}.bo-num-field input{width:7em}.bo-vms{display:flex;flex-wrap:wrap;gap:var(--s2,8px);align-items:center}.bo-vm{display:inline-flex;align-items:center;gap:var(--s1,4px);padding:2px var(--s2,8px);border:1px solid #d5dde8;border-radius:12px;background:#fff}.bo-run-head{margin:var(--s2,8px) 0 0;font-size:max(10.5px,calc(14*var(--fz)))}
 .act-dialog{width:min(760px,calc(100vw - 32px))}.act-dialog .about-body{display:flex;flex-direction:column;gap:var(--s2,8px)}.act-dialog:not([open]){display:none}
+/* The buttons that start a cutover stay in view, however long the notes are. */
+:is(#asFormCutover,#mpCutForm,#sqCutForm,#nwActForm)[open]{display:flex;flex-direction:column;overflow:hidden}
+:is(#asFormCutover,#mpCutForm,#sqCutForm,#nwActForm) .shortcuts-head{flex:none}
+:is(#asFormCutover,#mpCutForm,#sqCutForm,#nwActForm) .about-body{flex:1 1 auto;min-height:0;overflow:auto;padding-bottom:0}
+:is(#asFormCutover,#mpCutForm,#sqCutForm,#nwActForm) .about-body>*{flex:none}
+:is(#asFormCutover,#mpCutForm,#sqCutForm,#nwActForm) .about-body>:is(.migrate-row,.about-actions):last-child{position:sticky;bottom:0;z-index:2;margin:0 calc(-18*var(--sp));padding:calc(10*var(--sp)) calc(18*var(--sp)) calc(14*var(--sp));border-top:1px solid var(--line);background:var(--surface)}
+#asRows tr{scroll-margin-top:calc(34*var(--sp))}
 #alMailSetup[open]{width:min(650px,calc(100vw - 24px));display:flex;flex-direction:column;overflow:hidden;max-height:calc(100vh - 24px);background:var(--panel)}
 #alMailSetup .shortcuts-head{flex:none;border-color:var(--border)}
 #alMailSetup [hidden]{display:none!important}
@@ -8115,7 +8122,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       <span class="upd-tile" id="updateTile" aria-hidden="true"></span>
       <div class="update-copy">
         <div class="update-line"><span class="update-title" id="updateTitle">Update status</span><span class="upd-tags" id="updateTags"></span></div>
-        <div class="update-status" id="updateStatus">Installed v3.6.136. Update checks begin after startup.</div>
+        <div class="update-status" id="updateStatus">Installed v3.6.137. Update checks begin after startup.</div>
       </div>
       <div class="update-actions">
         <button class="primary-button upd-icon-btn hidden" id="updateDownloadButton" type="button">Download update</button>
@@ -10669,7 +10676,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     </section>
 
 
-    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-item sd-status-count" id="sdStatusCount"></span><span class="status-versions">Interface <strong>v3.6.136</strong> · Collector <strong>v3.6.136</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
+    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-item sd-status-count" id="sdStatusCount"></span><span class="status-versions">Interface <strong>v3.6.137</strong> · Collector <strong>v3.6.137</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
   </div>
 </div>
 <dialog class="cmd-dialog" id="cmdDialog" aria-labelledby="cmdDialogTitle">
@@ -11682,7 +11689,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
             <section class="upd-notes hidden" id="updPageNotes" aria-label="Release notes"></section>
             <div class="upd-card-actions"><button class="primary-button upd-icon-btn hidden" id="updPageDownload" type="button">Download update</button><button class="primary-button upd-icon-btn hidden" id="updPageInstall" type="button">Review and restart</button><button class="secondary-button hidden" id="updPageLater" type="button" title="Hides the update bar for this version until this time tomorrow. It stays here.">Not now</button><button class="secondary-button upd-icon-btn" id="updPageCheck" type="button">Check for updates</button><button class="link-button upd-quiet" id="updPageReleases" type="button">Release notes</button></div>
           </div>
-          <div class="upd-facts"><span>Installed version <strong id="updInstalled">3.6.136</strong></span><span id="updChannel">Update channel: Stable</span></div>
+          <div class="upd-facts"><span>Installed version <strong id="updInstalled">3.6.137</strong></span><span id="updChannel">Update channel: Stable</span></div>
           <p class="helper">Every download is checked against the SHA-256 the release publishes and against this app's own identity before anything is installed. Only the program file is replaced; your settings, jobs and saved sign-ins stay. The current version is kept as a rollback copy, and a failed install puts it back and says why.</p>
         </div>
       </section>
@@ -11693,8 +11700,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   <div class="shortcuts-head"><h2 id="aboutTitle">About and updates</h2><button class="secondary-button" id="aboutClose" type="button">Close</button></div>
   <div class="about-body">
     <div class="about-name">Server Inventory and Migration Manager</div>
-    <div class="about-versions">Interface v3.6.136 · Collector v3.6.136</div>
-    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.6.136.</div></div>
+    <div class="about-versions">Interface v3.6.137 · Collector v3.6.137</div>
+    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.6.137.</div></div>
     <div class="about-actions"><button class="secondary-button" id="updateCheckButton" type="button">Check for updates</button><button class="primary-button hidden" id="aboutShowUpdate" type="button">Show update</button></div>
     <div class="helper" id="aboutChannel">Update channel: Stable. Change it in Help, Settings.</div>
     <div class="helper">Updates are checked automatically while the application is open (Help, Settings, Updates turns that off). Nothing is downloaded or installed until you choose to.</div>
@@ -22437,7 +22444,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function placeLeave(){if(placeShown){placeKeepScroll(placeShown.key,placeShown.root);}}
   function placeArrive(key,root){
     placeShown={key:key,root:root};var list=vmArr(place.scroll[key]),seen=new Map();if(!list.length){return;}
-    placeLater(function(){if(!placeShown||placeShown.key!==key){return;}list.forEach(function(x){placeScrollTo(seen,placeFind(root,String(x[0])),Number(x[1])||0,Number(x[2])||0);});});
+    placeLater(function(){if(!placeShown||placeShown.key!==key){return;}list.forEach(function(x){placeScrollTo(seen,placeFind(root,String(x[0])),Number(x[1])||0,Number(x[2])||0);});if(key==='tool:servers'){asShowPicked();}});
   }
   // Saved a moment after the last change; only once the saved places have
   // been read, so a slow start never overwrites them with empty ones.
@@ -36906,7 +36913,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // The picked row's details, pinned under the list: its track, messages
   // and one-button fixes, the checklist after a cutover, the actions and
   // the facts the row leaves out.
-  var asPaneKey='';
+  var asPaneKey='',asPickedAnew='';
+  // The row picked because the last one is gone is shown, wherever the list was left.
+  function asShowPicked(){if(!asPickedAnew||asPickedAnew!==asPaneKey){return;}var tr=byId('asRows').querySelector('tr.dp-selected');if(tr){tr.scrollIntoView({block:'nearest'});}}
   // asMpVm: the Migration plans record of a plan row (its plan and VM), loading the plans when none are read yet.
   function asMpVm(r){if(!r||r.kind!=='plan'){return null;}if(!mpState){if(typeof mpLoad==='function'&&Date.now()-mpLastPoll>2000){mpLoad();}return null;}var p=vmArr(mpState.plans).filter(function(x){return x.id===r.plan;})[0];var v=p&&vmArr(p.vms).filter(function(x){return x.id===r.vm;})[0];if(!(p&&v)&&typeof mpLoad==='function'&&Date.now()-mpLastPoll>2000){mpLoad();}return p&&v?{p:p,v:v}:null;}
   function asPaneRender(shown){
@@ -36915,7 +36924,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var keys=shown.map(function(r){return r.key;}),want=asPaneKey||place.pick.asrow||'',sel=asSelected(),selKeys=sel.map(function(x){return x.key;});
     // Ticked rows (rule 207): one ticked row shows its own details with the
     // actions for it; several show "N selected" and the actions for all.
-    if(keys.indexOf(want)<0){var att=shown.filter(function(r){return r.state==='failed'||r.state==='unreachable'||r.leftover||r.rolledBack;})[0];want=(att||shown[0]||{}).key||'';}
+    if(keys.indexOf(want)<0){var att=shown.filter(function(r){return r.state==='failed'||r.state==='unreachable'||r.leftover||r.rolledBack;})[0];want=(att||shown[0]||{}).key||'';asPickedAnew=want;}
     asPaneKey=want;dpMark(byId('asRows'),sel.length>1?'':want);
     var bulkSec=function(shownKey){var sec=el('div','ac-dsec as-bulk-sec');sec.appendChild(el('div','ac-dhead',sel.length>1?'For the '+formatCount(sel.length)+' selected':(shownKey===selKeys[0]?'Selected':'For the selected: '+sel[0].name)));sec.appendChild(byId('asBulkActs'));return sec;};
     if(!sel.length&&byId('asBulkActs').parentNode!==byId('asBulkHome')){byId('asBulkHome').appendChild(byId('asBulkActs'));}
@@ -43366,8 +43375,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function acOldItem(c){
     var it={key:'oldvm',label:'Old VM retired'},o=mpOldNow(c.pv),ow=c.oldWhere||acOldWhere(null,null,o),vc=ow==='vCenter',onWhere=vc?'in vCenter':'on '+ow,migLabel=ow==='Proxmox VE'?'MIGRATED-DO-NOT-POWER-ON':'MIGRATED - DO NOT POWER ON';
     if(o){var warn=vmArr(o.lines).filter(function(l){return l.warn;}),check=acAct('Check the old VM again','data-ac-oldcheck',c.name,function(){acPlanPost(c,{action:'checkOldVM'});},'Reads the old VM from '+ow+' again; changes nothing');check.busy='Reading '+ow+'\u2026';
-      if(o.source==='hyperv'&&o.fix){it.state=o.powerState==='poweredOn'?'fail':'warn';it.text=warn.length?warn[0].text:'';it.action=acAct(o.fix,'data-ac-oldvm',c.name,function(){cfmAsk({force:o.powerState==='poweredOn',title:o.fix+'?',text:mpOldAsk(o,c.name),button:o.fix},function(){acWorking('data-ac-oldvm',it.action.working,c,{action:'oldvm'});});},o.powerState==='poweredOn'?'Asks the old VM to shut down and keeps it from starting with its host':'Sets the automatic start of the old VM to nothing');it.action.working='Working on the old VM\u2026';return it;}
-      if(o.powerState==='poweredOn'){it.state='fail';it.text='The old VM is powered on again. Turn it off '+onWhere+' so the two never run together.';it.action=check;return it;}
+      if(o.source==='hyperv'&&o.fix){it.state=o.powerState==='poweredOn'?'fail':'warn';it.text=warn.length?warn[0].text:'';it.action=acAct(o.fix,'data-ac-oldvm',c.name,function(){cfmAsk({force:o.powerState==='poweredOn',title:o.fix+'?',text:mpOldAsk(o,c.name),button:o.fix},function(){acWorking('data-ac-oldvm',it.action.working,c,{action:'oldvm'});});},o.powerState==='poweredOn'?'Asks the old VM to shut down and keeps it from starting with its host':'Sets the automatic start of the old VM to nothing');it.action.working='Working on the old VM\u2026';it.second=check;it.urgent=o.powerState==='poweredOn';return it;}
+      if(o.powerState==='poweredOn'){it.state='fail';it.text='The old VM is powered on again. Turn it off '+onWhere+' so the two never run together.';it.action=check;it.urgent=true;return it;}
       if(o.fix){it.state='warn';it.text=warn.length?warn[0].text:'Not finished yet.';it.action=acAct(o.fix,'data-ac-oldvm',c.name,function(){cfmAsk({title:o.fix+'?',text:['Changes the powered-off old '+(vc?'VMware VM':'VM '+onWhere)+' of '+c.name+' as this plan chose: its network adapters are set to not connect and it is renamed '+migLabel+'. Records are saved first, so Roll back puts them back.'],button:o.fix},function(){acPlanPost(c,{action:'oldvm'});});},'Does what this plan chose for the old VM: its network adapters set to not connect and the '+migLabel+' name, with records saved first so Roll back puts them back');return it;}
       if(warn.length){it.state='warn';it.text=warn[0].text;it.action=check;return it;}
       it.state='ok';it.text=vmArr(o.lines).length?o.lines.map(function(l){return l.text;}).join(' '):'It is off.';return it;}
@@ -43497,7 +43506,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(rc){var ev=el('button','secondary-button','Copy the evidence');ev.type='button';ev.setAttribute('data-rc-evidence',c.name);ev.title='Copies every check with what was expected and found, and what Windows reported, for a ticket';ev.addEventListener('click',function(e){e.stopPropagation();request('GET','/api/rolecheck?vm='+encodeURIComponent(c.name),null,function(err,data){if(err){notice(err,true);return;}var x=(data&&data.check)||rc,lines=['Role checks of '+x.vm+' ('+rcRolesText(x.roles)+'), '+(mpTime(x.finished)||mpTime(x.started)),x.message];vmArr(x.checks).forEach(function(k){lines.push('- '+k.name+': '+({pass:'passed',warn:'look at this',fail:'FAILED'}[k.state]||k.state)+(k.expected?'; expected '+k.expected:'')+(k.found?'; found '+k.found:'')+(k.why?'. '+k.why:''));});if(x.raw){lines.push('');lines.push('What Windows reported:');lines.push(JSON.stringify(x.raw,null,1));}copyText(lines.join('\n'));notice('The role check evidence of '+x.vm+' is copied.');});});row.appendChild(ev);}
     sec.appendChild(row);
   }
-  function acButton(a,primary){var key=(a.attr||'')+'|'+(a.id||''),word=a.busy||a.working,busy=word&&acPending[key]&&Date.now()-acPending[key]<180000;var b=el('button',primary?'primary-button':'secondary-button',busy?word:a.label);b.type='button';if(a.attr){b.setAttribute(a.attr,a.id);}if(a.title){b.title=a.title;}if(busy){b.disabled=true;b.setAttribute('aria-busy','true');b.setAttribute('data-label',a.label);}
+  function acButton(a,primary){var key=(a.attr||'')+'|'+(a.id||''),word=a.busy||a.working,busy=word&&acPending[key]&&Date.now()-acPending[key]<(a.working?1500000:180000);var b=el('button',primary?'primary-button':'secondary-button',busy?word:a.label);b.type='button';if(a.attr){b.setAttribute(a.attr,a.id);}if(a.title){b.title=a.title;}if(busy){b.disabled=true;b.setAttribute('aria-busy','true');b.setAttribute('data-label',a.label);}
     b.addEventListener('click',function(e){e.stopPropagation();if(a.busy){acPending[key]=Date.now();b.disabled=true;b.setAttribute('aria-busy','true');b.textContent=a.busy;}acClicking=a.busy?key:'';try{a.fn(b);}finally{acClicking='';}});return b;}
   // acPanel draws the headline, the checklist and Details for one cut-over
   // VM. c: name, key, hyperVId, host, planId, vmId, pv (the plan VM),
@@ -43512,7 +43521,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     // After a roll back nothing has to be done on the new VM.
     if(c.pv&&mpRolledBack(c.pv)){items.forEach(function(i){if(i.key==='fixup'){i.plain=true;}});}
     // Nothing is offered on a new VM that is being rolled back (rule 602).
-    var rb=rbFor(c.name),rbNow=!!(rb&&rb.state==='running');if(rbNow){items.forEach(function(i){i.action=null;i.mark=false;});}
+    var rb=rbFor(c.name),rbNow=!!(rb&&rb.state==='running');if(rbNow){items.forEach(function(i){i.action=null;i.second=null;i.mark=false;});}
     var need=items.filter(function(i){return i.state==='fail'||i.state==='warn'||(i.state==='todo'&&i.action);}),running=items.some(function(i){return i.state==='run'&&!i.wait;});
     var where='Hyper-V'+(c.host?' ('+c.host+')':''),tone,head,short;
     var rcBad=items.filter(function(i){return i.key==='roles'&&i.state==='fail';})[0],rcUnr=items.filter(function(i){return i.key==='roles'&&i.unreached;})[0];
@@ -43525,8 +43534,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var h=el('div','ac-head '+tone);h.setAttribute('data-ac-head',tone);h.setAttribute('data-ac-short',short);h.appendChild(el('strong','',head));box.appendChild(h);
     if(c.error){box.appendChild(errLine(c.error,'mp-err','acerr:'+c.key));}
     var ul=el('ul','ac-steps'),primaryGiven=false;ul.setAttribute('aria-label','After the cutover');
-    // A failed role check comes first, then a new VM that doesn't start.
-    var first=rcBad&&rcBad.action?rcBad:items.filter(function(i){return i.lead&&i.action;})[0];if(first){primaryGiven=true;first.primary=true;}
+    // An old VM that runs beside the new one comes first, then a failed role check, then a new VM that doesn't start.
+    var first=items.filter(function(i){return i.urgent&&i.action;})[0]||(rcBad&&rcBad.action?rcBad:items.filter(function(i){return i.lead&&i.action;})[0]);if(first){primaryGiven=true;first.primary=true;}
     items.forEach(function(i){var li=el('li','ac-step '+i.state);li.setAttribute('data-ac-step',i.key);li.setAttribute('data-ac-state',i.state);
       var label=el('span','ac-label',i.label);label.title=i.tip||acStateText[i.state]||'';li.appendChild(label);
       var at=el('span','ac-text',i.text||'');
@@ -43535,6 +43544,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
         at.appendChild(pr);}
       li.appendChild(at);
       if(i.action){var p=i.primary||(!primaryGiven&&i.state!=='run'&&!i.plain);if(p&&!i.primary){primaryGiven=true;}li.appendChild(acButton(i.action,p));}
+      if(i.second){li.appendChild(acButton(i.second,false));}
       // A failed fix-up the operator finished by hand is cleared right here, not only under Details.
       if(i.key==='fixup'&&i.state==='fail'&&!rbNow){var mk=fxMarkButton(c.name,c.hyperVId,c.host||'');mk.addEventListener('click',function(e){e.stopPropagation();});li.appendChild(mk);}
       // Role checks that need an account, or failed, are cleared right here too.

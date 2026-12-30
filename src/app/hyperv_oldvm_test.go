@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -45,7 +47,7 @@ func TestOldHyperVVMThatComesBackIsNamed(t *testing.T) {
 	if mbOldVMDue(&mbPlan{}, vm, now.Add(time.Hour), 0) || hypervOldVMWarning(vm) != "" {
 		t.Error("after a roll back the old VM is the one in use")
 	}
-	if !hypervOldVMTry("test|vm", now) || hypervOldVMTry("test|vm", now.Add(time.Minute)) || !hypervOldVMTry("test|vm", now.Add(time.Hour)) {
+	if !hypervOldVMTry("test|vm", now) || hypervOldVMTry("test|vm", now.Add(time.Minute)) || !hypervOldVMTry("test|vm", now.Add(5*time.Minute)) {
 		t.Error("a host that does not answer is asked every minute")
 	}
 	if hypervOldVMRead("test|vm"); !hypervOldVMTry("test|vm", now.Add(time.Hour+time.Minute)) {
@@ -90,6 +92,43 @@ func TestALaterRoundOfAnOldVersionStillReadsWhole(t *testing.T) {
 			}
 			if want && vm.Rounds > 1 && (disk.Mode != "delta" || disk.Read != "file") {
 				t.Errorf("round %d is %s by %s", vm.Rounds, disk.Mode, disk.Read)
+			}
+		}
+	}
+}
+
+// Plans made before 3.6.74 don't name the platform, so the old VMs of their
+// cutovers were read once and never again (the Hyper-V lab, 2026-12-29).
+func TestPlansWithoutAPlatformGetItFromTheirServer(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "plans.json")
+	cut := time.Now().Add(-40 * 24 * time.Hour).UTC().Format(time.RFC3339)
+	plan := func(id, server, vm string) string {
+		return `{"id":"` + id + `","name":"Wave","server":"` + server + `","settings":{"keepSourceName":true},"vms":[{"id":"` + vm + `","name":"APP01","wave":1,"state":"done","cutOver":"` + cut + `"}]}`
+	}
+	guid := "0a1b2c3d-0000-4000-8000-00000000000"
+	if err := os.WriteFile(path, []byte("["+plan("p1", "HV01", guid+"1")+","+plan("p2", "prism.example.com", guid+"2")+","+plan("p3", "vc01.example.com", "vm-3")+","+plan("p4", "HV02", guid+"4")+"]"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	load := func() *mbRunner {
+		runner := newMBRunner(path, nil)
+		if err := runner.Load(); err != nil {
+			t.Fatal(err)
+		}
+		return runner
+	}
+	runner := load()
+	if due := runner.OldVMsDue("", false); len(due) != 0 {
+		t.Fatalf("the fixture is not an old plan: %+v", due)
+	}
+	kinds := map[string]string{"HV01": vmSourceHyperV, "prism.example.com": vmSourceNutanix}
+	runner.NameSources(func(server string) string { return kinds[server] })
+	for _, r := range []*mbRunner{runner, load()} { // also after a restart
+		if due := r.OldVMsDue("", false); len(due) != 1 || due[0].Server != "HV01" {
+			t.Errorf("due: %+v", due)
+		}
+		for i, want := range []string{vmSourceHyperV, vmSourceNutanix, "", ""} {
+			if got := r.plans[i].VMs[0].Source; got != want {
+				t.Errorf("plan %d comes from %q, not %q", i+1, got, want)
 			}
 		}
 	}

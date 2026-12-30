@@ -48,7 +48,7 @@ func (a *application) startHVRemoteConnect(host, user, password, auto string) (i
 	if auto != "" {
 		a.hvAuto[key] = hvAutoTry{At: time.Now(), Choice: auto, User: user, Running: true}
 	} else {
-		delete(a.hvAuto, key)
+		a.hvAuto[key] = hvHandTry(user, "")
 	}
 	a.mu.Unlock()
 	switch {
@@ -68,12 +68,17 @@ func (a *application) startHVRemoteConnect(host, user, password, auto string) (i
 			a.hvRemote.message, a.hvRemote.failed = "Connected to "+info.Computer+".", false
 			delete(a.hvAuto, key)
 		} else {
-			if errors.Is(err, context.Canceled) {
+			stopped := errors.Is(err, context.Canceled)
+			if stopped {
 				err = errors.New("Stopped. Nothing was read.")
 			}
 			a.hvRemote.message, a.hvRemote.failed = err.Error(), true
 			if auto != "" {
 				a.hvAuto[key] = hvAutoTry{At: time.Now(), Choice: auto, User: user, Failed: err.Error()}
+			} else if stopped {
+				delete(a.hvAuto, key)
+			} else {
+				a.hvAuto[key] = hvHandTry(user, err.Error())
 			}
 		}
 		a.hvRemote.serial++
@@ -216,7 +221,7 @@ func (a *application) hvWaitViewsLocked() []hvWaitView {
 func (a *application) hvRemoteWaitLocked(host string) string {
 	lastUser, recorded := a.hvRemoteLastStore().User(host)
 	last := a.hvAuto[vcRememberKey(host)]
-	if last.At.IsZero() {
+	if last == (hvAutoTry{}) {
 		// Not tried yet: say what the next try (within 20 seconds) uses.
 		store := a.vcRememberStore()
 		switch hvRemoteAutoChoice(store.Has(hvRememberKey(host)), lastUser, recorded) {

@@ -17,14 +17,22 @@ func (a *application) readHypervOldVMs(due []mbOldVMCheck, force bool) (map[stri
 	}
 	reads := map[string]vmOldVMRead{}
 	var first error
+	failed := 0
 	for _, check := range due {
 		if !force && !hypervOldVMTry(check.Plan+"|"+check.VMID, time.Now()) {
 			continue
 		}
+		if !force && failed >= 2 {
+			continue // The host doesn't answer: the others wait for the next try.
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		read, err := a.readSourceVM(ctx, check)
 		cancel()
+		if err != nil {
+			failed++
+		}
 		if err == nil {
+			failed = 0
 			reads[check.VMID] = read
 			hypervOldVMRead(check.Plan + "|" + check.VMID)
 		} else if first == nil {
@@ -63,12 +71,14 @@ func (a *application) fixHypervOldVM(runner *mbRunner, target mbOldVMCheck) erro
 	if !read.Missing {
 		host := a.hypervSourceHostNow(ctx, a.downRecord(target.Server, target.VMID, target.Name), log)
 		if read.PowerState != "poweredOff" {
+			log("Shutting down the old VM " + read.Name + " through Windows, because the new VM has taken over.")
 			state, err := host.Shutdown(ctx, target.VMID)
 			if err != nil || state != "poweredOff" {
 				why := "It was asked to shut down 20 minutes ago and still runs."
 				if err != nil {
 					why = err.Error()
 				}
+				log("The old VM " + read.Name + " did not shut down: " + why)
 				return &userMsg{Say: "The old VM " + read.Name + " did not shut down.", Do: "Turn it off in Hyper-V Manager on its old host, then check the old VM again.", Details: why}
 			}
 			log("The old VM " + read.Name + " was shut down.")
