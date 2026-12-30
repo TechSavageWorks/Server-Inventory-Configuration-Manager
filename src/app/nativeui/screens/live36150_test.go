@@ -12,7 +12,7 @@ import (
 // Roll back again (rule 652).
 func TestMovedVMWithoutPlanRollBack(t *testing.T) {
 	rec := RBRecord{ID: "r7", Name: "DESK07", State: "failed", Finished: "2026-12-30T09:00:00Z", Message: "The application closed while this roll back ran, so this server may be down."}
-	rec.New.Name, rec.New.Host = "DESK07", "HV02"
+	rec.New.ID, rec.New.Name, rec.New.Host = "id-7", "DESK07", "HV02"
 	show := func(state, message, rowState, text string) (*Jobs, JobRow, string) {
 		j := NewJobs(&fakeAPI{})
 		rec.State, rec.Message = state, message
@@ -34,6 +34,21 @@ func TestMovedVMWithoutPlanRollBack(t *testing.T) {
 	}
 	if l := j.withWaiting(r, nil); len(l) != 1 || l[0].Text != againText || !l[0].strong {
 		t.Fatal(l)
+	}
+	labels := func() string {
+		var out []string
+		for _, p := range j.vmTasks(r) {
+			out = append(out, p.Text)
+		}
+		return strings.Join(out, "|")
+	}
+	if got := labels(); !strings.Contains(got, "New VM console|Log|"+againText) {
+		t.Fatal(got)
+	}
+	// A plan VM's row has the button too.
+	r.Kind = "plan"
+	if fix, run = j.acFix(r); fix != againText || run == nil {
+		t.Fatal(fix)
 	}
 	j, r, said = show("partial", "The new VM is off, but the old VM was not started.", "rolledback", halfBackText)
 	fix, _ = j.rowFix(r)

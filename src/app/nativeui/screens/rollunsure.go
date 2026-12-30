@@ -16,6 +16,14 @@ func rbUnsure(r *RBRecord) bool {
 		strings.HasPrefix(r.Message, "The application closed while this roll back ran"))
 }
 
+// rbLabel is what rbOnlySlot's button says.
+func rbLabel(r *RBRecord) string {
+	if rbUnsure(r) {
+		return againText
+	}
+	return "Roll back…"
+}
+
 // waitButton shows b as reading until the answer comes.
 func waitButton(b *ui.Button, text, tip string) {
 	b.Disabled, b.Text, b.Tooltip = true, text, tip

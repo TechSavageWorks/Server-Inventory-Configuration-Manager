@@ -90,6 +90,9 @@ func (j *Jobs) statusActs(r JobRow) ui.Widget {
 	_, v := j.planVM(r)
 	for _, t := range j.rowTasks(r, true) {
 		at := indexOf(statusButtons, t.Text)
+		if t.Text == againText {
+			at = indexOf(statusButtons, "Roll back…")
+		}
 		if t.comes || t.Text == clearMissed || t.Text == clearStopped {
 			at = -1
 		} else if at < 0 {

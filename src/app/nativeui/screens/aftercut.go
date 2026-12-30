@@ -1497,6 +1497,11 @@ func acLead(items []*acItem) *acItem {
 // acFix is the checklist's primary action, the row's fix button
 // (dpFixButton's '.ac-steps .primary-button').
 func (j *Jobs) acFix(r JobRow) (string, func()) {
+	if rb := j.after.rbFor(r.Name); rbUnsure(rb) && r.State == "cutover" {
+		// The box that says so stands first in the details.
+		id := rb.ID
+		return againText, func() { j.openRollback(id) }
+	}
 	c := j.acContext(r)
 	if c == nil {
 		return "", nil

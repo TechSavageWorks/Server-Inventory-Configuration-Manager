@@ -485,7 +485,7 @@ func (t *vmMoveTab) rollbackAct(vm jv) []vmAct {
 		return nil
 	}
 	id := rec.ID
-	return []vmAct{{label: "Roll back…", group: "Move", order: 90, danger: true, fn: func() { t.syncJobs().openRollback(id) }}}
+	return []vmAct{{label: rbLabel(rec), group: "Move", order: 90, danger: true, fn: func() { t.syncJobs().openRollback(id) }}}
 }
 
 // vmFixWaitHint explains what PowerShell Direct answered while the fix-up

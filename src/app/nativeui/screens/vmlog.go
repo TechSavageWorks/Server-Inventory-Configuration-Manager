@@ -292,6 +292,15 @@ func (w *VMLogWindow) save() {
 	}()
 }
 
+func hasNewConsole(r JobRow) bool {
+	for _, c := range r.Consoles {
+		if c.Label == "New VM" {
+			return true
+		}
+	}
+	return false
+}
+
 // vmTasks is vaFor for a Jobs row (rule 165): the VM's consoles, its log,
 // Roll back and the other views that show it. The consoles and the other
 // views open in their native tools.
@@ -335,6 +344,15 @@ func (j *Jobs) vmTasks(r JobRow) []paneTask {
 		}
 		console(c.Label, "Open the console of "+c.Target.Name+" ("+cnPlatformName(c.Target.Platform)+") in this application: keyboard, Ctrl+Alt+Del, paste as typing and files where the platform allows.", c.Target)
 	}
+	if v == nil && rb != nil && rb.New.ID != "" && rb.New.Kind != "platform" && (r.Kind == "move" || r.Kind == "vm") {
+		t := ConsoleTarget{Platform: "hyperv", ID: rb.New.ID, Name: rb.New.Name, Host: rb.New.Host}
+		if t.Name == "" {
+			t.Name = name
+		}
+		if !hasNewConsole(r) {
+			console("New VM", "Open the console of "+t.Name+" (Hyper-V) in this application: keyboard, Ctrl+Alt+Del, paste as typing and files where the platform allows.", t)
+		}
+	}
 	if v != nil && v.HyperVID != "" {
 		console("New VM", "Open the console of "+name+" (Hyper-V) in this application: keyboard, Ctrl+Alt+Del, paste as typing and files where the platform allows.", ConsoleTarget{Platform: "hyperv", ID: v.HyperVID, Name: name, Host: host})
 	}
@@ -355,7 +373,7 @@ func (j *Jobs) vmTasks(r JobRow) []paneTask {
 	if rb != nil {
 		id := rb.ID
 		if rb.State != "done" && rb.State != "running" && (v == nil || !v.isHalfBack()) {
-			add("This VM", "Roll back…", "Turn the new VM off and start the original "+rb.Source.Name+" again", nil, func() { j.openRollback(id) })
+			add("This VM", rbLabel(rb), "Turn the new VM off and start the original "+rb.Source.Name+" again", nil, func() { j.openRollback(id) })
 		}
 		if j.OpenRollback != nil {
 			add("This VM", "Open in Roll back", "Shows how "+name+" was cut over and how to roll it back", nil, func() { j.OpenRollback(id) })

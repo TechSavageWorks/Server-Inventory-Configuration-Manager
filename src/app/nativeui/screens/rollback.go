@@ -455,11 +455,7 @@ func (j *Jobs) rbSlot(name string) ui.Widget {
 		return ui.NewChip("Rolling back…", ui.ChipWarning)
 	}
 	id := r.ID
-	text := "Roll back…"
-	if rbUnsure(r) {
-		text = againText
-	}
-	b := ui.SecondaryButton(text, "", func() { j.openRollback(id) })
+	b := ui.SecondaryButton(rbLabel(r), "", func() { j.openRollback(id) })
 	b.Tooltip = "Turn the new VM off and start the original " + r.Source.Name + " again"
 	return b
 }
