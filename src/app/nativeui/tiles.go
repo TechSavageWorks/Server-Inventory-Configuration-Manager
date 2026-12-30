@@ -119,7 +119,15 @@ func (s *StageTiles) Paint(x *Ctx, c Canvas) {
 			}
 			c.FillRoundRect(r, 8, bg)
 			c.StrokeRoundRect(r, 8, 1, edge)
-			in := r.Inset(Insets{Top: 9, Right: 11, Bottom: 9, Left: 11})
+			// A window zoomed in as far as it goes leaves a tile about 25 px:
+			// the padding goes first, then the count is drawn smaller.
+			side := 11.0
+			if vw := c.MeasureText(val, tile.Value).W; vw > r.W-2*side {
+				side = math.Max(3, math.Floor((r.W-vw)/2))
+			}
+			in := r.Inset(Insets{Top: 9, Right: side, Bottom: 9, Left: side})
+			val := fontFor(c, val, tile.Value, in.W)
+			label := tile.Label
 			vc := ink
 			if tile.Zero && tile.Key != s.Selected {
 				vc = ink2
@@ -136,20 +144,37 @@ func (s *StageTiles) Paint(x *Ctx, c Canvas) {
 				}
 				w := math.Ceil(c.MeasureText(need, text).W) + 12 + 2
 				p := Rect{in.Right() - w, top.Y + (topH-17.4)/2, w, 17.4}
+				need := need
+				if w > room {
+					// No room beside the count: it stands below it, in place
+					// of the label (the tooltip has both).
+					label = ""
+					p.W = math.Min(w, in.W)
+					p.X, p.Y = in.X, top.Bottom()+1
+					need = fontFor(c, need, text, p.W-4)
+				}
 				c.FillRoundRect(p, p.H/2, t.WarningSoft)
 				c.StrokeRoundRect(p, p.H/2, 1, t.LineStrong)
-				TextCentered(c, need, t.WarningInk, p.X+7, p, text)
+				TextCentered(c, need, t.WarningInk, p.X+(p.W-c.MeasureText(need, text).W)/2, p, text)
 			}
-			if tile.Alert {
+			if tile.Alert && c.MeasureText(val, tile.Value).W+4+7 <= in.W {
 				c.FillRoundRect(Rect{in.Right() - 7, top.Y + (topH-7)/2, 7, 7}, 3.5, t.Warning)
 			}
-			c.Text(lbl, ink, in.X, in.Y+topH+2+(15.6-c.MeasureText(lbl, "Ag").H)/2, TextFits(c, lbl, tile.Label, in.W))
+			c.Text(lbl, ink, in.X, in.Y+topH+2+(15.6-c.MeasureText(lbl, "Ag").H)/2, TextFits(c, lbl, label, in.W))
 			c.Text(sub, ink2, in.X, in.Y+topH+2+15.6+2+(14.3-c.MeasureText(sub, "Ag").H)/2, TextFits(c, sub, tile.Sub, in.W))
 			if tile.Key == s.Selected && x.FocusVisible(s) {
 				focusRing(c, x, r, 8)
 			}
 		})
 	}
+}
+
+// fontFor is f, smaller when text is wider than w.
+func fontFor(c Canvas, f Font, text string, w float64) Font {
+	for f.Size > 7 && c.MeasureText(f, text).W > w {
+		f.Size--
+	}
+	return f
 }
 
 func (s *StageTiles) at(p Point) int {

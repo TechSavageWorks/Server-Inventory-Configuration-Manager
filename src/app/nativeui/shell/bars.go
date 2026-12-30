@@ -178,7 +178,7 @@ func (t *topBar) Layout(x *ui.Ctx, r ui.Rect) {
 				bg, fg = x.Theme.Surface3, x.Theme.Ink
 			}
 			c.FillRoundRect(s.Bounds, 6, bg)
-			c.Text(tabFont, fg, s.Bounds.X+8, textY(c, tabFont, s.Bounds), ui.TextFits(c, tabFont, a.Label, s.Bounds.W-15))
+			c.Text(tabFont, fg, s.Bounds.X+tabPad(s.Bounds.W, widths[i]), textY(c, tabFont, s.Bounds), tabText(c, tabFont, a.Label, s.Bounds.W, widths[i]))
 			t.mover.Paint(x, c, n, s.Bounds, x.Theme.Surface)
 		}, func() {
 			if t.f.Do.SelectArea != nil {
@@ -315,10 +315,15 @@ func (t *topBar) Layout(x *ui.Ctx, r ui.Rect) {
 	drop("search", 44)
 	drop("role", 8+23)
 	if over := need - rx; over > 0 {
-		share := over / float64(len(t.tabs))
+		// The longest give way first, so a short one keeps its letters.
+		widths := make([]float64, len(t.tabs))
+		for i, s := range t.tabs {
+			widths[i] = s.Bounds.W
+		}
+		most := widest(widths, over)
 		for _, s := range t.tabs {
 			b := s.Bounds
-			b.W = math.Max(20, b.W-share)
+			b.W = math.Min(b.W, most)
 			if s.Tooltip == "" {
 				s.Tooltip = s.Label
 			}
@@ -338,6 +343,36 @@ func (t *topBar) Layout(x *ui.Ctx, r ui.Rect) {
 		}
 	}
 	t.Children = leftToRight(kids)
+}
+
+// tabPad is a tab's side padding: a shortened tab gives most of it to its
+// letters.
+func tabPad(w, full float64) float64 {
+	if w < full {
+		return 4
+	}
+	return 8
+}
+
+func tabText(c ui.Canvas, f ui.Font, label string, w, full float64) string {
+	return ui.TextFits(c, f, label, w-2*tabPad(w, full)+1)
+}
+
+// widest is the most a tab may take so that together they take over less.
+func widest(w []float64, over float64) float64 {
+	sum := -over
+	for _, v := range w {
+		sum += v
+	}
+	w = append([]float64(nil), w...)
+	sort.Float64s(w)
+	for i, v := range w {
+		if each := sum / float64(len(w)-i); v >= each {
+			return math.Max(20, each)
+		}
+		sum -= v
+	}
+	return math.Inf(1)
 }
 
 func fixesLabel(n int) string {

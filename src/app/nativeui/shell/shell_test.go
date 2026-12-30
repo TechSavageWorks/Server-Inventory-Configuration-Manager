@@ -131,6 +131,12 @@ func TestTopBarNeverOverlaps(t *testing.T) {
 			}
 			end = b.Right()
 		}
+		for _, s := range f.top.tabs {
+			c, tf := u.Ctx.Host.Measurer(), ui.Font{Family: "Segoe UI", Size: 11.5, Weight: 500}
+			if got := tabText(c, tf, s.Label, s.Bounds.W, c.MeasureText(tf, s.Label).W+16); len([]rune(got)) < 3 {
+				t.Errorf("%v px: the %s tab says only %q", w, s.Label, got)
+			}
+		}
 		end = 0
 		for _, k := range f.status.Children {
 			b := k.Base().Bounds
