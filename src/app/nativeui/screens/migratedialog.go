@@ -187,9 +187,9 @@ func cfmAskAlways(x *ui.Ctx, title string, paras []string, button string, fn fun
 }
 
 // cfmAskAlert is cfmAskAlways with a red box first: what would be lost.
-func cfmAskAlert(x *ui.Ctx, title, alert string, paras []string, button string, fn func()) {
+func cfmAskAlert(x *ui.Ctx, title, alert string, paras []string, button string, fn func()) *ui.Dialog {
 	if x == nil {
-		return
+		return nil
 	}
 	body := ui.VBox(10)
 	if alert != "" {
@@ -220,6 +220,7 @@ func cfmAskAlert(x *ui.Ctx, title, alert string, paras []string, button string, 
 	}
 	dlg.Width, dlg.NoClose = 480, true
 	dlg.Show(x)
+	return dlg
 }
 
 // cfmNames is cfmAsk's names line: every server or VM the action changes.

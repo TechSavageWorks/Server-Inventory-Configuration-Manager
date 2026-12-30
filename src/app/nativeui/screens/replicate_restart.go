@@ -54,7 +54,8 @@ func (r *Replicate) lcRestartBox(agent string, cv *LcView, name string) ui.Widge
 	name = lcInText(name)
 	b := ui.PrimaryButton("Restart "+name+"…", nil)
 	b.OnClick = func() {
-		r.ask("Restart "+name, []string{start + " restarts now and starts as the old server. This computer first checks once more that the old server is off."}, "Restart now", false, func() {
+		r.ask("Restart "+name, []string{start + " restarts now and starts as the old server. This computer first checks once more that the old server is off.",
+			"Was the old server turned on since the cutover? Then cancel and choose Roll back the move: what was saved on it since then is not on " + name + "."}, "Restart now", false, func() {
 			if r.lcRestarting[k] {
 				return
 			}

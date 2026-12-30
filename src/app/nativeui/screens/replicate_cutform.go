@@ -522,6 +522,9 @@ func (w *cutWin) sync() {
 		why = cutWhy
 	case !typed && w.carries && !w.tick.Typed():
 		why = "Tick that the old server stayed off to continue."
+		if w.startedAgain() != "" {
+			why = "Choose Roll back the move, or tick what is lost to continue."
+		}
 	case !typed && w.tick.Typed():
 		why = "Type the job name to turn on Cut over and Finish cutover by hand."
 	case !typed:

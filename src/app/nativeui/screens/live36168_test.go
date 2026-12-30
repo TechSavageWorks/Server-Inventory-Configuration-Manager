@@ -215,3 +215,54 @@ func TestComparingRowShowsOpenFiles(t *testing.T) {
 		t.Error(h.count(), h.names())
 	}
 }
+
+// The question closes when its step is no longer offered (fault 335), and a
+// replacement that never started has its own warning (fault 336).
+func TestRollbackQuestionClosesWithItsStep(t *testing.T) {
+	w, u, _ := openRb(t, &rbkAPI{state: rbkOff})
+	if w.power.Hidden || w.power.Disabled {
+		t.Fatal("Turn on is not offered")
+	}
+	n := len(u.Overlays())
+	w.power.OnClick()
+	if len(u.Overlays()) != n+1 {
+		t.Fatal("no question")
+	}
+	w.draw()
+	if len(u.Overlays()) != n+1 {
+		t.Fatal("the question closed while its step is offered")
+	}
+	w.st.Answering, w.st.Computer, w.st.Version, w.st.JobState = true, "SQL01", "3.6.168", "cut-over"
+	w.draw()
+	if !w.power.Hidden || len(u.Overlays()) != n {
+		t.Fatalf("hidden %v, %d windows, want %d", w.power.Hidden, len(u.Overlays()), n)
+	}
+	w.st.NeverStarted = true
+	w.draw()
+	if !strings.HasPrefix(w.startWarn.Text, "The replacement has not restarted since the cutover. Do not restart it") {
+		t.Error(w.startWarn.Text)
+	}
+}
+
+// Finish the move says no answer in plain words (fault 334), and the Restart
+// question asks whether the old server ran since (fault 338).
+func TestNoAnswerInPlainWords(t *testing.T) {
+	for e, silent := range map[string]bool{
+		"Post \"https://192.0.2.7:44381\": context deadline exceeded":                                                      true,
+		"dial tcp 192.0.2.7:44381: connectex: No connection could be made because the target machine actively refused it.": true,
+		"read: connection reset by peer": true, "Access is denied.": false,
+	} {
+		if fmSilent.MatchString(e) != silent {
+			t.Error(e)
+		}
+	}
+	rpMotionOff(t)
+	r, _, u, _ := newRpTest(t)
+	r.ctx = &u.Ctx
+	cv := &LcView{Done: true, Armed: true, Job: "j1"}
+	findButton(r.lcRestartBox("a1", cv, "BIRCH"), "Restart BIRCH…").OnClick()
+	o := u.Overlays()
+	if s := textOf(o[len(o)-1].Widget); !strings.Contains(s, "Was the old server turned on since the cutover? Then cancel and choose Roll back the move: what was saved on it since then is not on BIRCH.") {
+		t.Error(s)
+	}
+}

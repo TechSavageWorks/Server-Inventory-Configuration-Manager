@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -129,6 +130,9 @@ type lmWin struct {
 	powerOffline       *ui.Button
 	offline, noNetwork bool
 	drawer             *ui.Drawer
+	// askDlg is the open question of askedBy's step, or nil.
+	askDlg  *ui.Dialog
+	askedBy *ui.Button
 }
 
 // lmCheck is .vm-check in #lmDialog, whose text is 13 px.
@@ -332,7 +336,10 @@ func (w *lmWin) openBMC() {
 func (w *lmWin) confirm(action, title, detail, button string) {
 	review := w.review()
 	b := map[string]*ui.Button{"leave": w.leave, "power": w.power, "rollback": w.rollb}[action]
-	w.r.ask(title, []string{detail, "Changes on the replacement will not be copied back.", w.computer}, button, action != "power", func() {
+	// Rule 672: the question closes when its step is no longer needed.
+	w.askedBy = b
+	w.askDlg = cfmAskAlert(w.r.ctx, title, "", []string{detail, "Changes on the replacement will not be copied back.", w.computer}, button, func() {
+		w.askDlg = nil
 		if w.closed {
 			return
 		}
@@ -343,6 +350,9 @@ func (w *lmWin) confirm(action, title, detail, button string) {
 		w.changed()
 	})
 }
+
+// fmSilent is a request's error that only says that nothing answered.
+var fmSilent = regexp.MustCompile(`(?i)deadline exceeded|timed? ?out|refused|no route|unreachable|no such host|did not properly respond|connection (was )?(reset|aborted|closed)|forcibly closed`)
 
 func (w *lmWin) review() string {
 	if w.st == nil {
@@ -647,6 +657,9 @@ func (w *lmWin) draw() {
 	} else {
 		w.startWarn.Text += "Before you turn it on, disconnect its network. Then choose its own Windows in the boot menu, not “Moved server (copy)”, and connect the network again."
 	}
+	if never {
+		w.startWarn.Text = "The replacement has not restarted since the cutover. Do not restart it before the roll back is finished: it could start as the moved server, with the same name and address as the original."
+	}
 	needTick := old && cut && !(st.Version != "" && lmNewAgent(st.Version))
 	w.oldBox.Base().Hidden = !needTick
 	w.isoBox.Base().Hidden = w.st == nil || moved || settled
@@ -658,6 +671,10 @@ func (w *lmWin) draw() {
 	w.power.Hidden = !canPower
 	w.leave.Hidden = !moved || !cut
 	w.rollb.Hidden = !old || !(cut || retell)
+	if w.askDlg != nil && w.askedBy.Hidden {
+		w.askDlg.Close()
+		w.askDlg = nil
+	}
 	w.power.Disabled = !canAct || !canPower || !isolated || w.sent == "power"
 	w.powerOffline.Hidden = !w.offline || !off
 	w.powerOffline.Disabled = !canAct || !off || !isolated || w.sent == "power"
@@ -914,7 +931,16 @@ func (w *fmWin) draw() {
 	if issue == "" {
 		issue = st.Error
 	}
-	if issue == "" && w.st != nil && !st.Answering {
+	// Rule 672: no answer is said in plain words, never as the request's error.
+	silent := w.st != nil && !st.Answering && (st.Error == "" || fmSilent.MatchString(st.Error))
+	w.status.Tooltip = ""
+	if silent {
+		w.status.Tooltip = st.Error
+		if w.err == "" {
+			issue = ""
+		}
+	}
+	if issue == "" && silent {
 		issue = "Nothing answers at the moved server's address. Check the target at its console, then Check now."
 	}
 	if issue == "" && st.Answering && !st.Moved {
