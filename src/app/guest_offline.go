@@ -31,6 +31,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -83,6 +84,15 @@ type guestOfflineStage struct {
 	// from the VM's disk, and RepairAt when it was last written.
 	RepairLog string `json:"repairLog"`
 	RepairAt  string `json:"repairAt"`
+}
+
+// guestOfflineLogWhen says when the repair log was written: it can be from
+// before the cutover (rule 643).
+func guestOfflineLogWhen(at string) string {
+	if t, err := time.Parse(time.RFC3339, at); err == nil {
+		return "of " + uiWhen(t)
+	}
+	return "(its date is not known)"
 }
 
 // guestOfflineRepairCause picks Startup Repair's own words for why Windows

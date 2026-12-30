@@ -17038,7 +17038,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function rbRowHint(r){
     if(r.state==='running'){var cur=vmArr(r.steps).filter(function(x){return x.state==='running';})[0];return {text:cur?cur.title:'Rolling back now',tone:'warn'};}
     if(r.state==='failed'||r.state==='partial'){return {text:acFirst(r.message||'The roll back did not finish. See the details below.'),tone:'bad'};}
-    if(r.state==='done'){return {text:'Rolled back '+rbWhen(r.finished),tone:'good'};}
+    if(r.state==='done'){return rbOldBad(r)?{text:vmUpperFirst(rbOldNow(r)),tone:'bad'}:{text:'Rolled back '+rbWhen(r.finished),tone:'good'};}
     return {text:'',tone:''};
   }
   function rbActionButton(r){
@@ -37606,7 +37606,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function asCutTimes(){
     var list=asApplies('cutover'),stagger=Number(byId('asCutStagger').value)||0,start=byId('asCutWhen').value==='at'?new Date(byId('asCutAt').value):new Date();
     var waves=[];list.forEach(function(r){if(waves.indexOf(r.wave||0)<0){waves.push(r.wave||0);}});waves.sort(function(a,b){return a-b;});
-    return {list:list,start:start,groups:waves.map(function(w,i){return {wave:w,count:list.filter(function(r){return (r.wave||0)===w;}).length,at:new Date(start.getTime()+i*stagger*60000)};})};
+    return {list:list,start:start,groups:waves.map(function(w,i){var of=list.filter(function(r){return (r.wave||0)===w;});return {wave:w,count:of.length,names:of.map(function(r){return r.name;}),at:new Date(start.getTime()+i*stagger*60000)};})};
   }
   // What the person must know before the tick, in the window itself: with tick
   // boxes no second question comes (rule 581).
@@ -37622,7 +37622,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(asForm==='cutover'){
       var t=asCutTimes(),n=t.list.length,at=byId('asCutWhen').value==='at';byId('asCutAtField').classList.toggle('hidden',!at);
       var pv=byId('asCutPreview');pv.textContent='';
-      if(!at||!isNaN(t.start.getTime())){t.groups.forEach(function(g,i){pv.appendChild(el('li','',(g.wave?'Wave '+g.wave:'No wave')+': '+vmPlural(g.count,'server')+' '+(i===0&&!at?'now':'at '+mpTime(g.at.toISOString()))));});}
+      if(!at||!isNaN(t.start.getTime())){t.groups.forEach(function(g,i){pv.appendChild(el('li','',(g.wave?'Wave '+g.wave:'No wave')+': '+vmPlural(g.count,'server')+' '+(i===0&&!at?'now':'at '+mpTime(g.at.toISOString()))+': '+g.names.slice(0,12).join(', ')+(g.names.length>12?' and '+(g.names.length-12)+' more':'')));});}
       var notes=asCutNotes(t.list,at).join(' ');if(byId('asCutNotes').textContent!==notes){byId('asCutNotes').textContent=notes;}byId('asCutNotes').classList.toggle('hidden',!notes);
       byId('asCutConfirmLabel').textContent='Type '+n+' (the number of servers) to confirm';
       byId('asCutRun').textContent=at?'Schedule cutover':'Cut over now';
@@ -41955,6 +41955,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var keep=nwListKeep(body);
     head.textContent='';body.textContent='';
     if(!p){body.appendChild(el('div','vm-note',mpState?'This migration is no longer listed. It may have been deleted in Migration plans.':'Loading…'));return;}
+    // A tick from before its cutover would hold back the next cutover.
+    vmArr(p.vms).forEach(function(v){if(v.state==='done'){delete nwRowsChosen[v.id];}});
     var psum=mpSum(p);
     var title=el('div','nw-status-title');title.appendChild(el('strong','',p.name+(p.paused?' (paused)':'')));title.appendChild(el('span','vm-note',p.server+' to '+(p.settings&&p.settings.remoteHost?'Hyper-V host '+(p.settings.node||p.settings.remoteHost):'this Hyper-V host')));
     var tools=el('span','nw-status-tools');
@@ -41974,7 +41976,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       sec.appendChild(wh);
       var table=el('table','vm-table nw-status-table'),tb=document.createElement('tbody');
       vms.sort(function(a,b){return a.name.localeCompare(b.name);}).forEach(function(v){
-        var tr=el('tr'),c=el('td'),cb=document.createElement('input');cb.type='checkbox';cb.setAttribute('data-nw-row',v.id);cb.checked=!!nwRowsChosen[v.id];cb.setAttribute('aria-label','Select '+v.name);c.appendChild(cb);tr.appendChild(c);
+        var tr=el('tr'),c=el('td'),cb=document.createElement('input');cb.type='checkbox';cb.setAttribute('data-nw-row',v.id);cb.checked=!!nwRowsChosen[v.id];if(v.state==='done'){cb.disabled=true;cb.title=v.name+' is already cut over';}cb.setAttribute('aria-label','Select '+v.name);c.appendChild(cb);tr.appendChild(c);
         var n=el('td');n.appendChild(el('strong','',v.name));if(v.copyFolder){n.appendChild(el('span','vm-note',v.copyFolder));}tr.appendChild(n);
         tr.appendChild(mpStateCell(v));
         var cut=el('td');if(v.state==='done'){cut.appendChild(el('span','',(mpTime(v.cutOver)?'Cut over '+mpTime(v.cutOver):'Cut over')));cut.appendChild(rbSlot(v.name));}else if(mpTime(v.cutoverAt)){cut.appendChild(el('span','mp-chip warning','Cutover at '+mpTime(v.cutoverAt)));}else{cut.appendChild(el('span','vm-note',v.seeded?'Ready when you are':(v.method==='offline'?'Copied at cutover':'After its first copy')));}tr.appendChild(cut);
@@ -42727,7 +42729,12 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // new one is off. Its row says so and offers Migrate again and Delete the
   // new VM; nothing copies into its copies until Migrate again.
   // rbOldVMNow in rollback.go says the same.
-  function rbOldNow(rb){return / was left off, as chosen/.test((rb&&rb.message)||'')?'the old VM was left off, as chosen':'the old VM runs again';}
+  function rbOldNow(rb){
+    var m=(rb&&rb.message)||'';
+    return / was left off, as chosen/.test(m)?'the old VM was left off, as chosen':/the old one is starting/.test(m)?'the old VM is starting':/its system has not answered/.test(m)?'the old VM was started, but its system has not answered yet':/started, but it is off now/.test(m)?'the old VM was started, but it is off now':/the old one was started/.test(m)?'the old VM was started':'the old VM runs again';
+  }
+  // What to do about an old VM that was started and does not run (rule 643).
+  function rbOldBad(rb){var m=(rb&&rb.message)||'';return /its system has not answered/.test(m)?'Open the old VM\'s console on its host and see what it shows: it may still start, or stand at a repair screen.':/started, but it is off now/.test(m)?'Start the old VM on its host, and look at its console.':'';}
   // A roll back that stopped part way without starting the old VM: both are off (rule 621; rbHalfDone in rollback.go).
   function rbHalf(rb){return !!(rb&&rb.partial&&!/ is back on the old VM, but /.test(rb.message||''));}
   function asHalfRow(r){return r.state==='rolledback'&&r.stateText==='Partly rolled back';}
@@ -42758,6 +42765,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var when=mpTime(rb.at),busy=mpRbBusyText(rb,v.name),oldNow=vmUpperFirst(rbOldNow(rb));
     box.appendChild(el('div','mp-rb-title',(rb.partial?'Rolled back in part ':'Rolled back ')+when));
     box.appendChild(el('div','mp-notes',mpTime(rb.deleted)?oldNow+'. The new VM was deleted '+mpTime(rb.deleted)+'; the copies are kept.':oldNow+'. The new VM '+(rb.newName||v.name)+' is off for review'+(rb.host?' on '+rb.host:'')+'; the copies are kept.'));
+    if(rbOldBad(rb)){box.appendChild(el('div','mp-held mp-gate mp-cutblocked',rbOldBad(rb)));}
     if(busy&&!o.noBar){var pr=el('div','mp-progress');pr.appendChild(el('div','mp-phase',busy));var bar=el('div','mp-bar active'+(rb.percent?'':' busy')),fill=el('span','mp-bar-fill');fill.style.width=(rb.percent||0)+'%';bar.appendChild(fill);pr.appendChild(bar);box.appendChild(pr);}
     if(rb.error){box.appendChild(errLine('Last try failed: '+rb.error,'mp-err','mprb:'+v.id));}
     if(rb.message){detailFold(box,rb.message,'mprbmsg:'+v.id);}
@@ -43377,7 +43385,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // acDiagnose is the step that finds out why the new VM of a plan doesn't start: the check itself, or what it found since then. up: Windows runs after all.
   function acDiagnose(c,since){
     var d=c.pv.diag||{},known=!!(d.at&&!d.error&&Date.parse(d.at)>=(Date.parse(since)||0)),show=function(){var b=document.querySelector('[data-mp-diag="'+c.pv.id+'"]');if(b){b.scrollIntoView({block:'nearest'});}};
-    return {up:known&&vmArr(d.findings).some(function(x){return x.code==='running';}),action:d.step?null:known?acAct('Show the cause','data-ac-diagshow',c.name,show,'Goes to what the last check found, with its fix'):acAct('Diagnose start problem','data-ac-diagnose',c.name,function(){acPlanPost(c,{action:'diagnose'},show);},'Reads the new VM and finds out why Windows does not start. Nothing is changed.')};
+    return {up:known&&vmArr(d.findings).some(function(x){return x.code==='running';}),action:d.step?null:known?acAct(vmArr(d.findings).some(function(x){return x.level==='fail';})?'Show the cause':'Show the last check','data-ac-diagshow',c.name,show,'Goes to what the last check found'):acAct('Diagnose start problem','data-ac-diagnose',c.name,function(){acPlanPost(c,{action:'diagnose'},show);},'Reads the new VM and finds out why Windows does not start. Nothing is changed.')};
   }
   function acPlanPost(c,body,done){var k=acClicking;request('POST','/api/plans',Object.assign({id:c.planId,vmIds:[c.vmId]},body),function(err,data){if(k){delete acPending[k];}if(err){notice(data&&data.say?data:err,true);}else if(data&&data.message){notice(data.message);}if(done){done();}if(c.refresh){c.refresh();}});}
   // acWorking posts after a question was answered; its button (working) shows that until the answer comes.
