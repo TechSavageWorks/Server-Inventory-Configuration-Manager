@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html data-demo-version="3.6.161" lang="en">
+<html data-demo-version="3.6.162" lang="en">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
@@ -8139,7 +8139,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       <span class="upd-tile" id="updateTile" aria-hidden="true"></span>
       <div class="update-copy">
         <div class="update-line"><span class="update-title" id="updateTitle">Update status</span><span class="upd-tags" id="updateTags"></span></div>
-        <div class="update-status" id="updateStatus">Installed v3.6.161. Update checks begin after startup.</div>
+        <div class="update-status" id="updateStatus">Installed v3.6.162. Update checks begin after startup.</div>
       </div>
       <div class="update-actions">
         <button class="primary-button upd-icon-btn hidden" id="updateDownloadButton" type="button">Download update</button>
@@ -10324,7 +10324,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
                 <div class="rp-tiles rp-tiles-small" id="rpJobServerTiles"></div>
                 <div class="rp-card-note hidden" id="rpJobServerNote"></div>
               </div>
-              <section class="iv-card" id="rpcoReadiness"><strong class="iv-card-title">Cutover readiness</strong><div id="rdyBox" role="status"></div><div id="rpcoReadyRows"></div><div class="vs-seed"><button type="button" class="secondary" id="vrReadiness" aria-haspopup="dialog">Open verification…</button><button type="button" class="secondary" id="rdyCloseout" title="Write the technical migration record and a separate client summary from this job's history, approvals, exceptions and measured outage.">Write closeout reports</button></div></section>
+              <section class="iv-card" id="rpcoReadiness"><strong class="iv-card-title">Cutover readiness</strong><div id="rdyBox" role="status"></div><div id="rpcoReadyRows"></div><div class="vs-seed"><button type="button" class="secondary-button" id="vrReadiness" aria-haspopup="dialog">Open verification…</button><button type="button" class="secondary-button" id="rdyCloseout" title="Write the technical migration record and a separate client summary from this job's history, approvals, exceptions and measured outage.">Write closeout reports</button></div></section>
             </div></div>
             <div class="migrate-row dp-actions"><button class="secondary-button" id="rpSync" data-dp-order="30" type="button">Sync now</button><button class="secondary-button" id="rpPause" data-dp-order="40" type="button">Pause</button><button class="secondary-button hidden" id="rpTakeOver" data-dp-order="41" type="button">Take over</button><button class="secondary-button" id="rpHistoryOpen" data-dp-order="45" data-dp-group="More" type="button" aria-haspopup="dialog">History&#8230;</button><button class="secondary-button" id="rpEdit" type="button">Change</button><button class="secondary-button" id="rpVerify" aria-haspopup="dialog" type="button" data-dp-order="42">Verification…</button><button class="secondary-button" id="rpTrends" aria-haspopup="dialog" type="button" data-dp-order="43">Recovery trends…</button><button class="secondary-button hidden" type="button" id="rpNative" aria-haspopup="dialog" data-dp-order="43">Native replication…</button><button class="secondary-button hidden" id="rpGrow" data-dp-order="44" type="button" aria-haspopup="dialog">Extend target drive…</button><button class="secondary-button" id="rpFactsOpen" type="button" aria-haspopup="dialog">Job details</button><button class="secondary-button hidden" id="rpSeedOpen" type="button" aria-haspopup="dialog">Start from a restored copy…</button><details class="dp-task-more rp-more" id="rpMore"><summary class="secondary-button dp-task-moreb" aria-haspopup="menu">More</summary><div class="dp-task-menu" role="menu"><button class="secondary-button" id="rpOpenPlans" type="button">Open in Jobs</button><button class="secondary-button hidden" id="rpVerifyCopy" type="button" aria-haspopup="dialog">Verify copy…</button><button class="secondary-button" id="rpRescan" type="button" title="Use after a test failover started the new machine from its disks, or for a failback onto disks that already hold a copy: the next round sends only what differs.">Rescan the receiver</button><button class="secondary-button" id="rpClear" type="button">Clear alerts</button><button class="secondary-button" id="rpLogButton" type="button" aria-haspopup="dialog" aria-controls="rpLogDrawer">Show log</button><button class="secondary-button" id="rpReceiverLog" type="button">Open this computer's receiver log</button></div></details></div>
             <div id="rpSeedBox"></div>
@@ -10693,7 +10693,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     </section>
 
 
-    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-item sd-status-count" id="sdStatusCount"></span><span class="status-versions">Interface <strong>v3.6.161</strong> · Collector <strong>v3.6.161</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
+    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-item sd-status-count" id="sdStatusCount"></span><span class="status-versions">Interface <strong>v3.6.162</strong> · Collector <strong>v3.6.162</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
   </div>
 </div>
 <dialog class="cmd-dialog" id="cmdDialog" aria-labelledby="cmdDialogTitle">
@@ -11706,7 +11706,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
             <section class="upd-notes hidden" id="updPageNotes" aria-label="Release notes"></section>
             <div class="upd-card-actions"><button class="primary-button upd-icon-btn hidden" id="updPageDownload" type="button">Download update</button><button class="primary-button upd-icon-btn hidden" id="updPageInstall" type="button">Review and restart</button><button class="secondary-button hidden" id="updPageLater" type="button" title="Hides the update bar for this version until this time tomorrow. It stays here.">Not now</button><button class="secondary-button upd-icon-btn" id="updPageCheck" type="button">Check for updates</button><button class="link-button upd-quiet" id="updPageReleases" type="button">Release notes</button></div>
           </div>
-          <div class="upd-facts"><span>Installed version <strong id="updInstalled">3.6.161</strong></span><span id="updChannel">Update channel: Stable</span></div>
+          <div class="upd-facts"><span>Installed version <strong id="updInstalled">3.6.162</strong></span><span id="updChannel">Update channel: Stable</span></div>
           <p class="helper">Every download is checked against the SHA-256 the release publishes and against this app's own identity before anything is installed. Only the program file is replaced; your settings, jobs and saved sign-ins stay. The current version is kept as a rollback copy, and a failed install puts it back and says why.</p>
         </div>
       </section>
@@ -11717,8 +11717,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   <div class="shortcuts-head"><h2 id="aboutTitle">About and updates</h2><button class="secondary-button" id="aboutClose" type="button">Close</button></div>
   <div class="about-body">
     <div class="about-name">Server Inventory and Migration Manager</div>
-    <div class="about-versions">Interface v3.6.161 · Collector v3.6.161</div>
-    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.6.161.</div></div>
+    <div class="about-versions">Interface v3.6.162 · Collector v3.6.162</div>
+    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.6.162.</div></div>
     <div class="about-actions"><button class="secondary-button" id="updateCheckButton" type="button">Check for updates</button><button class="primary-button hidden" id="aboutShowUpdate" type="button">Show update</button></div>
     <div class="helper" id="aboutChannel">Update channel: Stable. Change it in Help, Settings.</div>
     <div class="helper">Updates are checked automatically while the application is open (Help, Settings, Updates turns that off). Nothing is downloaded or installed until you choose to.</div>
@@ -31586,7 +31586,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   var rpUn={id:'',name:'',os:'',sent:false};
   function rpUnAgent(id){return rpAgents().filter(function(a){return a.id===id;})[0]||null;}
   function rpUnState(){var u=rpState&&rpState.uninstall;return u&&u.id===rpUn.id?u:null;}
-  var rpUnSign=signInChoice({key:'rpUninstall',idPrefix:'rpUn',fields:[byId('rpUnAccountRow')],clear:function(){byId('rpUnUser').value='';byId('rpUnPassword').value='';},
+  var rpUnSign=signInChoice({key:'rpUninstall',remote:true,idPrefix:'rpUn',fields:[byId('rpUnAccountRow')],clear:function(){byId('rpUnUser').value='';byId('rpUnPassword').value='';},
     cant:function(){return rpUn.os==='Linux'?'Linux servers are reached over SSH, which needs a Linux account (root or a sudo account) and its password.':'';},
     locked:function(){var u=rpUnState();return !!(u&&u.running);},focus:function(){return byId('rpUnUser');},onCurrent:function(){rpUnSync();},onOther:function(){rpUnSync();},
     note:function(){return 'Your account needs administrator rights on the server.';}});

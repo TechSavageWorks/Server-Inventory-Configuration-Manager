@@ -2,6 +2,22 @@
 
 This repository starts with 3.6.105. Links here and in the other notes to earlier releases, runs, commits, issues and pull requests lead to the repository before it and no longer open. Their numbers are kept as a record, and a number may now belong to something else.
 
+## 3.6.161 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.161](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.161) | [52811665936](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52811665936) | `7e17ab8b03eb749db70a7edc9ba752996bc896435348e67f10a9df0ac9d45fd8` |
+
+3.6.161 was published 2026-12-30 at 18:29 UTC from commit `4a7de77` (54,895,400 bytes). The update feed gave the version and the downloaded file had the checksum above. Not yet run on a real host when it was published: the reading order after a cutover that the app did not see end, and Check now for an old VM that did not answer (faults 306 and 309).
+
+## 3.6.160 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.160](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.160) | [52802447084](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52802447084) | `083d5dd2c591464362e3c9eba8e64484577a2b61f1c126cb5d71c1807b90b091` |
+
+3.6.160 was published 2026-12-30 at 17:37 UTC from commit `9a75238` (54,884,648 bytes). The update feed gave the version and the downloaded file had the checksum above. The upgrade check of the published version passed, and so did the five steps in Where on a real Hyper-V host.
+
 ## 3.6.159 published verification
 
 | Version | Release run | SHA-256 |
