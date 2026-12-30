@@ -63,6 +63,31 @@ func replJournalReachesStart(first int64, oldest, started time.Time) bool {
 	return first == 0 || !oldest.IsZero() && !started.IsZero() && oldest.Before(started.Add(-replOpenBootSlack))
 }
 
+// errReplJournalCut: Windows cut off the oldest records of the change journal
+// while they were read (ERROR_JOURNAL_ENTRY_DELETED).
+var errReplJournalCut = errors.New("the oldest records of the change journal were cut off")
+
+// replReadCutJournal reads what the journal holds from first on. When Windows
+// cuts off its beginning in the meantime, which a busy volume with a small
+// journal does at any moment, it reads again from the new beginning. It
+// returns where the reading that went through began (rule 646).
+func replReadCutJournal(first int64, read func(first int64) error, beginning func() (int64, error)) (int64, error) {
+	const most = 10
+	for try := 1; ; try++ {
+		err := read(first)
+		if err == nil || !errors.Is(err, errReplJournalCut) || try == most {
+			return first, err
+		}
+		now, err := beginning()
+		if err != nil {
+			return first, err
+		}
+		if now > first {
+			first = now
+		}
+	}
+}
+
 // replOpenUnknownNote is what the job says while such a volume is read whole.
 func replOpenUnknownNote(label string) string {
 	return label + replReadWholeText + "because " + replOpenUnknownText + ". " + replOpenNoAnswer
