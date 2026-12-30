@@ -266,6 +266,29 @@ func TestVirtualizationPlatforms(t *testing.T) {
 	}
 	u.Layout()
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "discovery-vm-list")
+	// Small windows: every column in view without scrolling sideways, no word
+	// broken. At 800x600 the tree stands above the page and Tasks under it.
+	for _, z := range []ui.Size{{W: 744, H: 449}, {W: 968, H: 610}} {
+		u.Resize(z)
+		u.Layout()
+		s.scroll.Offset = 99999
+		u.Layout()
+		tree, list, tasks := v.tree.Bounds, v.vmList.Bounds, v.tasks.Bounds
+		if n := v.vmList.Overflow(); n > 0 {
+			t.Errorf("%v: the VMs list is %.0f px too wide", z, n)
+		}
+		if above := tree.Bottom() <= list.Y && tasks.Y >= list.Bottom(); above != (z.W < 900) {
+			t.Errorf("%v: tree %v, list %v, tasks %v", z, tree, list, tasks)
+		}
+		if list.H < 250 {
+			t.Errorf("%v: the list is only %.0f px high", z, list.H)
+		}
+		for _, l := range v.views.labels {
+			if len(l) != 1 {
+				t.Errorf("%v: view name broken: %q", z, l)
+			}
+		}
+	}
 	// Every finding stands in the row in full, and Acknowledge under it works.
 	u.Resize(ui.Size{W: 1366, H: 3000})
 	nativeuitest.SVG(u, ui.Size{W: 1366, H: 3000})

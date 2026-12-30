@@ -205,11 +205,11 @@ func (s *dxStrip) font(x *ui.Ctx, bold bool) ui.Font {
 
 // wrap breaks each view's name into the lines its button has room for and
 // returns the tallest one's count.
-func (s *dxStrip) wrap(x *ui.Ctx, w float64) int {
+func (s *dxStrip) wrap(x *ui.Ctx, ws []float64) int {
 	s.labels = s.labels[:0]
 	most := 1
-	for _, it := range s.Items {
-		ls := ui.WrapText(x, s.font(x, it.ID == s.Active), it.Label, math.Max(1, w-4))
+	for i, it := range s.Items {
+		ls := ui.WrapText(x, s.font(x, it.ID == s.Active), it.Label, math.Max(1, ws[i]-4))
 		s.labels = append(s.labels, ls)
 		if len(ls) > most {
 			most = len(ls)
@@ -218,10 +218,36 @@ func (s *dxStrip) wrap(x *ui.Ctx, w float64) int {
 	return most
 }
 
-// viewW is one view button's width: equal shares with 2 px between them.
-func (s *dxStrip) viewW(x *ui.Ctx, w float64) float64 {
+// viewWs is the view buttons' widths: equal shares with 2 px between them.
+// A word too long for its share takes the room from the buttons with less.
+func (s *dxStrip) viewWs(x *ui.Ctx, w float64) []float64 {
 	n := math.Max(1, float64(len(s.Items)))
-	return (w - 12*x.Sp() - 2*(n-1)) / n
+	w -= 12*x.Sp() + 2*(n-1)
+	ws, held, rest := make([]float64, len(s.Items)), 0.0, n
+	for i, it := range s.Items {
+		need := 0.0
+		for _, word := range strings.Fields(it.Label) {
+			need = math.Max(need, math.Ceil(x.Measure(s.font(x, true), word).W)+5)
+		}
+		if need > w/n {
+			ws[i], held, rest = need, held+need, rest-1
+		}
+	}
+	share := w / n
+	if rest > 0 {
+		share = (w - held) / rest
+	}
+	for i := range ws {
+		if ws[i] == 0 {
+			ws[i] = share
+		}
+	}
+	if rest == 0 || share < 30 {
+		for i := range ws {
+			ws[i] = w / n
+		}
+	}
+	return ws
 }
 
 func (s *dxStrip) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
@@ -229,7 +255,7 @@ func (s *dxStrip) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
 		if len(s.Items) == 0 {
 			return ui.Size{W: avail.W, H: 6*x.Sp() + 1}
 		}
-		lines := float64(s.wrap(x, s.viewW(x, avail.W)))
+		lines := float64(s.wrap(x, s.viewWs(x, avail.W)))
 		return ui.Size{W: avail.W, H: 6*x.Sp() + 12*x.Sp() + 19 + 2 + lines*x.FzSize(11, 10.5)*1.45 + 2 + 1}
 	}
 	if len(s.Items) == 0 {
@@ -242,10 +268,12 @@ func (s *dxStrip) Layout(x *ui.Ctx, r ui.Rect) {
 	s.Bounds = r
 	s.rects = s.rects[:0]
 	if s.Icons {
-		pad, w := 6*x.Sp(), s.viewW(x, r.W)
-		s.wrap(x, w)
-		for i := range s.Items {
-			s.rects = append(s.rects, ui.Rect{X: r.X + pad + float64(i)*(w+2), Y: r.Y + pad, W: w, H: r.H - pad - 1})
+		pad, ws := 6*x.Sp(), s.viewWs(x, r.W)
+		s.wrap(x, ws)
+		px := r.X + pad
+		for _, w := range ws {
+			s.rects = append(s.rects, ui.Rect{X: px, Y: r.Y + pad, W: w, H: r.H - pad - 1})
+			px += w + 2
 		}
 		return
 	}

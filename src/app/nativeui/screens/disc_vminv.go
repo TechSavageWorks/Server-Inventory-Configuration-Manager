@@ -65,6 +65,7 @@ type vmInv struct {
 	main   *ui.Box
 	tasks  *ui.TaskList
 	page   *ui.Box
+	wrap   *ui.Box // the body beside, or in a narrow window above, its Tasks
 
 	// The readiness list (#vmListPanel).
 	list   *ui.Box
@@ -177,7 +178,8 @@ func newVmInv(s *VmPlatforms) *vmInv {
 	nb.Style.Padding = ui.Insets{Right: 8, Bottom: 6, Left: 8}
 	v.nav = ui.VBox(0, v.views, vn, fbox, v.tree, nb)
 	v.nav.StyleFn = func(x *ui.Ctx) ui.Style {
-		return ui.Style{BorderW: 1, Border: x.Theme.Themed(ui.Hex("#e0e6ee"), ui.TwinFill), BorderSides: ui.Sides(false, true, false, false)}
+		n := narrowInv(x)
+		return ui.Style{BorderW: 1, Border: x.Theme.Themed(ui.Hex("#e0e6ee"), ui.TwinFill), BorderSides: ui.Sides(false, !n, n, false)}
 	}
 
 	v.back = newBackPill(func() { v.goBack() })
@@ -194,10 +196,10 @@ func newVmInv(s *VmPlatforms) *vmInv {
 	v.main.Grow, v.main.Shrink = 1, true
 	v.tasks = &ui.TaskList{Page: true, Flow: true}
 	v.tasks.ID = "vm-tasks"
-	wrap := ui.HBox(0, v.main, v.tasks)
-	wrap.Align = ui.AlignStretch
-	wrap.Grow = 1
-	v.page = ui.VBox(0, head, wrap)
+	v.wrap = ui.HBox(0, v.main, v.tasks)
+	v.wrap.Align = ui.AlignStretch
+	v.wrap.Grow = 1
+	v.page = ui.VBox(0, head, v.wrap)
 	v.page.Grow, v.page.Shrink = 1, true
 	v.Children = []ui.Widget{v.nav, v.page}
 	v.buildList()
@@ -936,6 +938,13 @@ func (v *vmInv) renderTasks(ref vmRef, data any) {
 	}
 }
 
+// narrowInv is @media(max-width:900px): the tree stands above the page, and
+// stackedTasks @media(max-width:960px): the Tasks stand under it.
+const tightList = 620.0 // the VMs list narrows its columns below this
+
+func narrowInv(x *ui.Ctx) bool    { return x.ViewW() <= 900 }
+func stackedTasks(x *ui.Ctx) bool { return x.ViewW() <= 960 }
+
 func (v *vmInv) Layout(x *ui.Ctx, r ui.Rect) {
 	v.Bounds = r
 	v.widths(x, r.W)
@@ -958,6 +967,13 @@ func (v *vmInv) widths(x *ui.Ctx, frame float64) {
 	if w < 200 {
 		w = 200
 	}
+	// In a window of 1024 px the tree gives the list what it can spare.
+	if x.ViewW() <= 1100 {
+		w = math.Min(w, 242)
+	}
+	if narrowInv(x) {
+		w = frame - 2
+	}
 	v.nav.FixedW = w
 	for _, b := range []*ui.Button{v.matchAll, v.clearSel} { // .vm-bulk-row's smaller buttons
 		b.FontSize, b.PadX = x.FzSize(12, 10.5), 10*x.Sp()
@@ -970,7 +986,10 @@ func (v *vmInv) widths(x *ui.Ctx, frame float64) {
 	if tw > 245 {
 		tw = 245
 	}
-	v.tasks.FixedW = tw
+	v.tasks.FixedW, v.tasks.FixedH, v.wrap.Axis = tw, 0, ui.AxisRow
+	if stackedTasks(x) {
+		v.tasks.FixedW, v.wrap.Axis = 0, ui.AxisColumn
+	}
 }
 
 func (v *vmInv) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
@@ -987,26 +1006,53 @@ func (v *vmInv) place(x *ui.Ctx, r ui.Rect, lay bool) float64 {
 	least, win := 520*x.Fz(), x.WindowSize().H
 	port := v.s.scroll.Bounds
 	inf := math.Inf(1)
-	nav := v.nav.Measure(x, ui.Size{W: v.nav.FixedW, H: inf}).H
-	nav = math.Max(least, math.Min(nav-v.tree.Measure(x, ui.Size{H: inf}).H+v.tree.NaturalH(x), win-120))
-	head := v.page.Children[0].Measure(x, ui.Size{W: r.W - v.nav.FixedW, H: inf}).H
+	narrow, under := narrowInv(x), stackedTasks(x)
+	nav := v.nav.Measure(x, ui.Size{W: v.nav.FixedW, H: inf}).H - v.tree.Measure(x, ui.Size{H: inf}).H
+	pageW, beside := r.W-v.nav.FixedW, nav
+	if narrow {
+		nav, pageW = math.Min(300, nav+math.Min(200, v.tree.NaturalH(x))), r.W
+		beside = 0
+	} else {
+		nav = math.Max(least, math.Min(nav+v.tree.NaturalH(x), win-120))
+		beside = nav
+	}
+	head := v.page.Children[0].Measure(x, ui.Size{W: pageW, H: inf}).H
 	tasks := 0.0
-	if !v.tasks.Hidden {
+	w := pageW
+	if !v.tasks.Hidden && under {
+		tasks = math.Ceil(v.tasks.NaturalH(pageW) + 0.5)
+		v.tasks.FixedH = tasks
+	} else if !v.tasks.Hidden {
+		w -= v.tasks.FixedW
 		tasks = math.Min(math.Ceil(v.tasks.NaturalH(v.tasks.FixedW)+0.5), win-180)
 	}
 	h := 0.0
 	if len(v.main.Children) > 0 && v.main.Children[0] == ui.Widget(v.list) {
 		// The readiness list scrolls in its own rows, so it takes the room
-		// in view.
-		h = port.H - 10
-	} else {
-		w := r.W - v.nav.FixedW
-		if !v.tasks.Hidden {
-			w -= v.tasks.FixedW
+		// in view, and its rows most of that whatever stands above them.
+		pad := vmDetailPad(x).Padding
+		v.vmList.Tight = w-pad.Left-pad.Right < tightList
+		rows := v.vmList.Measure(x, ui.Size{W: w - pad.Left - pad.Right, H: inf}).H
+		room := 0.75 * port.H
+		if narrow {
+			room = port.H - 10
 		}
+		h = head + math.Ceil(v.list.Measure(x, ui.Size{W: w, H: inf}).H-rows+math.Min(rows, math.Max(room, 120)))
+		if !under {
+			h = math.Max(h, port.H-10)
+		}
+	} else {
 		h = head + math.Ceil(v.body.Measure(x, ui.Size{W: w, H: inf}).H)
 	}
-	h = math.Max(math.Max(h, least), math.Max(nav, head+tasks)) + 2
+	if under {
+		h += tasks
+	} else {
+		h = math.Max(h, head+tasks)
+	}
+	if narrow {
+		h += nav
+	}
+	h = math.Max(math.Max(h, least), beside) + 2
 	if !lay {
 		return h
 	}
@@ -1016,9 +1062,14 @@ func (v *vmInv) place(x *ui.Ctx, r ui.Rect, lay bool) float64 {
 		return math.Max(top, math.Min(port.Y, r.Bottom()-bh))
 	}
 	r = r.Inset(ui.Uniform(1))
+	if narrow {
+		v.nav.Layout(x, ui.Rect{X: r.X, Y: r.Y, W: r.W, H: nav})
+		v.page.Layout(x, ui.Rect{X: r.X, Y: r.Y + nav, W: r.W, H: r.H - nav})
+		return h
+	}
 	v.nav.Layout(x, ui.Rect{X: r.X, Y: stick(r.Y, nav), W: v.nav.FixedW, H: nav})
 	v.page.Layout(x, ui.Rect{X: r.X + v.nav.FixedW, Y: r.Y, W: r.W - v.nav.FixedW, H: r.H})
-	if !v.tasks.Hidden {
+	if !v.tasks.Hidden && !under {
 		at := v.tasks.Bounds
 		at.H = tasks
 		at.Y = stick(at.Y, at.H)
@@ -1040,7 +1091,11 @@ func (v *vmInv) Paint(x *ui.Ctx, c ui.Canvas) {
 	in := ui.Rect{X: n.X, Y: n.Y, W: n.W, H: n.H}
 	c.PushClip(r)
 	c.FillRoundRect(in, 9, fill)
-	c.FillRect(ui.Rect{X: in.X + in.W/2, Y: in.Y, W: in.W / 2, H: in.H}, fill)
+	if narrowInv(x) {
+		c.FillRect(ui.Rect{X: in.X, Y: in.Y + in.H/2, W: in.W, H: in.H / 2}, fill)
+	} else {
+		c.FillRect(ui.Rect{X: in.X + in.W/2, Y: in.Y, W: in.W / 2, H: in.H}, fill)
+	}
 	ui.PaintChildren(x, c, &v.Node)
 	c.PopClip()
 	c.StrokeRoundRect(r, 10, 1, x.Theme.Themed(ui.Hex("#d5dde8"), ui.TwinFill))
@@ -1100,7 +1155,7 @@ func (v *vmInv) buildList() {
 	remember(v.vmList, "vmTableBody", func() *Places { return v.s.Places })
 	v.vmList.Checks, v.vmList.Checked = true, map[string]bool{}
 	v.vmList.RowH, v.vmList.Grow, v.vmList.Dense = 30, 1, true
-	v.vmList.Top = true
+	v.vmList.Top, v.vmList.Squeeze = true, 0.2
 	v.ackAt = map[string]ui.Rect{}
 	v.vmList.DarkBack = ui.DarkTwin(ui.Hex("#fbfcfe"), ui.TwinFill)
 	v.vmList.OnChecked = func() { v.picksChanged() }
@@ -1148,11 +1203,19 @@ func (v *vmInv) columns() []*ui.ListColumn {
 		if cw > 0 {
 			cw++
 		}
-		nm := ui.TextFits(c, f, x0.s("name"), cell.W-cw)
-		ui.TextCentered(c, f, x.Theme.Themed(ui.Hex("#23334b"), ui.TwinText), cell.X, cell, nm)
-		after := cell.X + c.MeasureText(f, nm).W
-		if len(chips) > 0 {
-			after += 4
+		lines, h := v.vmList.LinesOf(name, k)
+		at := ui.Rect{X: cell.X, Y: cell.Y + (cell.H-h)/2, W: cell.W, H: h}
+		n := nameLines(lines, x0.s("name"))
+		if n > 1 {
+			chips = nil
+			for _, t := range lines[:n] {
+				ui.TextCentered(c, f, x.Theme.Themed(ui.Hex("#23334b"), ui.TwinText), at.X, at, t)
+				at.Y += h
+			}
+		} else {
+			nm := ui.TextFits(c, f, x0.s("name"), cell.W-cw)
+			ui.TextCentered(c, f, x.Theme.Themed(ui.Hex("#23334b"), ui.TwinText), cell.X, cell, nm)
+			after := cell.X + c.MeasureText(f, nm).W + 4
 			for _, ch := range chips {
 				sz := ch.Measure(x, ui.Size{})
 				ch.Layout(x, ui.Rect{X: after, Y: cell.Y + (cell.H-sz.H)/2, W: sz.W, H: sz.H})
@@ -1160,10 +1223,24 @@ func (v *vmInv) columns() []*ui.ListColumn {
 				after += sz.W + 3
 			}
 		}
-		v.paintSub(x, c, cell, name, k)
+		v.paintSub(x, c, cell, name, k, n)
 	}
-	// The name stands on the first line, the small text under it.
-	name.Wrap, name.WrapText = true, func(k string) string { return under(v.subOf(vm(k))) }
+	// The name stands on the first line, or on two in a small window, and the
+	// small text under it.
+	name.Weight, name.Wrap, name.WrapText = ui.WeightSemibold, true, func(k string) string { return vm(k).s("name") + under(v.subOf(vm(k))) }
+	// A name breaks only at a hyphen: its longest part always fits.
+	name.Least = func(x *ui.Ctx) float64 {
+		w, f := 0.0, x.Theme.SansFont(x.FzSize(12.5, 10.5), ui.WeightSemibold)
+		for i, k := range v.ids {
+			if i == 100 {
+				break
+			}
+			for _, part := range strings.SplitAfter(vm(k).s("name"), "-") {
+				w = math.Max(w, x.Measure(f, part).W+1)
+			}
+		}
+		return math.Min(w, 109)
+	}
 	power := &ui.ListColumn{Key: "power", Title: "Power", Width: 60, Text: func(k string) string { return vmPower(vm(k)) }}
 	os := &ui.ListColumn{Key: "os", Title: "Guest OS", Width: 150, Wrap: true, Text: func(k string) string {
 		x := vm(k)
@@ -1194,11 +1271,14 @@ func (v *vmInv) columns() []*ui.ListColumn {
 	ready.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
 		r := m().readiness(vm(k))
 		w := vmChip(r.s("status"))
+		if v.vmList.Tight {
+			w.minW = 0
+		}
 		sz := ui.MeasureOf(x, w, ui.Size{W: cell.W, H: cell.H})
 		w.Layout(x, ui.Rect{X: cell.X, Y: cell.Y + (cell.H-sz.H)/2, W: sz.W, H: sz.H})
 		w.Paint(x, c)
 		if r.b("acknowledged") {
-			v.paintSub(x, c, cell, ready, k)
+			v.paintSub(x, c, cell, ready, k, 1)
 		}
 	}
 	ready.Wrap, ready.WrapText = true, func(k string) string {
@@ -1207,7 +1287,13 @@ func (v *vmInv) columns() []*ui.ListColumn {
 		}
 		return ""
 	}
-	ready.Least = func(x *ui.Ctx) float64 { return ui.MeasureOf(x, vmChip("review"), ui.Size{W: 300, H: 30}).W }
+	ready.Least = func(x *ui.Ctx) float64 {
+		w := vmChip("review")
+		if v.vmList.Tight {
+			w.minW = 0
+		}
+		return ui.MeasureOf(x, w, ui.Size{W: 300, H: 30}).W
+	}
 	first := &ui.ListColumn{Key: "fix", Title: "First thing to fix", Width: 260, Text: func(k string) string {
 		r := m().readiness(vm(k))
 		if r.b("acknowledged") {
@@ -1280,6 +1366,10 @@ func (v *vmInv) columns() []*ui.ListColumn {
 		v.acknowledge([]jv{x}, !m().readiness(x).b("acknowledged"))
 		return true
 	}
+	// A word is never broken across lines.
+	for _, c := range []*ui.ListColumn{os, size, disks} {
+		c.Least = v.longestWord(c)
+	}
 	// A cell without words of its own says what the row shows (tr.title).
 	for _, c := range []*ui.ListColumn{power, os, size, disks, ready} {
 		c.Tip = func(k string, _ ui.Point, _ ui.Rect) string {
@@ -1310,13 +1400,45 @@ func under(text string) string {
 	return "\n" + text
 }
 
-// paintSub is .vm-sub: the small lines under a cell's first one.
-func (v *vmInv) paintSub(x *ui.Ctx, c ui.Canvas, cell ui.Rect, col *ui.ListColumn, k string) {
+// longestWord is the width of a text column's longest word.
+func (v *vmInv) longestWord(col *ui.ListColumn) func(*ui.Ctx) float64 {
+	return func(x *ui.Ctx) float64 {
+		w, f := 0.0, x.Theme.SansFont(x.FzSize(12.5, 10.5), ui.WeightNormal)
+		for i, k := range v.ids {
+			if i == 100 {
+				break
+			}
+			text := col.Text
+			if col.WrapText != nil {
+				text = col.WrapText
+			}
+			for _, word := range strings.Fields(text(k)) {
+				w = math.Max(w, x.Measure(f, word).W+1)
+			}
+		}
+		return math.Min(w, 90)
+	}
+}
+
+// nameLines is how many of a cell's lines its name takes.
+func nameLines(lines []string, name string) int {
+	bare := func(s string) string { return strings.ReplaceAll(s, " ", "") }
+	got := ""
+	for i, t := range lines {
+		if got += bare(t); len(got) >= len(bare(name)) {
+			return i + 1
+		}
+	}
+	return 1
+}
+
+// paintSub is .vm-sub: a cell's small lines, those after its first ones.
+func (v *vmInv) paintSub(x *ui.Ctx, c ui.Canvas, cell ui.Rect, col *ui.ListColumn, k string, from int) {
 	lines, h := v.vmList.LinesOf(col, k)
 	f := x.Theme.SansFont(x.FzSize(11, 10.5), ui.WeightNormal)
 	at := ui.Rect{X: cell.X, Y: cell.Y + (cell.H-h)/2, W: cell.W, H: h}
 	for i, t := range lines {
-		if i > 0 {
+		if i >= from {
 			ui.TextCentered(c, f, x.Theme.Themed(ui.Hex("#596b80"), ui.TwinText), at.X, at, t)
 		}
 		at.Y += h

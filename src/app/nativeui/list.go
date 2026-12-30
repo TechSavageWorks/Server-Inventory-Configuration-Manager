@@ -86,6 +86,9 @@ type List struct {
 	Memory ListMemory
 	// Squeeze is how far untouched columns narrow to fit (default 0.72).
 	Squeeze float64
+	// Tight spares the sort marks of the columns the list isn't sorted by and
+	// narrows the cells' sides and the tick column, for a list in a small window.
+	Tight bool
 	// Whole keeps every column as wide as its widest cell (its Text, or its
 	// FitW), as the page's tables with white-space: nowrap; a list narrower
 	// than that scrolls sideways.
@@ -605,6 +608,9 @@ func (l *List) viewW() float64 {
 }
 
 // hmax is how far the columns scroll sideways; 0 when they fit.
+// Overflow is how much wider than the list its columns are (0: all in view).
+func (l *List) Overflow() float64 { return l.hmax() }
+
 func (l *List) hmax() float64 { return math.Max(0, l.contentW(l.viewW())-l.viewW()) }
 
 // hthumb is the sideways bar's thumb along the bottom (zero when the
@@ -718,6 +724,9 @@ func (l *List) denseSize(n float64) float64 {
 }
 
 func (l *List) padX() float64 {
+	if l.Tight {
+		return 4
+	}
 	if l.Dense {
 		_, sp := l.scale()
 		return 8 * sp
@@ -922,7 +931,7 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 		// The label gives way to the sort arrow, so the arrow never sits on
 		// the column divider (th's padding keeps 10 px each side).
 		room := cr.W - 2*l.padX()
-		if !col.NoSort && col.Title != "" {
+		if l.marked(col) {
 			room -= 14
 		}
 		if spacing := gap * float64(len([]rune(label))); c.MeasureText(hf, label).W+spacing > room {
@@ -938,7 +947,7 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 		} else {
 			TextSpaced(c, hf, t.Ink2, cr.X+l.padX(), y, label, gap)
 		}
-		if !col.NoSort && col.Title != "" && !(l.PlainHeads && l.SortKey != col.Key) {
+		if l.marked(col) && !(l.PlainHeads && l.SortKey != col.Key) {
 			w := c.MeasureText(hf, label).W + gap*float64(len([]rune(label)))
 			glyph, gc := "⇅", t.Ink2.WithAlpha(0.5)
 			if l.SortKey == col.Key {
@@ -1564,12 +1573,17 @@ func (l *List) TipAt(p Point) string {
 	return ""
 }
 
+// marked is whether a heading keeps room for its sort mark.
+func (l *List) marked(col *ListColumn) bool {
+	return !col.NoSort && col.Title != "" && (!l.Tight || l.SortKey == col.Key)
+}
+
 // headWidth is what column i's heading needs, with the sort arrow.
 func (l *List) headWidth(x *Ctx, i int) float64 {
 	col := l.Columns[i]
 	label, gap := l.headText(col.Title)
 	w := x.Measure(l.headFont(), label).W + gap*float64(len([]rune(label))) + 2*l.padX()
-	if !col.NoSort && col.Title != "" {
+	if l.marked(col) {
 		w += 14
 	}
 	return w

@@ -156,6 +156,9 @@ const tickLabel = "#0"
 // checkW is the width of the tick column. In a FitCols list it is the box and
 // its padding, and it grows with the other columns.
 func (l *List) checkW() float64 {
+	if l.Tight {
+		return 15 + 2*l.padX()
+	}
 	if !l.FitCols {
 		return ListCheckW
 	}
@@ -181,7 +184,7 @@ func (l *List) checkW() float64 {
 
 // tickX is where the tick box starts in its column.
 func (l *List) tickX() float64 {
-	if l.FitCols {
+	if l.FitCols || l.Tight {
 		return l.padX()
 	}
 	return (ListCheckW - 15) / 2
