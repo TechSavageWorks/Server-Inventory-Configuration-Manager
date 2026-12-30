@@ -849,4 +849,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [667](rules/661-670.md#rule-667) | Start the old VM is watched for an hour |
 | [668](rules/661-670.md#rule-668) | A VM that is cut over has no VM in its way |
 | [669](rules/661-670.md#rule-669) | A file copy that stopped half way leaves no whole copy |
-| [670](rules/661-670.md#rule-670) | A build signs only what changed |
+| [670](rules/661-670.md#rule-670) | A file that is already signed and unchanged is never signed again |

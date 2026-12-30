@@ -40,6 +40,7 @@ Each line is a summary; the rule numbered at its end has the full text.
 
 **Signing and endpoint protection**
 - Every release is signed with Azure Artifact Signing over OIDC; never add a client secret, PFX or password (rule 26).
+- A file that is already signed and unchanged is never signed again, in any signed build; the check that stops a build before signing stays (rule 670).
 - Nothing the app ships may trip EDR: no hidden PowerShell or WMI command lines from the agent, no shadow-copy deletion, no `cmd.exe`/`cscript.exe`, no temp-folder compiles, no NTLM-only remote paths (rules 35, 185).
 - No third-party tools for anything the app does; use built-in Windows mechanisms. Every tool must also work when the app runs on a workgroup (non-domain) computer.
 

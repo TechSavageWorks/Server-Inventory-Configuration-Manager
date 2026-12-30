@@ -1,8 +1,9 @@
 # Checks the reuse of signed scripts (Restore-SignedScripts.ps1) without the
 # signing service. A self-signed certificate made for this test gives real
 # signature blocks. With -KeptCopies the copies that releases really signed are
-# checked against today's sources too.
-param([string]$KeptCopies = '')
+# checked against today's sources too; -Published takes them out of the latest
+# published application, and checks the reuse of a signed program on it.
+param([string]$KeptCopies = '', [switch]$Published)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Restore-SignedScripts.ps1')
 $root = Split-Path $PSScriptRoot -Parent
@@ -65,3 +66,31 @@ if ($KeptCopies -and @(Get-ChildItem -LiteralPath $KeptCopies -File -ErrorAction
     Check (-not $real.Refused.Count) "No copy signed by a release is refused $($real.Refused -join '; ')"
     Check ($real.Reused -gt 0) 'The copies signed by releases are found'
 } else { Write-Output 'No copies signed by a release are available here, so only the test signatures were checked.' }
+
+if ($Published) {
+    $release = Join-Path $work 'published'
+    $app = Join-Path $release 'Server-Inventory-Configuration-Manager.exe'
+    Save-PublishedFile -Name 'Server-Inventory-Configuration-Manager.exe' -Folder $release
+    Check (Test-Path -LiteralPath $app) 'The latest published application is read'
+    $copies = Join-Path $work 'from-published'
+    python (Join-Path $PSScriptRoot 'collect_signed_files.py') scripts $copies --published $app
+    Check ($LASTEXITCODE -eq 0) 'Its embedded scripts are read'
+    Reset-Sources
+    $real = Restore-SignedScripts -SourceFolder $sources -Keep $copies
+    Write-Output "Scripts taken from the published application: $($real.Reused) of $($names.Count); $($real.Files.Count) changed since."
+    Check (-not $real.Refused.Count) "Their signatures are valid and timestamped $($real.Refused -join '; ')"
+    Assert-SignatureUse $real
+
+    # The published application as it was before it was signed.
+    $plain = Join-Path $work 'unsigned.exe'
+    $strip = "import sys; sys.path.insert(0, sys.argv[1]); import collect_signed_files as c; open(sys.argv[3], 'wb').write(c.without_signature(open(sys.argv[2], 'rb').read())[0])"
+    python -c $strip $PSScriptRoot $app $plain
+    Check ((Get-AuthenticodeSignature -FilePath $plain).Status -eq 'NotSigned') 'The unsigned program has no signature'
+    $bytes = [IO.File]::ReadAllBytes($plain); $bytes[$bytes.Length - 100000] = $bytes[$bytes.Length - 100000] -bxor 1
+    $changed = Join-Path $work 'changed.exe'; [IO.File]::WriteAllBytes($changed, $bytes)
+    Check (-not (Restore-SignedProgram -Path $changed -Candidates $app)) 'A program with one changed byte is not taken for the signed one'
+    Check (-not (Restore-SignedProgram -Path $plain -Candidates $plain)) 'An unsigned copy is never used'
+    Check (Restore-SignedProgram -Path $plain -Candidates $app) 'The same program reuses its signed copy'
+    Check ((Get-AuthenticodeSignature -FilePath $plain).Status -eq 'Valid') 'The reused program is validly signed'
+}
+exit 0

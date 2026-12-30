@@ -331,9 +331,11 @@ jobs:
           path: build/signed-scripts
           key: signed-scripts-none
           restore-keys: signed-scripts-
-      - name: Reuse signed scripts without the signing service
+      - name: Reuse signed files without the signing service
         shell: powershell
-        run: .\scripts\Test-SignedScriptReuse.ps1 -KeptCopies .\build\signed-scripts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .\scripts\Test-SignedScriptReuse.ps1 -KeptCopies .\build\signed-scripts -Published
       - name: Simulate Storage Replica, SQL and Exchange using in-memory commands
         shell: powershell
         run: .\scripts\Test-NativeReplication.ps1

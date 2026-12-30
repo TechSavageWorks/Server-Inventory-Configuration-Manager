@@ -6,7 +6,6 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
-import tempfile
 
 from build_resources import build
 
@@ -48,8 +47,13 @@ def main():
     # Windows links every .syso in a package. Stage separate resources so a
     # parallel console build always retains its original icon and identity.
     # Copy the actual build inputs, including the already signed PS1 in release.
-    with tempfile.TemporaryDirectory(dir=OUT, prefix='_drive_') as temp:
-        package = Path(temp) / 'app'
+    # The folder has a fixed name: it is part of the linked bytes, and the same
+    # source must give the same bytes so that nothing is signed twice (rule 670).
+    temp = OUT / '_drive_build'
+    shutil.rmtree(temp, ignore_errors=True)
+    temp.mkdir()
+    try:
+        package = temp / 'app'
         shutil.copytree(APP, package, ignore=shutil.ignore_patterns('*.syso', '*_test.go'))
         (package / 'drive_page.html').write_bytes(page)
         icon = package / 'drive-extender.ico'
@@ -60,7 +64,7 @@ def main():
             description='Drive Extender', product='Drive Extender'))
         env = dict(os.environ, GOOS='windows', GOARCH='amd64', CGO_ENABLED='0')
         exe = OUT / (NAME + '.exe')
-        subprocess.run(['go', 'build', '-tags=driveextender', '-trimpath',
+        subprocess.run(['go', 'build', '-buildvcs=false', '-tags=driveextender', '-trimpath',
                         '-ldflags=-s -w -H=windowsgui', '-o', exe, '.'], cwd=package, env=env, check=True)
 
         if opts.tests:
@@ -79,6 +83,8 @@ def main():
             if marker in data:
                 raise ValueError('Unexpected console content in Drive Extender: ' + marker.decode())
         print(f'Built {exe.name} {version} ({len(data):,} bytes)')
+    finally:
+        shutil.rmtree(temp, ignore_errors=True)
 
 
 if __name__ == '__main__':
