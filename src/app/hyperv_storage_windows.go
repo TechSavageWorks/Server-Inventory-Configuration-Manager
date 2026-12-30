@@ -31,6 +31,11 @@ type vmHostStorage struct {
 	VMPath    string            `json:"vmPath"`
 	Clustered bool              `json:"clustered"`
 	Volumes   []vmStorageVolume `json:"volumes"`
+	// Drives are this computer's fixed drives, so the check of a folder on
+	// any of them knows its free space (rule 658). They are not offered as
+	// a place for the copies, unlike Volumes.
+	Drives      []vmStorageVolume `json:"drives"`
+	SystemDrive string            `json:"systemDrive"`
 	// Switches are the host's virtual switches, for matching VMware
 	// networks the plan does not map (vmAutoSwitches).
 	Switches []string `json:"switches"`
@@ -131,6 +136,28 @@ func vmFreeSpace(path string) (free, total uint64, ok bool) {
 	return available, size, true
 }
 
+// vmFixedDrives lists the fixed drives with a letter. The free space is
+// rounded down to 64 MB: the page draws again when it changes, and the system
+// drive changes all the time.
+func vmFixedDrives() []vmStorageVolume {
+	mask, err := windows.GetLogicalDrives()
+	if err != nil {
+		return nil
+	}
+	var drives []vmStorageVolume
+	for i := 0; i < 26; i++ {
+		path := string(rune('A'+i)) + `:\`
+		root, err := windows.UTF16PtrFromString(path)
+		if err != nil || mask&(1<<uint(i)) == 0 || windows.GetDriveType(root) != windows.DRIVE_FIXED {
+			continue
+		}
+		if free, total, ok := vmFreeSpace(path); ok {
+			drives = append(drives, vmStorageVolume{Path: path, Free: free &^ (64<<20 - 1), Total: total})
+		}
+	}
+	return drives
+}
+
 // vmHostStorageNow describes this Hyper-V host's storage, or nil when this
 // computer is not a Hyper-V host.
 func vmHostStorageNow() *vmHostStorage {
@@ -139,6 +166,7 @@ func vmHostStorageNow() *vmHostStorage {
 	}
 	known, vhd, vm := vmHostDefaultFolders()
 	storage := &vmHostStorage{Known: known, VHDPath: vhd, VMPath: vm, Switches: vmHostSwitches()}
+	storage.Drives, storage.SystemDrive = vmFixedDrives(), os.Getenv("SystemDrive")
 	if entries, err := os.ReadDir(vmClusterStorageRoot()); err == nil {
 		for _, entry := range entries {
 			path := filepath.Join(vmClusterStorageRoot(), entry.Name())
