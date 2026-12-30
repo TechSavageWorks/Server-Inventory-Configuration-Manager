@@ -53,6 +53,11 @@ func (r *mbRunner) ResetCBT(id string, ids []string) error {
 			r.mu.Unlock()
 			return errors.New("a chosen VM is no longer in the plan")
 		}
+		if vm.Leftover != nil {
+			// That VM is on the copies such a round would write to.
+			r.mu.Unlock()
+			return errors.New("a new VM of " + vm.Name + " is, or may be, on the Hyper-V host and uses its copies. Settle that first (see its details), then reset change tracking")
+		}
 		switch vm.State {
 		case mbDone:
 			r.mu.Unlock()

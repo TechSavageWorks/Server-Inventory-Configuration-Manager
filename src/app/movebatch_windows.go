@@ -138,6 +138,7 @@ func (a *application) startPlans() {
 	a.startBootRunsLocked()
 	go a.runVCAutoSignIn()
 	go a.runOldVMChecks()
+	go a.runDownChecks()
 	go a.runTargetCheckpoints()
 }
 
@@ -557,6 +558,7 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 		PassThrough map[string]int         `json:"passThrough"`
 		At          string                 `json:"at"`
 		Confirm     string                 `json:"confirm"`
+		DiscardNew  bool                   `json:"discardNew"`
 		// Point is a recovery point (RFC 3339) for test and cutover; empty
 		// is the newest copy.
 		Point string `json:"point"`
@@ -1343,7 +1345,7 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 			fail(http.StatusBadRequest, "Confirm with the VM's name: the VM an earlier cutover left is removed and the VM is cut over.")
 			return
 		}
-		err = runner.BeginLeftoverCleanup(input.ID, input.VMIDs[0])
+		err = runner.BeginLeftoverCleanup(input.ID, input.VMIDs[0], input.DiscardNew)
 	case "startOld":
 		// Start the old VM after a cutover that stopped with the server off
 		// (movebatch_down.go). The VM's name is confirmed in the chosen

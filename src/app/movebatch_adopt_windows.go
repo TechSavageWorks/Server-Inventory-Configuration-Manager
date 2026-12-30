@@ -38,5 +38,7 @@ func (t *mbHostTarget) AfterAdopt(ctx context.Context, plan *mbPlan, vm *mbVM, i
 	a.tcAdoptOn(ctx, host, id, vm.Name, log)
 	a.cxBeginAfterCutover(plan, m, id, host, folder)
 	own := mbSettingsFor(plan.Settings, vm)
-	return a.afterCutover(ctx, m, id, host, running, own.DisconnectSource, own.KeepSourceName, own.FixUp, connect, folder, plan.Name, log)
+	notes := a.afterCutover(ctx, m, id, host, running, own.DisconnectSource, own.KeepSourceName, own.FixUp, connect, folder, plan.Name, log)
+	a.rbSetNewSince(id, vm.newSince)
+	return notes
 }

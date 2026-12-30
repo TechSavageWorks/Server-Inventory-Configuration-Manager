@@ -125,6 +125,7 @@ func (t *mbHostTarget) DeleteNewVM(ctx context.Context, plan *mbPlan, vm *mbVM, 
 	if err != nil {
 		return err
 	}
+	t.a.tcBeforeDelete(id, log)
 	lines, runErr, err := t.runPlanHostScriptOn(ctx, plan, node, func(report string) string { return mbRBDeleteScript(id, name, copies, report) })
 	if err != nil {
 		return err
