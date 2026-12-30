@@ -2,6 +2,14 @@
 
 This repository starts with 3.6.105. Links here and in the other notes to earlier releases, runs, commits, issues and pull requests lead to the repository before it and no longer open. Their numbers are kept as a record, and a number may now belong to something else.
 
+## 3.6.136 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.136](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.136) | [52639614517](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52639614517) | `8ce1a4938e0bb7d480d17aeb4daabd65028ae6c23bd9d78553352cbe3421ec2b` |
+
+3.6.136 was published 2026-12-30 at 00:00 UTC from commit `748e5a3` (54,666,024 bytes). The update feed gave the version and the downloaded file had the checksum above. The Hyper-V lab passed the note about the whole final copy after a later sync, in the question and in the estimate, and the sign that "Shut the old VM down" works. It found that plan VMs without a platform in the plan file were not watched; 3.6.137 changes that.
+
 ## 3.6.135 published verification
 
 | Version | Release run | SHA-256 |

@@ -880,6 +880,14 @@ func hypervUpdateOldWarnings(inventory *vmInventory) {
 	if inventory == nil || inventory.ServerType != hypervServerType {
 		return
 	}
+	// A read of 3.6.85 or older doesn't say which adapters are on no network.
+	for i := range inventory.VMs {
+		for j := range inventory.VMs[i].NICs {
+			if nic := &inventory.VMs[i].NICs[j]; nic.Network == "" && !nic.Connected {
+				nic.NotConnecting = true
+			}
+		}
+	}
 	const old = ". Only its own VMs were read; read each cluster node to see every VM."
 	for i, warning := range inventory.Warnings {
 		if strings.HasSuffix(warning, old) && strings.HasPrefix(warning, "This host is a member of failover cluster ") {
