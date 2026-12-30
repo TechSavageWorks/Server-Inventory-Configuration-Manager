@@ -34,6 +34,9 @@ func (u *UI) keepFocus() {
 			if reflect.TypeOf(w) != reflect.TypeOf(old) || focusName(w) != name {
 				continue
 			}
+			if n, ok := w.(PartNamer); ok && !hasPart(n, u.partName) {
+				continue // another screen's tasks, not these made anew
+			}
 			b := w.Base().Bounds
 			if d := math.Abs(b.X-at.X) + math.Abs(b.Y-at.Y); d < near {
 				best, near = w, d
@@ -44,7 +47,9 @@ func (u *UI) keepFocus() {
 		// Every paint lays the window out, so a repaint asked for here
 		// would never end while a bar makes its buttons anew each time.
 		u.adopting = true
+		part := u.partName
 		u.SetFocus(best)
+		u.partName = part
 		u.adopting = false
 	}
 }
@@ -165,6 +170,19 @@ func (u *UI) setPart(part int) {
 			u.partName = n.PartName(u.partAt(parts))
 		}
 	}
+}
+
+// hasPart reports whether n has a part of that name now ("" is any).
+func hasPart(n PartNamer, name string) bool {
+	if name == "" {
+		return true
+	}
+	for i := range keyParts(n.(Widget)) {
+		if n.PartName(i) == name {
+			return true
+		}
+	}
+	return false
 }
 
 // keepPart finds the focused part again after its control changed; false

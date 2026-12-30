@@ -182,6 +182,7 @@ func NewServerList(api API) *ServerList {
 	}
 	s.body = ui.VBox(8)
 	s.tasks = &ui.TaskList{}
+	s.tasks.ID = "discovery-tasks"
 	s.pane = ui.NewDetailsPane(s.body, s.tasks)
 	pagePane(s.pane, "rd", func() *Places { return s.Places }, s.relayout)
 	rowMenus{ctx: func() *ui.Ctx { return s.ctx }, list: s.list, pane: s.pane, named: true, std: stdServers, arrange: s.menuOrder, barStrong: regexp.MustCompile(`^Read`), barOn: true, bar: s.barActs, def: regexp.MustCompile(`^Open in Report Viewer$`)}.attach()

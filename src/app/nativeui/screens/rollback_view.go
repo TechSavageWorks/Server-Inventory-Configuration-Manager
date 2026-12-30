@@ -392,6 +392,9 @@ func (v *RollbackView) rbHint(r RBRecord) (string, ui.Tone) {
 		}
 		return firstLine(m), ui.ToneBad
 	case "done":
+		if rbOldBad(r.Message) != "" {
+			return "The" + strings.TrimPrefix(rbOldNow(r.Message), "the"), ui.ToneBad
+		}
 		return "Rolled back " + v.when(r.Finished), ui.ToneGood
 	}
 	return "", ui.ToneMuted

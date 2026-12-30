@@ -106,21 +106,25 @@ func (c *acCtx) diagStep(since string) (act *acAction, up bool) {
 	if c.v.Diag != nil {
 		d = *c.v.Diag
 	}
-	known := false
+	known, bad := false, false
 	if at, err := time.Parse(time.RFC3339Nano, d.At); err == nil && when(d.At) && d.Error == "" {
 		from, err := time.Parse(time.RFC3339Nano, since)
 		known = err != nil || !at.Before(from)
 	}
 	if known {
 		for _, f := range d.Findings {
-			up = up || f.Code == "running"
+			up, bad = up || f.Code == "running", bad || f.Level == "fail"
 		}
 	}
 	switch {
 	case d.Step != "" || up:
 		return nil, up
 	case known:
-		return &acAction{label: "Show the cause", key: "diagshow|" + c.name, title: "Goes to what the last check found, with its fix", fn: c.j.showDiag}, false
+		label := "Show the last check"
+		if bad {
+			label = "Show the cause"
+		}
+		return &acAction{label: label, key: "diagshow|" + c.name, title: "Goes to what the last check found", fn: c.j.showDiag}, false
 	}
 	return &acAction{label: "Diagnose start problem", key: "diagnose|" + c.name, title: "Reads the new VM and finds out why Windows does not start. Nothing is changed.",
 		fn: func() {

@@ -285,6 +285,12 @@ func (m *NewMigration) renderStatus() {
 	for w := range byWave {
 		waves = append(waves, w)
 	}
+	// A tick from before its cutover would hold back the next cutover.
+	for _, v := range p.VMs {
+		if v.State == "done" {
+			delete(m.rowsChosen, v.ID)
+		}
+	}
 	sort.Ints(waves)
 	shown := 0
 	for _, w := range waves {
@@ -374,6 +380,9 @@ func (m *NewMigration) statusRow(plan string, v PlanVM, last bool) ui.Widget {
 		m.renderStatusNav()
 	})
 	cb.Label = "Select " + v.Name
+	if v.State == "done" {
+		cb.Disabled, cb.Tooltip = true, v.Name+" is already cut over"
+	}
 	n := ui.VBox(1, paneInk(v.Name, 12, ui.WeightBold, "#23334b"))
 	if v.CopyFolder != "" {
 		n.Children = append(n.Children, formHelp(v.CopyFolder))

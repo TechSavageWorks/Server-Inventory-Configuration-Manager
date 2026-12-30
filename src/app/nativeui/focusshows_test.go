@@ -70,3 +70,34 @@ func TestEveryControlShowsItsFocus(t *testing.T) {
 		t.Fatal(u.Focus(), s.at)
 	}
 }
+
+// The keys never go from one screen's tasks to another's (tools lab,
+// 3.6.140), but stay on the task when its own column is made anew.
+func TestTasksOfAnotherScreenGetNoKeys(t *testing.T) {
+	ran := ""
+	col := func(names ...string) *TaskList {
+		l := &TaskList{Groups: []TaskGroup{{}}}
+		for _, n := range names {
+			n := n
+			l.Groups[0].Tasks = append(l.Groups[0].Tasks, &Task{Text: n, OnClick: func() { ran = n }})
+		}
+		return l
+	}
+	page := VBox(0, col("Open", "Add to a plan"))
+	u, _ := newTestUI(page)
+	u.Resize(Size{400, 400})
+	key := func(k Key) { u.Dispatch(&Event{Kind: KeyDown, Key: k}) }
+	key(KeyTab)
+	key(KeyTab)
+	page.Children = []Widget{col("Sync now", "Open", "Add to a plan")}
+	u.Layout()
+	if key(KeyEnter); ran != "Add to a plan" {
+		t.Fatalf("made anew: %q", ran)
+	}
+	ran = ""
+	page.Children = []Widget{col("Log", "Stop")}
+	u.Layout()
+	if key(KeyEnter); ran != "" {
+		t.Fatalf("another screen's %q ran", ran)
+	}
+}

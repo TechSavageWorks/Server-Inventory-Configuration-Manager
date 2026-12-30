@@ -191,6 +191,7 @@ func newVmInv(s *VmPlatforms) *vmInv {
 	v.main = ui.VBox(0, v.scroll)
 	v.main.Grow, v.main.Shrink = 1, true
 	v.tasks = &ui.TaskList{Page: true, Flow: true}
+	v.tasks.ID = "vm-tasks"
 	wrap := ui.HBox(0, v.main, v.tasks)
 	wrap.Align = ui.AlignStretch
 	wrap.Grow = 1

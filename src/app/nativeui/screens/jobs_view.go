@@ -325,6 +325,7 @@ func NewJobs(api API) *Jobs {
 
 	j.body = ui.VBox(8)
 	j.tasks = &ui.TaskList{}
+	j.tasks.ID = "jobs-tasks"
 	j.pane = ui.NewDetailsPane(j.body, j.tasks)
 	j.pane.Remember(&placePane{places: func() *Places { return j.Places }, key: "as"}, j.relayout)
 	rowMenus{ctx: func() *ui.Ctx { return j.ctx }, list: j.list, pane: j.pane, std: stdJobs, tickFirst: true, arrange: j.menuOrder, def: regexp.MustCompile(`^Open\b`), consoles: j.Consoles, shared: func(key string) string { return j.row(key).Name },

@@ -92,7 +92,7 @@ func (j *Jobs) rollbackBox(r JobRow) ui.Widget {
 	if newName == "" {
 		newName = v.Name
 	}
-	oldNow := "The" + strings.TrimPrefix(rbOldNow(rb), "the")
+	oldNow := "The" + strings.TrimPrefix(rbOldNow(rb.Message), "the")
 	t := oldNow + ". The new VM " + newName + " is off for review"
 	if rb.Host != "" {
 		t += " on " + rb.Host
@@ -102,6 +102,9 @@ func (j *Jobs) rollbackBox(r JobRow) ui.Widget {
 		t = oldNow + ". The new VM was deleted " + FmtWhen(rb.Deleted, now, false) + "; the copies are kept."
 	}
 	kids := []ui.Widget{rbTitle(title + FmtWhen(rb.At, now, false)), greenNote(t)}
+	if t := rbOldBad(rb.Message); t != "" {
+		kids = append(kids, inkErrLine(t, mpErrInk))
+	}
 	if rb.Error != "" {
 		kids = append(kids, inkErrLine("Last try failed: "+rb.Error, mpErrInk))
 	}
@@ -199,9 +202,31 @@ func detailLink(j *Jobs, name, text string) ui.Widget {
 }
 
 // rbOldNow is rbOldNow: what a finished roll back did with the old VM.
-func rbOldNow(rb *PlanRollback) string {
-	if strings.Contains(rb.Message, " was left off, as chosen") {
-		return "the old VM was left off, as chosen"
+func rbOldNow(message string) string {
+	for _, w := range [][2]string{
+		{" was left off, as chosen", "the old VM was left off, as chosen"},
+		{"the old one is starting", "the old VM is starting"},
+		{rbSilent, "the old VM was started, but its system has not answered yet"},
+		{rbOffNow, "the old VM was started, but it is off now"},
+		{"the old one was started", "the old VM was started"},
+	} {
+		if strings.Contains(message, w[0]) {
+			return w[1]
+		}
 	}
 	return "the old VM runs again"
+}
+
+const rbSilent, rbOffNow = "its system has not answered", "started, but it is off now"
+
+// rbOldBad is what to do about an old VM that was started and does not run
+// (rule 643).
+func rbOldBad(message string) string {
+	switch {
+	case strings.Contains(message, rbSilent):
+		return "Open the old VM's console on its host and see what it shows: it may still start, or stand at a repair screen."
+	case strings.Contains(message, rbOffNow):
+		return "Start the old VM on its host, and look at its console."
+	}
+	return ""
 }

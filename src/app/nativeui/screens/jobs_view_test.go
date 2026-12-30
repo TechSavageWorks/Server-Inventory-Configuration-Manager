@@ -194,7 +194,7 @@ func TestCutoverDrawer(t *testing.T) {
 		t.Fatalf("title %q", d.Title)
 	}
 	waves := CutTimes([]JobRow{{Wave: 2}, {Wave: 1}, {Wave: 2}}, j.Now(), 60)
-	if len(waves) != 2 || waves[0].Wave != 1 || waves[1].Count != 2 || waves[1].At.Sub(waves[0].At) != time.Hour {
+	if len(waves) != 2 || waves[0].Wave != 1 || len(waves[1].Names) != 2 || waves[1].At.Sub(waves[0].At) != time.Hour {
 		t.Fatalf("waves %+v", waves)
 	}
 	if tm, ok := parseLocal("2026-12-22 6:00 pm", loc); !ok || tm.Hour() != 18 {

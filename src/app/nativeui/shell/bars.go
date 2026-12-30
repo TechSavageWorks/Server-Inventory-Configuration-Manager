@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strconv"
 	"strings"
 
 	ui "serverinventory/src/app/nativeui"
@@ -103,7 +104,8 @@ type topBar struct {
 	ui.Node
 	f *Frame
 	// tabsX is the first area tab's left edge, where a long title ends.
-	tabsX float64
+	tabsX    float64
+	noEmblem bool
 	// tabs are the area tabs' places in the order shown, and mover moves them.
 	tabs  []*spot
 	mover *ui.TabMover
@@ -256,8 +258,14 @@ func (t *topBar) Layout(x *ui.Ctx, r ui.Rect) {
 		fixFont := ui12(600)
 		label := fixesLabel(st.Fixes)
 		w := m.MeasureText(fixFont, label).W + 20 + 13 + 2
+		if rx-8-w-44-8-total < r.X+42 {
+			// A window zoomed in far has room for the number alone.
+			label = strconv.Itoa(st.Fixes)
+			w = m.MeasureText(fixFont, label).W + 20 + 13 + 2
+		}
+		shown := label
 		rx -= 8 + w
-		fixes := newSpot("fixes", label, func(x *ui.Ctx, c ui.Canvas, s *spot) {
+		fixes := newSpot("fixes", fixesLabel(st.Fixes), func(x *ui.Ctx, c ui.Canvas, s *spot) {
 			bg, border, fg, dot := x.Theme.WarningSoft, ui.Hex("#e5c07b"), x.Theme.WarningInk, x.Theme.Warning
 			if x.Theme.Name == "dark" {
 				border = ui.DarkTwin(border, ui.TwinFill)
@@ -265,7 +273,7 @@ func (t *topBar) Layout(x *ui.Ctx, r ui.Rect) {
 			c.FillRoundRect(s.Bounds, s.Bounds.H/2, bg)
 			c.StrokeRoundRect(s.Bounds, s.Bounds.H/2, 1, border)
 			c.FillRoundRect(ui.Rect{X: s.Bounds.X + 11, Y: s.Bounds.Y + 9.5, W: 7, H: 7}, 3.5, dot)
-			c.Text(fixFont, fg, s.Bounds.X+24, textY(c, fixFont, s.Bounds), fixesLabel(t.f.State.Fixes))
+			c.Text(fixFont, fg, s.Bounds.X+24, textY(c, fixFont, s.Bounds), shown)
 		}, t.f.Do.OpenFixes)
 		fixes.Tooltip = "Servers that need you, with the fix for each"
 		fixes.Layout(x, ui.Rect{X: rx, Y: r.Y + 7, W: w, H: 26})
@@ -283,6 +291,20 @@ func (t *topBar) Layout(x *ui.Ctx, r ui.Rect) {
 	search.Layout(x, ui.Rect{X: rx, Y: r.Y + 6, W: 32, H: 28})
 	kids = append(kids, search)
 
+	// Centered tabs that would reach the right group move left over the name,
+	// and over the emblem when even that is not enough.
+	t.noEmblem = false
+	if by := t.tabsX + total + 8 - rx; by > 0 {
+		t.tabsX = math.Max(r.X+4, t.tabsX-by)
+		t.noEmblem = t.tabsX < r.X+42
+		at := t.tabsX
+		for _, s := range t.tabs {
+			b := s.Bounds
+			b.X = at
+			s.Layout(x, b)
+			at += b.W + 4
+		}
+	}
 	t.Children = leftToRight(kids)
 }
 
@@ -297,6 +319,10 @@ func (t *topBar) Paint(x *ui.Ctx, c ui.Canvas) {
 	c.FillRect(t.Bounds, x.Theme.Surface)
 	c.FillRect(ui.Rect{X: t.Bounds.X, Y: t.Bounds.Bottom() - 1, W: t.Bounds.W, H: 1}, x.Theme.LineToken)
 	// Emblem (22 px) and the full product name, 600 13px.
+	if t.noEmblem {
+		ui.PaintChildren(x, c, &t.Node)
+		return
+	}
 	drawEmblem(c, ui.Rect{X: t.Bounds.X + 12, Y: t.Bounds.Y + 9, W: 22, H: 22})
 	brand := ui.Font{Family: "Segoe UI", Size: 13, Weight: 600}
 	name := "Server Inventory and Migration Manager"

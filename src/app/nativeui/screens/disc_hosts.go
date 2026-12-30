@@ -278,6 +278,7 @@ func NewHosts(api API) *Hosts {
 	h.list.OnSelect = func(k string) { h.show(k, true) }
 	h.body = ui.VBox(8)
 	h.tasks = &ui.TaskList{}
+	h.tasks.ID = "hosts-tasks"
 	h.pane = ui.NewDetailsPane(h.body, h.tasks)
 	pagePane(h.pane, "ha", func() *Places { return h.Places }, h.relayout)
 	rowMenus{ctx: func() *ui.Ctx { return h.ctx }, list: h.list, pane: h.pane, named: true, strong: []string{"Open in Servers", "Open in Directory and Exchange", "Build a Hyper-V host from it"}}.attach()

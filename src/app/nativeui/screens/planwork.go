@@ -551,7 +551,7 @@ func planTrackWords(v PlanVMMore, p *PlanMore, now time.Time) (short, next strin
 		return bothOffText, "Partly rolled back: both VMs are off. Next: Roll back again."
 	}
 	if v.RolledBack != nil && !when(v.RolledBack.Again) {
-		return "Rolled back", "Rolled back: " + rbOldNow(v.RolledBack) + ". Next: Migrate again when ready."
+		return "Rolled back", "Rolled back: " + rbOldNow(v.RolledBack.Message) + ". Next: Migrate again when ready."
 	}
 	if v.isDown() {
 		short, _ = downHint(v.Down)

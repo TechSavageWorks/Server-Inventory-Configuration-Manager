@@ -114,3 +114,22 @@ func TestStatusBarSaysWhatItsWordsMean(t *testing.T) {
 		t.Errorf("the computer says %q", got)
 	}
 }
+
+// Zoomed in as far as it goes, no control of the top bar lies over another
+// (tools lab, 3.6.140).
+func TestTopBarNeverOverlaps(t *testing.T) {
+	for _, w := range []float64{480, 560, 720, 960, 1440} {
+		st := &State{Area: AreaMigration, Fixes: 13, Role: "This server: receiving", Tool: map[Area]string{AreaMigration: "servers"}}
+		f := New(st, Callbacks{}, ui.VBox(0))
+		u := ui.NewUI(ui.Light, nativeuitest.NewHost(), f)
+		u.Resize(ui.Size{W: w, H: 700})
+		end := 0.0
+		for _, k := range f.top.Children {
+			b := k.Base().Bounds
+			if b.X < end || b.Right() > w {
+				t.Errorf("%v px: %s at %v, the one before ends at %v", w, k.Base().ID, b, end)
+			}
+			end = b.Right()
+		}
+	}
+}

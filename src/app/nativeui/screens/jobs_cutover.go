@@ -13,25 +13,26 @@ import (
 
 // cutWave is one line of the Cut over form's preview (asCutTimes).
 type cutWave struct {
-	Wave, Count int
-	At          time.Time
+	Wave  int
+	Names []string
+	At    time.Time
 }
 
 // CutTimes is asCutTimes: the rows the cutover applies to grouped by wave,
 // each wave starting stagger minutes after the one before.
 func CutTimes(rows []JobRow, start time.Time, staggerMinutes int) []cutWave {
-	count := map[int]int{}
+	names := map[int][]string{}
 	var waves []int
 	for _, r := range rows {
-		if _, ok := count[r.Wave]; !ok {
+		if _, ok := names[r.Wave]; !ok {
 			waves = append(waves, r.Wave)
 		}
-		count[r.Wave]++
+		names[r.Wave] = append(names[r.Wave], r.Name)
 	}
 	sort.Ints(waves)
 	out := make([]cutWave, len(waves))
 	for i, w := range waves {
-		out[i] = cutWave{w, count[w], start.Add(time.Duration(i*staggerMinutes) * time.Minute)}
+		out[i] = cutWave{w, names[w], start.Add(time.Duration(i*staggerMinutes) * time.Minute)}
 	}
 	return out
 }
@@ -122,7 +123,13 @@ func (j *Jobs) openCutover(x *ui.Ctx, rows []JobRow) {
 				if i > 0 || isAt {
 					when = "at " + FmtWhen(g.At.UTC().Format(time.RFC3339), j.Now(), false)
 				}
-				preview.Children = append(preview.Children, ui.Text(fmt.Sprintf("%s: %s %s", name, plural(g.Count, "server"), when), 12, ui.WeightNormal, ui.ToneText))
+				who, n := strings.Join(g.Names, ", "), len(g.Names)
+				if n > 12 {
+					who = strings.Join(g.Names[:12], ", ") + fmt.Sprintf(" and %d more", n-12)
+				}
+				line := ui.Text(fmt.Sprintf("%s: %s %s: %s", name, plural(n, "server"), when, who), 12, ui.WeightNormal, ui.ToneText)
+				line.Wrap = true
+				preview.Children = append(preview.Children, line)
 			}
 		}
 		held := ""
