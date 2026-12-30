@@ -84,3 +84,12 @@ func TestAnOldVMIsReadAgain(t *testing.T) {
 		t.Error("it does not say that it reads")
 	}
 }
+
+// The advice for a full drive at a cutover is read from the page.
+func TestNotEnoughSpaceAdvice(t *testing.T) {
+	loadCatalog(t)
+	e := ErrorExplain("There is not enough free space in C:\\Hyper-V.\nFree some, then cut over again.")
+	if e == nil || e.Title != "Not enough free space" {
+		t.Errorf("%+v", e)
+	}
+}

@@ -100,6 +100,8 @@ func parseErrorEntry(line string) (ErrorHelp, error) {
 	if strings.Contains(flags, "i") {
 		p = "(?i)" + p
 	}
+	// [^] is JavaScript for any character, line ends included.
+	p = strings.ReplaceAll(p, "[^]", `[\s\S]`)
 	re, err := regexp.Compile(p)
 	if err != nil {
 		return e, fmt.Errorf("screens: error pattern %q: %w", pat.String(), err)
