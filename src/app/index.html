@@ -363,7 +363,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visi
 :is(#asFormCutover,#mpCutForm,#sqCutForm,#nwActForm) .shortcuts-head{flex:none}
 :is(#asFormCutover,#mpCutForm,#sqCutForm,#nwActForm) .about-body{flex:1 1 auto;min-height:0;overflow:auto;padding-bottom:0}
 :is(#asFormCutover,#mpCutForm,#sqCutForm,#nwActForm) .about-body>*{flex:none}
-:is(#asFormCutover,#mpCutForm,#sqCutForm,#nwActForm) .about-body>:is(.migrate-row,.about-actions):last-child{position:sticky;bottom:0;z-index:2;margin:0 calc(-18*var(--sp));padding:calc(10*var(--sp)) calc(18*var(--sp)) calc(14*var(--sp));border-top:1px solid var(--line);background:var(--surface)}
+:is(#asFormCutover,#mpCutForm,#sqCutForm,#nwActForm) .cut-foot{display:flex;flex-direction:column;gap:var(--s2,8px);position:sticky;bottom:0;z-index:2;margin:0 calc(-18*var(--sp));padding:calc(10*var(--sp)) calc(18*var(--sp)) calc(14*var(--sp));border-top:1px solid var(--line);background:var(--surface)}
 #asRows tr{scroll-margin-top:calc(34*var(--sp))}
 #alMailSetup[open]{width:min(650px,calc(100vw - 24px));display:flex;flex-direction:column;overflow:hidden;max-height:calc(100vh - 24px);background:var(--panel)}
 #alMailSetup .shortcuts-head{flex:none;border-color:var(--border)}
@@ -8756,11 +8756,11 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
         <p class="vm-note" id="nwActWho"></p>
         <p class="migrate-help" id="nwActText"></p>
         <label class="vm-field hidden" id="nwActAtField">At (this computer's time)<input id="nwSrvCutAt" type="datetime-local"></label>
-        <label class="vm-field hidden" id="nwActSrvField">Type the number of servers to confirm<input id="nwSrvActConfirm" type="text" inputmode="numeric" maxlength="4" spellcheck="false" autocomplete="off"></label>
+        <div class="cut-foot"><label class="vm-field hidden" id="nwActSrvField">Type the number of servers to confirm<input id="nwSrvActConfirm" type="text" inputmode="numeric" maxlength="4" spellcheck="false" autocomplete="off"></label>
         <label class="vm-field hidden" id="nwActCutField">Type the migration name to confirm<input id="nwCutConfirm" type="text" spellcheck="false" autocomplete="off"></label>
         <div class="fv-why" id="nwActWhy"></div>
         <div class="migrate-inline-status" id="nwActStatus" role="status" aria-live="polite"></div>
-        <div class="about-actions"><button class="primary-button hidden" id="nwSrvRun" type="button">Run</button><button class="primary-button hidden" id="nwCutNow" type="button">Cut over now</button><button class="secondary-button" id="nwActCancel" type="button">Cancel</button></div>
+        <div class="about-actions"><button class="primary-button hidden" id="nwSrvRun" type="button">Run</button><button class="primary-button hidden" id="nwCutNow" type="button">Cut over now</button><button class="secondary-button" id="nwActCancel" type="button">Cancel</button></div></div>
       </div></dialog>
     </section>
     <section class="tool-pane" id="tabMigrate" aria-label="Files and shares: move file shares">
@@ -9506,10 +9506,10 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
             <p class="migrate-help">Each VM's guest is shut down through VMware Tools (or the Hyper-V shutdown service), its last changes are copied and verified, and the Hyper-V VM is created on the copies. VMs cut over in wave order, each on its own: one failing never stops the others, and a VM whose final copy fails is never created. Test first: a test VM runs on differencing disks with its network disconnected, so production is untouched, and syncs for that VM wait until you end the test.</p>
             <div class="ce-box hidden" id="mpCutEstBox" aria-live="polite"></div>
             <label class="vm-field">At (this computer's time), only to schedule<input id="mpCutAt" type="datetime-local"></label>
-            <label class="vm-field">Type the plan name to confirm<input id="mpConfirm" type="text" spellcheck="false" autocomplete="off"></label>
+            <div class="cut-foot"><label class="vm-field">Type the plan name to confirm<input id="mpConfirm" type="text" spellcheck="false" autocomplete="off"></label>
             <div class="fv-why" id="mpCutWhy"></div>
             <div class="migrate-inline-status" id="mpCutStatus" role="status" aria-live="polite"></div>
-            <div class="about-actions"><button class="primary-button" id="mpCutNow" type="button">Cut over now</button><button class="secondary-button" id="mpCutSchedule" type="button">Schedule cutover</button><button class="secondary-button" id="mpCutDismiss" type="button">Cancel</button></div>
+            <div class="about-actions"><button class="primary-button" id="mpCutNow" type="button">Cut over now</button><button class="secondary-button" id="mpCutSchedule" type="button">Schedule cutover</button><button class="secondary-button" id="mpCutDismiss" type="button">Cancel</button></div></div>
           </div></dialog>
           
         </div>
@@ -9628,10 +9628,10 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
             <p class="vm-note" id="sqCutWho"></p>
             <p class="migrate-help" id="sqCutText"></p>
             <label class="vm-field hidden" id="sqCutAtField">At (this computer's time)<input id="sqCutAt" type="datetime-local"></label>
-            <label class="vm-field">Type the number of databases to confirm<input id="sqCutConfirm" type="text" maxlength="6" spellcheck="false" autocomplete="off"></label>
+            <div class="cut-foot"><label class="vm-field">Type the number of databases to confirm<input id="sqCutConfirm" type="text" maxlength="6" spellcheck="false" autocomplete="off"></label>
             <div class="fv-why" id="sqCutWhy"></div>
             <div class="migrate-inline-status" id="sqCutStatus" role="status" aria-live="polite"></div>
-            <div class="about-actions"><button class="primary-button" id="sqCutRun" type="button">Cut over now</button><button class="secondary-button" id="sqCutCancel" type="button">Cancel</button></div>
+            <div class="about-actions"><button class="primary-button" id="sqCutRun" type="button">Cut over now</button><button class="secondary-button" id="sqCutCancel" type="button">Cancel</button></div></div>
           </div></dialog>
           <section class="migrate-card wz-card-host" id="sqNew" aria-labelledby="sqNewTitle" data-setup-form>
             <h4 id="sqNewTitle">New SQL migration</h4>
@@ -9944,8 +9944,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
             </div>
             <ul class="as-preview" id="asCutPreview" aria-label="When each wave cuts over"></ul>
             <div class="vm-note hidden" id="asCutNotes" role="status"></div>
-            <label class="vm-field as-narrow"><span id="asCutConfirmLabel">Type the number of servers to confirm</span><input id="asCutConfirm" type="text" inputmode="numeric" maxlength="4" spellcheck="false" autocomplete="off"></label>
-            <div class="migrate-row"><button class="primary-button" id="asCutRun" type="button">Cut over</button><button class="secondary-button" data-as-cancel type="button">Cancel</button></div>
+            <div class="cut-foot"><label class="vm-field as-narrow"><span id="asCutConfirmLabel">Type the number of servers to confirm</span><input id="asCutConfirm" type="text" inputmode="numeric" maxlength="4" spellcheck="false" autocomplete="off"></label>
+            <div class="migrate-row"><button class="primary-button" id="asCutRun" type="button">Cut over</button><button class="secondary-button" data-as-cancel type="button">Cancel</button></div></div>
           </div></dialog>
           <dialog class="shortcuts-dialog act-dialog as-form hidden" id="asFormTest" aria-labelledby="asTestTitle">
             <div class="shortcuts-head"><h2 id="asTestTitle">Test failover for the selected servers</h2><button class="secondary-button" data-as-cancel type="button">Close</button></div><div class="about-body">
@@ -43001,7 +43001,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(size.error){byId('szWhy').textContent=size.error;byId('szSave').disabled=true;return;}
     byId('szWhy').textContent='';byId('szSave').disabled=false;var seq=++sz.seq;
     sz.timer=setTimeout(function(){
-      request('POST','/api/plans',{action:'sizeInfo',id:sz.plan,server:sz.server,vmIds:[sz.vm],size:szEmpty(size)?null:size},function(err,data){
+      request('POST','/api/plans',{action:'sizeInfo',id:sz.plan,server:sz.server,vmIds:[sz.vm],size:size},function(err,data){
         if(seq!==sz.seq){return;}
         if(err){byId('szWhy').textContent=err;return;}
         var first=!sz.src;sz.src=data&&data.source||sz.src;if(sz.src){byId('szSource').textContent='Now: '+plGB(sz.src.memoryMB)+' of memory and '+vmPlural(sz.src.cpus,'processor')+'. On Hyper-V: '+(data.text||'')+'.';}
