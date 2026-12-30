@@ -502,12 +502,13 @@ function Remove-Checkpoint {
 function Stop-Guest {
     $vm = Get-VM
     if ([int]$vm.EnabledState -eq 3) { return @{ powerState = 'poweredOff' } }
-    if ([int]$vm.EnabledState -ne 2) { throw 'The VM is saved or paused. Start it, or shut it down yourself, then cut over again.' }
+    $name = [string]$vm.ElementName
+    if ([int]$vm.EnabledState -ne 2) { throw ($name + ' is saved or paused. Start it, or shut it down yourself, then try again.') }
     $component = Get-Wmi -Class 'Msvm_ShutdownComponent' -Filter ("SystemName='" + $VMId + "'") | Select-Object -First 1
-    if (-not $component) { throw 'The guest has no shutdown integration service. Shut the guest down from inside it, then cut over again.' }
+    if (-not $component) { throw ($name + ' has no shutdown integration service. Shut it down from inside the VM, then try again.') }
     Write-Log 'Asking the guest to shut down.'
     $code = [int]($component.InitiateShutdown($false, 'Migration cutover by Server Inventory and Migration Manager')).ReturnValue
-    if ($code -ne 0 -and $code -ne 4096) { throw ('The guest refused to shut down (code ' + $code + '). Shut it down from inside the guest, then cut over again.') }
+    if ($code -ne 0 -and $code -ne 4096) { throw ($name + ' refused to shut down (code ' + $code + '). Shut it down from inside the VM, then try again.') }
     $deadline = (Get-Date).AddMinutes(20)
     while ((Get-Date) -lt $deadline) {
         Start-Sleep -Seconds 5
