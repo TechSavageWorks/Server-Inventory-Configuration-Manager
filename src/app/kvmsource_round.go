@@ -186,6 +186,7 @@ func kvmMoveRound(ctx context.Context, host kvmHost, request kvmMoveRequest, log
 	}
 	round.PowerState = state.Power
 	if state.Power == "poweredOff" {
+		request.Space.Clear(request.SpaceOwner)
 		if freeze, err = host.Off(ctx, vm, state, request.Cutover, log); err != nil {
 			return result, err
 		}

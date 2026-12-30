@@ -23,10 +23,12 @@ func (a *application) protectMove(ctx context.Context, vm vmMachine, request *vm
 		return func() {}, nil
 	}
 	request.Throttle = vmThrottleAll(request.Throttle, guard.Throttle())
+	owner := vm.Name
 	if request.Cutover {
+		// It waits for nothing, so an earlier wait of this VM is over (fault 304).
+		guard.Clear(owner)
 		return func() {}, nil
 	}
-	owner := vm.Name
 	request.Space, request.SpaceOwner = guard, owner
 	if vmBeforeCutover(ctx) {
 		// The cutover has looked at the new host's space itself, and the free
