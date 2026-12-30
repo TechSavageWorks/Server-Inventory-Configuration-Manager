@@ -8539,17 +8539,17 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert((await f.page.locator('#nwTbRows').textContent()).includes('Creating the VM'),'the running VM shows its step in its row');
   assert.deepEqual(f.errors,[]);f.state.ui={schema:1,confirmStyle:'typed',timeFormat:'24'};
  }finally{await f.close();}});
- await check('New migration: a VMware network without a VLAN starts with an empty VLAN box, never None (rule 638)',async()=>{const f=await fixture(browser);try{
-  f.vm.inventory=vmwareInventoryFixture();f.vm.plan=vmwarePlanFixture();Object.assign(f.vm.inventory.networks.find(n=>n.name==='VM-Servers'),{vlan:'None'});Object.assign(f.vm.plan.networks.find(n=>n.source==='VM-Servers'),{sourceVlan:'None',targetName:'LAN',targetVlan:''});
+ await check('New migration: a VMware network without a VLAN starts with an empty VLAN box, never None (rule 638)',async()=>{for(const word of ['None','Trunk (all)']){const f=await fixture(browser);try{
+  f.vm.inventory=vmwareInventoryFixture();f.vm.plan=vmwarePlanFixture();Object.assign(f.vm.inventory.networks.find(n=>n.name==='VM-Servers'),{vlan:word});Object.assign(f.vm.plan.networks.find(n=>n.source==='VM-Servers'),{sourceVlan:word,targetName:'LAN',targetVlan:''});
   const info={host:'hv01.example.com',computer:'HV01',caption:'Microsoft Windows Server 2022 Datacenter',build:20348,systemDrive:'C:',hyperV:true,hyperVModule:true,vhdPath:'D:\\Hyper-V',vmPath:'D:\\Hyper-V',nodes:[{name:'HV01',state:'Up'}],volumes:[{path:'D:\\',label:'',freeBytes:2199023255552,totalBytes:4398046511104,csv:false}],switches:[{name:'LAN',type:'External'}],vms:[],warnings:[],supported:true,support:''};
   f.state.vmware=Object.assign(vmwareIdle(),{status:'connected',server:'vc01.example.com',account:'administrator@vsphere.local',summary:vmwareSummaryFixture(),inventorySerial:1,canPrepare:true,hyperVHere:false,hvRemote:{connected:true,host:'hv01.example.com',user:'EXAMPLE\\admin',info,receiver:'',message:'',failed:false,serial:1}});
   await goTool(f,'wizard');await f.page.locator('[data-nw-source="vms"]').click();await f.page.waitForSelector('#nwVmList [data-nw-pick]');await f.page.locator('[data-nw-pick="vm-app01"]').check();await f.page.locator('#nwNext').click();
   await f.page.locator('[data-nw-target="hvremote"]').click();const vlan=f.page.locator('[data-nw-vlan="VM-Servers"]');await vlan.waitFor();
-  assert.equal(await vlan.inputValue(),'','Start refuses a VLAN that is not a number');assert.equal(await f.page.locator('[data-nw-oldvlan]').count(),0);assert(!/VLAN None/.test(await f.page.locator('#nwStep').textContent()));
+  assert.equal(await vlan.inputValue(),'','Start refuses a VLAN that is not a number');assert.equal(await f.page.locator('[data-nw-oldvlan]').count(),0);assert(!/VLAN (None|Trunk)/.test(await f.page.locator('#nwStep').textContent()));assert.equal(/VM-Servers \(all VLANs\)/.test(await f.page.locator('#nwStep').textContent()),word!=='None');
   await f.page.locator('#nwNext').click();await f.page.locator('#nwNext').click();await f.page.locator('#nwNext').click();
   assert(!/VLAN None/.test(await f.page.locator('#nwStep').textContent()));
   assert.deepEqual(f.errors,[]);
- }finally{await f.close();}});
+ }finally{await f.close();}}});
  await check('New migration: a VLAN kept from an earlier plan is named in Where and Review, and 20 migrations are said before the setup is filled in (rule 632)',async()=>{const f=await fixture(browser);try{
   f.vm.inventory=vmwareInventoryFixture();f.vm.plan=vmwarePlanFixture();Object.assign(f.vm.plan.networks[0],{targetName:'LAN',targetVlan:'7'});
   const info={host:'hv01.example.com',computer:'HV01',caption:'Microsoft Windows Server 2022 Datacenter',build:20348,systemDrive:'C:',hyperV:true,hyperVModule:true,vhdPath:'D:\\Hyper-V',vmPath:'D:\\Hyper-V',nodes:[{name:'HV01',state:'Up'}],volumes:[{path:'D:\\',label:'',freeBytes:2199023255552,totalBytes:4398046511104,csv:false}],switches:[{name:'LAN',type:'External'}],vms:[],warnings:[],supported:true,support:''};

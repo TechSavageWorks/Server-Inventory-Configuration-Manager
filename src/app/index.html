@@ -42382,7 +42382,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   }
   function mpNetText(n){return vlanName(n.source===vmUnconnectedNetwork?'Not connected':n.source,n.sourceVlan);}
   // The name of a Hyper-V network already has its VLAN in it (hyperv_source.go).
-  function vlanName(name,vlan){var t=' (VLAN '+vlan+')';return name+(vlan&&!/^(0|none)$/i.test(String(vlan))&&String(name).slice(-t.length)!==t?t:'');}
+  function vlanName(name,vlan){var tr=/^Trunk\s+(.+)$/i.exec(String(vlan||'')),t=!tr?' (VLAN '+vlan+')':/^(\(all\)|[01]-409[45])$/.test(tr[1])?' (all VLANs)':' (VLANs '+tr[1]+')';return name+(vlan&&!/^(0|none)$/i.test(String(vlan))&&String(name).slice(-t.length)!==t?t:'');}
   function mpNetOff(n){return !trimText(n.targetName)&&(!!n.notConnected||n.source===vmUnconnectedNetwork);}
   // The networks in Plan settings, filled once when the form opens, so a poll never takes a typed value.
   function mpFillNetworks(p){
