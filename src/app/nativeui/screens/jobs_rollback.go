@@ -208,6 +208,7 @@ func rbOldNow(message string) string {
 		{"the old one is starting", "the old VM is starting"},
 		{rbSilent, "the old VM was started, but its system has not answered yet"},
 		{rbOffNow, "the old VM was started, but it is off now"},
+		{"its heartbeat service is off", "the old VM was started; its heartbeat service is off, so its system can't be checked"},
 		{"the old one was started", "the old VM was started"},
 	} {
 		if strings.Contains(message, w[0]) {
@@ -215,6 +216,19 @@ func rbOldNow(message string) string {
 		}
 	}
 	return "the old VM runs again"
+}
+
+// rbOldHint is a row's few words about it (rule 645).
+func rbOldHint(rb *PlanRollback) (text, tone string) {
+	switch m := rb.Message; {
+	case strings.Contains(m, "the old one is starting"):
+		return "Rolled back, old VM is starting", "warn"
+	case strings.Contains(m, rbSilent):
+		return "Rolled back, old VM doesn't answer", "bad"
+	case strings.Contains(m, rbOffNow):
+		return "Rolled back, old VM is off", "bad"
+	}
+	return "Rolled back", "warn"
 }
 
 const rbSilent, rbOffNow = "its system has not answered", "started, but it is off now"

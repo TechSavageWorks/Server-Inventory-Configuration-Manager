@@ -252,7 +252,7 @@ func RowHint(r JobRow) (text, tone string) {
 	case halfRow(r):
 		return bothOffText, "bad"
 	case r.RolledBack != nil && r.Kind == "plan":
-		return "Rolled back", "warn"
+		return rbOldHint(r.RolledBack)
 	case r.Down != nil && r.Kind == "plan":
 		return downHint(r.Down)
 	case r.CutoverBlocked != "":

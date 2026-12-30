@@ -884,7 +884,11 @@ func (app *application) openNativeWindow(address string) bool {
 			show()
 			wizard.StartNewPlan()
 		}
-		toasts.Notice("This computer is not a Hyper-V host, so the new plan starts here: choose the VMs, then the Hyper-V host in Where.", false)
+		next := "choose the VMs, then"
+		if len(ids) > 0 {
+			next = "check the VMs, then choose"
+		}
+		toasts.Notice("This computer is not a Hyper-V host, so the new plan starts here: "+next+" the Hyper-V host in Where.", false)
 	}
 	jobs.Notice = func(text string) { toasts.Notice(text, true) }
 	upd.OpenSettings = openSettings

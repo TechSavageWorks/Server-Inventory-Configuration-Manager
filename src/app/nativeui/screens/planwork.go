@@ -455,7 +455,8 @@ func PlanRowHint(v PlanVMMore, p *PlanMore, after *AfterCutover, now time.Time) 
 		if c := v.RolledBack.SourceCheck; c != nil && !c.Running && len(c.Blocks) > 0 {
 			return "Rolled back, old server checks failed", "bad", ""
 		}
-		return "Rolled back", "warn", ""
+		text, tone = rbOldHint(v.RolledBack)
+		return text, tone, ""
 	}
 	if v.Placement != nil && v.Placement.Chosen == "" && v.State == "failed" && !v.isDown() {
 		return "No host has room", "bad", ""

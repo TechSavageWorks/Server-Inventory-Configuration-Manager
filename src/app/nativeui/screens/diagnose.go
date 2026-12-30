@@ -272,12 +272,20 @@ func (j *Jobs) diagBox(r JobRow) ui.Widget {
 	}
 	var fixes []string
 	for i, f := range d.Findings {
-		if i == 0 && f.Say == d.Headline && f.Evidence == "" && f.Fix == "" {
+		if f.Fix != "" && !containsStr(fixes, f.Fix) {
+			fixes = append(fixes, f.Fix)
+		}
+		// The headline said it already: its details alone stay.
+		again := i == 0 && f.Say == d.Headline
+		if again && f.Evidence == "" {
 			continue
 		}
 		say := ui.Text(f.Say, 12.5, ui.WeightNormal, ui.ToneText)
 		say.Wrap = true
-		col := ui.VBox(2, say)
+		col := ui.VBox(2)
+		if !again {
+			col.Children = append(col.Children, say)
+		}
 		if f.Evidence != "" {
 			ev, code := f.Evidence, f.Code
 			col.Children = append(col.Children, ui.HBox(0, foldText("Details", 12, false, "#2563eb", func() { openDetails(j.ctx, "Details: "+name+" ("+code+")", ev) })))
@@ -289,9 +297,6 @@ func (j *Jobs) diagBox(r JobRow) ui.Widget {
 		item := ui.HBox(6, &acStateDot{State: lvl}, grow(col))
 		item.Align = ui.AlignStart
 		kids = append(kids, item)
-		if f.Fix != "" && !containsStr(fixes, f.Fix) {
-			fixes = append(fixes, f.Fix)
-		}
 	}
 	first := true
 	add := func(label, tip string, fn func()) {
