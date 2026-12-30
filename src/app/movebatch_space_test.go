@@ -341,6 +341,38 @@ func TestCutoverStopsWhenTheConfigurationDriveIsFull(t *testing.T) {
 	}
 }
 
+// Hyper-V creates no VM while the host's system drive is full, also when all
+// of the VM's folders are on another drive (fault 298).
+func TestFullSystemDriveStopsTheCutoverBeforeTheShutdown(t *testing.T) {
+	system := mbSpace{Where: `C:\ on HV-HOST02`, System: true}
+	runner, target, now, plan := mbSpaceRunner(t)
+	target.more = []mbSpace{system}
+	got := mbSpaceCutover(t, runner, plan, *now)
+	if len(target.cutovers) != 0 || got.Down != nil || !mbCutoverNotStarted(got.Error) || !strings.Contains(got.Error, `in C:\ on HV-HOST02: nothing is free, and Hyper-V needs about 1.0 GB on its system drive`) {
+		t.Fatalf("%v %+v", target.cutovers, got)
+	}
+	runner, target, now, plan = mbSpaceRunner(t)
+	system.Free = 1 << 30
+	target.more = []mbSpace{system}
+	if got = mbSpaceCutover(t, runner, plan, *now); got.State != mbDone {
+		t.Fatalf("%+v", got)
+	}
+	// Every short drive is named when creating the VM fails; with none short
+	// the copies' drive is not blamed.
+	runner, target, now, plan = mbSpaceRunner(t)
+	target.fail["app01"] = errors.New("Failed to access configuration store: There is not enough space on the disk.")
+	system.Free = 0
+	target.moreLater = []mbSpace{{Where: `E:\VMs on HV-HOST02`}, system}
+	if got = mbSpaceCutover(t, runner, plan, *now); !strings.HasPrefix(got.Error, `there is not enough free space in E:\VMs on HV-HOST02 (nothing is free) and in C:\ on HV-HOST02 (nothing is free). Free`) {
+		t.Fatalf("%+v", got)
+	}
+	runner, target, now, plan = mbSpaceRunner(t)
+	target.fail["app01"] = errors.New("Failed to access configuration store: There is not enough space on the disk.")
+	if got = mbSpaceCutover(t, runner, plan, *now); strings.Contains(got.Error, `D:\Copies`) || !strings.Contains(got.Error, "perhaps its system drive") {
+		t.Fatalf("%+v", got)
+	}
+}
+
 func TestReadPathMayNameASystemFolder(t *testing.T) {
 	got, err := hvRemoteReadPath("HV-HOST02", `C:\ProgramData\Microsoft\Windows\Hyper-V\`)
 	if err != nil || got != `\\HV-HOST02\C$\ProgramData\Microsoft\Windows\Hyper-V` {
