@@ -44,8 +44,7 @@ func (t *mbHostTarget) CopySpace(ctx context.Context, plan *mbPlan, vm *mbVM) ([
 		}
 		copies, files, reachCopies, on = copyLocal, vmLocal, copyAdmin, " on "+node
 		if files != "" {
-			// A folder this share can't name is left out, not guessed.
-			reachFiles, _ = hvRemoteAdminPath(node, files)
+			reachFiles, _ = hvRemoteReadPath(node, files)
 		}
 	} else {
 		copies = t.copyFolder(plan, vm)
@@ -61,12 +60,15 @@ func (t *mbHostTarget) CopySpace(ctx context.Context, plan *mbPlan, vm *mbVM) ([
 		return nil, errors.New("the free space of " + copies + on + " could not be read")
 	}
 	first := mbSpace{Where: copies + on, Free: free, Total: total, Copies: true}
-	if files == "" || reachFiles == "" {
-		return []mbSpace{first}, nil
+	if files == "" {
+		files = "the default folder of new VMs"
+	}
+	if reachFiles == "" {
+		return []mbSpace{first, {Where: files + on, MemoryMB: memory, Unread: true}}, nil
 	}
 	vmFree, vmTotal, ok := vmFreeSpace(reachFiles)
 	if !ok {
-		return []mbSpace{first}, nil
+		return []mbSpace{first, {Where: files + on, MemoryMB: memory, Unread: true}}, nil
 	}
 	if mbSameVolume(copies, files) && vmTotal == total {
 		first.MemoryMB = memory

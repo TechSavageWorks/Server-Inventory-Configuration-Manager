@@ -250,6 +250,20 @@ func hvRemoteAdminPath(node, local string) (string, error) {
 	return `\\` + node + `\` + strings.ToUpper(clean[:1]) + `$` + clean[2:], nil
 }
 
+// hvRemoteReadPath is the administrative-share path for reading only, such as
+// free space. Nothing is written there, so it may name a system folder:
+// Hyper-V's own default folder is in ProgramData.
+func hvRemoteReadPath(node, local string) (string, error) {
+	node, local = strings.TrimSpace(node), hvCleanWinPath(local)
+	if !hvRemoteNodePattern.MatchString(node) {
+		return "", errors.New("the Hyper-V node's name is not valid")
+	}
+	if !hvRemoteDrivePath.MatchString(local) || hvRemoteBadPathChars.MatchString(local[2:]) || strings.Contains(local[2:], ":") || strings.Contains(local+`\`, `\..\`) {
+		return "", errors.New("the folder is not on a drive of the Hyper-V host")
+	}
+	return `\\` + node + `\` + strings.ToUpper(local[:1]) + `$` + local[2:], nil
+}
+
 // hvRemoteLocalPath is the reverse of hvRemoteAdminPath.
 func hvRemoteLocalPath(node, admin string) (string, error) {
 	prefix := `\\` + strings.ToLower(node) + `\`
