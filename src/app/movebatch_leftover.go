@@ -305,6 +305,16 @@ func mbLeftoverOfStopped(vm *mbVM, lo *mbLeftover) {
 	lo.Detail = "Its disks are the copies, with the last changes in them. Use this VM and finish the cutover runs the steps that come after a cutover; the VM keeps running. To go back to the old VM instead, shut this one down first."
 }
 
+// mbLeftoverLastSeen says of a VM whose host can't be read now what the last
+// reading showed: "it is running" stood below "may be running" (lab fault 308).
+func mbLeftoverLastSeen(lo *mbLeftover, host string) {
+	if lo == nil || !lo.Ours || lo.Unread || lo.State == "" {
+		return
+	}
+	host = vmNonEmpty(lo.Host, vmNonEmpty(host, "the Hyper-V host"))
+	lo.Why = "The stopped cutover made the new VM " + lo.Name + " on " + host + ". It was " + strings.ToLower(lo.State) + " when " + host + " was last read."
+}
+
 // mbLeftoverRan carries over that this VM was seen on.
 func mbLeftoverRan(old, lo *mbLeftover) {
 	if lo == nil {

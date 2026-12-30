@@ -12265,6 +12265,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     {re:/datastore .*could not be reached|could not reach .* for the export|did not answer within|did not properly respond|failed to respond|wsarecv|deadline exceeded|timeout|timed out|connection (was )?(reset|refused)|no such host/i,title:'A server did not answer',text:'The network or the server could not be reached. If it should be on, check it and try again; an unfinished copy carries on from where it stopped. After a finished cutover this is expected for the computer that was replaced.',fix:'retry',fixText:'Copy this VM again now'},
     {re:/not logged in|session is not authenticated|password .*(missing|needed)|sign in again|NotAuthenticated/i,title:'The vCenter sign-in has ended',text:'Sign in again; the plan carries on by itself.',fix:'signin',fixText:'Sign in again…'},
     {re:/access is denied|access denied|permission/i,title:'The account was refused',text:'The account used here does not have the rights this step needs.',fix:'',fixText:''},
+    {re:/not enough free space in [^]*cut over again/i,title:'Not enough free space',text:'Free some space in the place named below, then cut over again.',fix:'',fixText:''},
     {re:/not enough free space/i,title:'Not enough free space',text:'Free some space in the folder named below, then try again. While nothing is copied yet, a larger volume can be chosen instead.',fix:'',fixText:''},
     {re:/no virtual switch named/i,title:'A network goes to a switch the host does not have',text:'Name a switch that the Hyper-V host has for every network.',fix:'netmap',fixText:'Change the networks'},
     {re:/is now called|more disks .* than (the inventory|when its server)|Read (the|its) (inventory|server|Hyper-V host) again|not found when its server was last read|no longer uses/i,title:'The VM changed since it was read',text:'Read vCenter or the Hyper-V host again so the plan has its current disks and name.',fix:'readagain',fixText:'Read it again…'},
@@ -16918,12 +16919,15 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     box.appendChild(el('div','mp-rb-title','This server may be down: the roll back did not finish'));
     box.appendChild(el('div','mp-down-text',r.message));
     var why=vmArr(r.steps).filter(function(x){return x.state==='failed'&&x.message;})[0];if(why){box.appendChild(errLine(why.message,'mp-err','rbunsure:'+r.id));}
-    var row=el('div','mp-row-actions'),again=el('button','primary-button','Roll back again…'),b=el('button','secondary-button','Check now');
-    again.type=b.type='button';again.setAttribute('data-rb-open',r.id);again.setAttribute('data-rb-again',r.id);again.title='Start the original '+r.source.name+' again once the new VM is off';
-    b.setAttribute('data-rb-check',r.id);b.title='Reads the VMs on their hosts again; nothing is changed';
+    var row=el('div','mp-row-actions'),again=el('button','primary-button','Roll back again…'),b=rbCheckButton(r,'Reads the VMs on their hosts again; nothing is changed');
+    again.type='button';again.setAttribute('data-rb-open',r.id);again.setAttribute('data-rb-again',r.id);again.title='Start the original '+r.source.name+' again once the new VM is off';
+    row.appendChild(again);row.appendChild(b);box.appendChild(row);return box;
+  }
+  function rbCheckButton(r,title){
+    var b=el('button','secondary-button','Check now');b.type='button';b.setAttribute('data-rb-check',r.id);b.title=title;
     b.addEventListener('click',function(e){e.stopPropagation();rbReads[r.id]=true;rbReadWait(b);request('POST','/api/rollback/check',{id:r.id},function(err){delete rbReads[r.id];b.disabled=false;b.textContent='Check now';if(err){notice(err,true);}if(typeof mpLoad==='function'){mpLoad();}if(typeof asLoad==='function'){asLoad();}});});
     if(rbReads[r.id]){rbReadWait(b);}
-    row.appendChild(again);row.appendChild(b);box.appendChild(row);return box;
+    return b;
   }
   function rbRunsNow(name){var r=rbFor(name);return !!r&&r.state==='running';}
   // The roll back of the new VM with this Hyper-V ID that runs or is done.
@@ -17115,7 +17119,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       if(r.dc){main.appendChild(el('div','migrate-detail warning','This is a domain controller. Roll back asks you to confirm separately, because starting the old copy can cause USN rollback.'));}
       if(r.state!=='done'&&r.window){main.appendChild(el('div','rb-line rb-window',r.window));}
       if(rbUnsure(r)){main.appendChild(rbUnsureBox(r));}
-      else if(r.message){main.appendChild(el('div','migrate-detail'+(r.state==='done'?'':' warning'),r.message));}
+      else if(r.message){main.appendChild(el('div','migrate-detail'+(r.state==='done'&&!rbOldBad(r)?'':' warning'),r.message));if(r.state==='done'&&rbOldBad(r)){var cr=el('div','mp-row-actions');cr.appendChild(rbCheckButton(r,'Reads the old VM on its host again; nothing is changed'));main.appendChild(cr);}}
       if(vmArr(r.steps).length&&r.state!=='ready'){var ol=el('ol','rb-steps rb-done');vmArr(r.steps).forEach(function(s){ol.appendChild(el('li',s.state||'',(s.message?String(s.title||'').replace(/\.$/,'')+': '+s.message:s.title)));});main.appendChild(ol);}
       if(vmArr(r.manual).length){main.appendChild(el('div','rb-line','Do this by hand:'));var mo=el('ol','rb-steps');vmArr(r.manual).forEach(function(t){mo.appendChild(el('li','',t));});main.appendChild(mo);}
       if(!main.childNodes.length){main.appendChild(el('p','dp-empty','Nothing to do. Roll back is there if the new VM does not work.'));}
@@ -36981,7 +36985,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function asRowHint(r){
     // A few words only; the whole message is in the details pane.
     if(asHalfRow(r)){return rbRunsNow(r.name)?{text:'Rolling back',tone:'warn'}:{text:'Both VMs are off',tone:'bad'};}
-    if(r.kind!=='plan'&&r.state==='cutover'&&rbUnsure(rbFor(r.name))){return {text:'Server may be down',tone:'bad'};}
+    if(r.state==='cutover'&&rbUnsure(rbFor(r.name))){return {text:'Server may be down',tone:'bad'};}
     if(r.rolledBack&&r.kind==='plan'){return rbOldHint(r.rolledBack);}
     if(r.placement&&r.kind==='plan'&&!r.placement.chosen){return {text:'No host has room',tone:'bad'};}
     if(r.down&&r.kind==='plan'){return mpDownHint(r.down);}
@@ -42894,7 +42898,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var when=mpTime(rb.at),busy=mpRbBusyText(rb,v.name),oldNow=vmUpperFirst(rbOldNow(rb));
     box.appendChild(el('div','mp-rb-title',(rb.partial?'Rolled back in part ':'Rolled back ')+when));
     box.appendChild(el('div','mp-notes',mpTime(rb.deleted)?oldNow+'. The new VM was deleted '+mpTime(rb.deleted)+'; the copies are kept.':oldNow+'. The new VM '+(rb.newName||v.name)+' is off for review'+(rb.host?' on '+rb.host:'')+'; the copies are kept.'));
-    if(rbOldBad(rb)){box.appendChild(el('div','mp-held mp-gate mp-cutblocked',rbOldBad(rb)));}
+    if(rbOldBad(rb)){var obx=el('div','mp-held mp-gate mp-cutblocked',rbOldBad(rb)),orec=rbFor(v.name);if(orec&&orec.state==='done'){var orow=el('div','mp-row-actions');orow.appendChild(rbCheckButton(orec,'Reads the old VM on its host again; nothing is changed'));obx.appendChild(orow);}box.appendChild(obx);}
     if(busy&&!o.noBar){var pr=el('div','mp-progress');pr.appendChild(el('div','mp-phase',busy));var bar=el('div','mp-bar active'+(rb.percent?'':' busy')),fill=el('span','mp-bar-fill');fill.style.width=(rb.percent||0)+'%';bar.appendChild(fill);pr.appendChild(bar);box.appendChild(pr);}
     if(rb.error){box.appendChild(errLine('Last try failed: '+rb.error,'mp-err','mprb:'+v.id));}
     if(rb.message){detailFold(box,rb.message,'mprbmsg:'+v.id);}
@@ -43001,6 +43005,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // (movebatch_down.go, rule 569): said in red, with both ways on. Neither
   // happens by itself.
   function mpDown(v){return !!v.down&&v.state!=='done'&&v.state!=='cutting'&&v.state!=='copying'&&!mpRolledBack(v);}
+  // Until the new host was read, the new VM may run on the copies (mbDownNewMayRun in movebatch_down.go).
+  function mpDownNewMayRun(v){var d=v.down;return mpDown(v)&&(d.state!=='off'&&!d.problem||d['new']==='runs'||d['new']==='unknown');}
   function mpDownHint(d){return d.step?{text:'Starting the old VM',tone:'warn'}:d['new']==='runs'?{text:'New VM runs, cutover not finished',tone:'warn'}:d['new']==='unknown'?{text:'Server may be off',tone:'bad'}:d.state==='off'?{text:'Server is off',tone:'bad'}:{text:'Server may be off',tone:'bad'};}
   function mpDownText(d,name){
     if(d['new']==='runs'||d['new']==='unknown'){
@@ -43019,7 +43025,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var runs=!d.step&&d['new']==='runs',maybe=!d.step&&d['new']==='unknown',box=el('div',runs?'mp-rb':'mp-rb mp-down'),off=d.state==='off';box.setAttribute('data-mp-down',vmId);
     box.appendChild(el('div','mp-rb-title',d.step?'Starting the old VM':runs?'The new VM runs, but the cutover is not finished':maybe?(off?'The old VM is off, the new one may be running':'This server may be off'):off?'This server is off':'This server may be off'));
     if(d.step){var bar=el('div','mp-bar active busy');bar.setAttribute('role','progressbar');bar.setAttribute('aria-label','Starting the old VM of '+name);bar.appendChild(el('span','mp-bar-fill'));box.appendChild(el('div','mp-phase','Checking the new host, then starting the old VM of '+name+'…'));box.appendChild(bar);return box;}
-    box.appendChild(el('div','mp-down-text',canCut?mpDownText(d,name):mpDownText(d,name).replace('Finish the cutover, or start','Fix the cause shown here and cut over again, or start')));
+    box.appendChild(el('div','mp-down-text',canCut?mpDownText(d,name):mpDownText(d,name).replace('Finish the cutover, or start',d['new']==='off'?'Finish the cutover with the new VM named below, or start':'Fix the cause shown here and cut over again, or start')));
     // The first sentence of what stopped it; the whole text stands below, often out of view.
     var cause=!runs&&!maybe&&!d.interrupted?String(why||'').split(/\. |\.$/)[0]:'';if(cause&&cause.length<260){box.appendChild(el('div','mp-down-text','Why it stopped: '+capFirst(cause)+'.'));}
     if(maybe&&d.newProblem){box.appendChild(errLine((d.newHost||'The new host')+' could not be read: '+d.newProblem,'mp-err','mpdownnew:'+vmId));}
@@ -43474,7 +43480,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
         if(vmArr(v.gate.blocks).length){var gnb=el('button','secondary-button','Cut over without the checks');gnb.type='button';gnb.setAttribute('data-mp-nochecks',v.id);gnb.title='Cuts '+v.name+' over now without checking its old server first';ga.appendChild(gnb);}gb.appendChild(ga);}
       td.appendChild(gb);}
     if(v.attention&&v.state!=='done'){var atOwner=mpPlanOfVM(v),atHelp=errorHelp(v.attention,{fixes:vmErrorFixes(v.id,atOwner&&!v.test&&v.method!=='offline'&&v.state!=='cutting'?function(){mpRetryVM(atOwner,v.id);}:null)}),atBox=el('div','mp-held mp-attention');atBox.setAttribute('data-mp-attention',v.id);atBox.appendChild(el('strong','','Needs attention: '));atBox.appendChild(document.createTextNode('the last copy round left the VM on vSphere with something to clean up. The next round reads every block until it is clean.'));td.appendChild(atBox);if(atHelp){td.appendChild(atHelp);}td.appendChild(errLine(v.attention,'mp-err'+(atHelp?' explained':''),'mpatt:'+v.id));}
-    if(v.seeded&&v.state!=='done'&&v.state!=='cutting'&&!v.leftover){var rs=el('div','mp-row-actions');rs.setAttribute('data-mp-resetbox',v.id);if(v.resetCbt){rs.appendChild(el('span','vm-note','Change tracking is reset in the next round, which reads every block.'));}else{var rsb=el('button','secondary-button','Reset change tracking and copy every block…');rsb.type='button';rsb.setAttribute('data-mp-resetcbt',v.id);rsb.disabled=v.state==='copying'||v.state==='testing';rsb.title=rsb.disabled?'Wait for the round or the test to end':'Use when you think changed block tracking missed changes, for example after a host crash or a snapshot removed outside this application';rs.appendChild(rsb);}td.appendChild(rs);}
+    if(v.seeded&&v.state!=='done'&&v.state!=='cutting'&&!v.leftover&&!mpDown(v)){var rs=el('div','mp-row-actions');rs.setAttribute('data-mp-resetbox',v.id);if(v.resetCbt){rs.appendChild(el('span','vm-note','Change tracking is reset in the next round, which reads every block.'));}else{var rsb=el('button','secondary-button','Reset change tracking and copy every block…');rsb.type='button';rsb.setAttribute('data-mp-resetcbt',v.id);rsb.disabled=v.state==='copying'||v.state==='testing';rsb.title=rsb.disabled?'Wait for the round or the test to end':'Use when you think changed block tracking missed changes, for example after a host crash or a snapshot removed outside this application';rs.appendChild(rsb);}td.appendChild(rs);}
     if(v.test){td.appendChild(el('span','vm-note','Test VM '+v.test.name+(v.test.vmId?'':' (its ID was not recorded: Test VM console looks for it; End test cleans up)')+'. Syncs wait until the test ends.'+(!v.test.notStarted&&vmArr(v.disks).length>1?' Windows Server can keep data disks that are new to it offline: if a drive is missing in the test VM, bring its disk online in Disk Management there. The fix-up after the cutover does that by itself.':'')));if(v.test.error){td.appendChild(errLine(v.test.error,'mptesterr:'+v.id));}}
     if((v.testCheck||(v.test&&vmArr(v.roles).indexOf('sql')>=0))&&v.state!=='done'){td.appendChild(mpTestCheckBox(v));}
     if(v.error&&!(mpDown(v)&&v.down.interrupted)&&!(mpNoRoom(v)&&!v.leftover)&&!(v.leftover&&v.leftover.fromCutover&&v.leftover.createError)){var owner=mpPlanOfVM(v),canEject=owner&&!(owner.settings||{}).ejectMedia&&v.state!=='done'&&/Tick Eject CD\/DVD and floppy images/.test(v.error);
@@ -43500,7 +43506,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(v.seeded&&v.state!=='done'&&v.state!=='copying'&&v.state!=='cutting'&&!(v.verify&&v.verify.running)){var vf=el('button','secondary-button','Verify copy');vf.type='button';vf.setAttribute('data-mp-verify',v.id);vf.setAttribute('data-dp-order','52');vf.setAttribute('data-dp-group','Actions');vf.title='Reads every chunk of '+v.name+'\'s copies back and compares it with its record, then writes a pass or fail report. Nothing is changed; syncs of '+v.name+' wait until it ends';actions.appendChild(vf);}
     if(!v.seeded&&!v.test&&(v.state==='ready'||v.state==='failed'||v.state==='waiting')&&!(v.seed&&v.seed.running)&&!(v.verify&&v.verify.running)){var sdb=el('button','secondary-button','Start from a restored copy\u2026');sdb.type='button';sdb.setAttribute('data-mp-seed',v.id);sdb.setAttribute('aria-haspopup','dialog');sdb.setAttribute('data-dp-order','54');sdb.setAttribute('data-dp-group','Actions');sdb.title='Uses a copy of '+v.name+' already restored on the Hyper-V host (from a backup, or a disk shipped by hand), so its first copy sends only what changed instead of the whole disk';actions.appendChild(sdb);}
     if(v.state!=='done'&&v.state!=='cutting'){var held0=pp0.paused||v.paused,pz=el('button','secondary-button',held0?'Resume':'Pause');pz.type='button';pz.setAttribute(held0?'data-mp-resumevm':'data-mp-pausevm',v.id);pz.setAttribute('data-dp-order','40');pz.setAttribute('data-dp-group','Actions');pz.title=held0?'Carries on with '+v.name+' only; the rest of the plan is left as it is':'Holds syncs and any scheduled cutover of '+v.name+' only; the rest of the plan carries on';actions.appendChild(pz);}
-    if(v.seeded&&v.method!=='offline'&&v.state!=='done'&&v.state!=='cutting'&&!v.test&&!mpRolledBack(v)&&!v.leftover){var snHeld=!!(pp0.paused||v.paused),snOff=snHeld||!(v.state==='ready'||v.state==='failed');var sn=el('button','secondary-button','Sync now');sn.type='button';sn.setAttribute('data-mp-syncnow',v.id);sn.setAttribute('data-dp-order','30');sn.setAttribute('data-dp-group','Actions');sn.disabled=snOff;sn.title=snOff?syncOffWhy(snHeld):'Copies the changes of '+v.name+' now';actions.appendChild(sn);}
+    if(v.seeded&&v.method!=='offline'&&v.state!=='done'&&v.state!=='cutting'&&!v.test&&!mpRolledBack(v)&&!v.leftover&&!mpDownNewMayRun(v)){var snHeld=!!(pp0.paused||v.paused),snOff=snHeld||!(v.state==='ready'||v.state==='failed');var sn=el('button','secondary-button','Sync now');sn.type='button';sn.setAttribute('data-mp-syncnow',v.id);sn.setAttribute('data-dp-order','30');sn.setAttribute('data-dp-group','Actions');sn.disabled=snOff;sn.title=snOff?syncOffWhy(snHeld):'Copies the changes of '+v.name+' now';actions.appendChild(sn);}
     mpConsoleButtons(actions,v);
     if(actions.childNodes.length){td.appendChild(actions);}
     return td;
@@ -43993,7 +43999,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     head.appendChild(el('span','mp-prog-of',vmPlural(done,'VM')+' of '+formatCount(total)+' cut over'));
     box.appendChild(head);
     var bar=el('div','mp-prog-bar');bar.setAttribute('role','img');
-    var parts=[['done','good','cut over'],['rolling','warn','rolling back'],['rolledBack','warn','rolled back'],['ready','insync','in sync'],['testing','warn','testing'],['scheduled','warn','cutover scheduled'],['copying','active','copying'],['failed','bad','failed'],['waiting','wait','waiting for the first copy']],said=[];
+    var parts=[['done','good','cut over'],['rolling','warn','rolling back'],['unsure','bad','with a roll back that did not finish'],['rolledBack','warn','rolled back'],['ready','insync','in sync'],['testing','warn','testing'],['scheduled','warn','cutover scheduled'],['copying','active','copying'],['failed','bad','failed'],['waiting','wait','waiting for the first copy']],said=[];
     parts.forEach(function(x){var n=x[0]==='ready'?Math.max(0,(sm.ready||0)-(sm.scheduled||0)):(sm[x[0]]||0);if(!n||!total){return;}if(x[0]==='failed'){x[2]=mpFailedWord(sm).toLowerCase();}var seg=el('span','mp-prog-seg '+x[1]);seg.style.width=(n*100/total)+'%';seg.title=vmPlural(n,'VM')+' '+x[2];bar.appendChild(seg);said.push(formatCount(n)+' '+x[2]);});
     bar.setAttribute('aria-label',said.length?said.join(', '):'No VMs yet');box.appendChild(bar);
     var last=null,lastWhat='',next=null;
@@ -44084,11 +44090,12 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     // A row says only what it is in a few words; the whole message, its
     // reason and what to do are in the details pane (owner, 2026-12-01).
     if(mpRolledBack(v)&&rbHalf(v.rolledBack)){return rbRunsNow(v.name)?{text:'Rolling back',tone:'warn'}:{text:'Both VMs are off',tone:'bad'};}
+    if(mpBackOpen(v)){return {text:'Server may be down',tone:'bad'};}
     if(mpRolledBack(v)){var rsc=v.rolledBack&&v.rolledBack.sourceCheck;if(rsc&&!rsc.running&&vmArr(rsc.blocks).length){return {text:'Rolled back, old server checks failed',tone:'bad'};}return rbOldHint(v.rolledBack);}
     if(mpDown(v)){return mpDownHint(v.down);}
     if(mpNoRoom(v)){return {text:'No host has room',tone:'bad'};}
     if(v.leftover){return {text:'A VM is in the way',tone:'bad'};}
-    if(v.state==='failed'&&v.error){return {text:cutNotStarted(v.error)?'Cutover did not start':v.cutoverWhy?'Cutover stopped':mpCutFailed(v)?'Cutover failed':'Failed',title:cutNotStarted(v.error)||v.cutoverWhy?v.error:'',tone:'bad'};}
+    if(v.state==='failed'&&v.error){return {text:(cutNotStarted(v.error)?'Cutover did not start':v.cutoverWhy?'Cutover stopped':mpCutFailed(v)?'Cutover failed':'Failed')+(pp.paused||v.paused?', paused':''),title:cutNotStarted(v.error)||v.cutoverWhy?v.error:'',tone:'bad'};}
     if(v.cutoverBlocked){return {text:'Cutover overdue',tone:'warn'};}
     if(mpMissed(v)){return {text:(v.cutoverWhy?'Cutover stopped ':'Cutover missed ')+mpTime(v.cutoverMissed),title:mpMissedText(v),tone:'warn'};}
     if(v.gate&&!v.gate.test&&vmArr(v.gate.blocks).length&&!v.gate.running&&v.state!=='done'){return {text:'Checks failed',tone:'bad'};}
@@ -44238,7 +44245,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     else{box.appendChild(document.createTextNode('not checked yet. A check starts the copy as an isolated test VM, checks it and removes it.'));}
     if(run&&!act&&vmArr(run.checks).length){box.appendChild(rckChecksTable(run));}
     var row=el('div','mp-row-actions');
-    if(!act&&!queued&&v.seeded&&v.state!=='done'){var b=el('button',bad?'primary-button':'secondary-button',last?'Run the replica check again':'Run replica check now');b.type='button';b.setAttribute('data-mp-rck',v.id);b.title='Starts '+v.name+'\'s copy as an isolated test VM, checks it and removes it. Changes nothing on the old server or the copies.';b.addEventListener('click',function(e){e.stopPropagation();b.disabled=true;b.textContent='Queuing…';rckRunNow(p.id,[v.id]);});row.appendChild(b);}
+    if(!act&&!queued&&v.seeded&&v.state!=='done'&&!mpDown(v)){var b=el('button',bad?'primary-button':'secondary-button',last?'Run the replica check again':'Run replica check now');b.type='button';b.setAttribute('data-mp-rck',v.id);b.title='Starts '+v.name+'\'s copy as an isolated test VM, checks it and removes it. Changes nothing on the old server or the copies.';b.addEventListener('click',function(e){e.stopPropagation();b.disabled=true;b.textContent='Queuing…';rckRunNow(p.id,[v.id]);});row.appendChild(b);}
     if(run&&!act){rckReportButtons(row,run);}
     if(row.firstChild){box.appendChild(row);}
     return box;
@@ -44330,6 +44337,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(s.failed){return s.failed+' VM(s) failed. Read the message under each one: copies retry by themselves, but a failed cutover waits for you (start the old VM again to go back, or fix the cause and cut over again).';}
     var halves=vmArr(p.vms).filter(function(v){return mpRolledBack(v)&&rbHalf(v.rolledBack)&&!rbRunsNow(v.name);});
     if(halves.length){return (halves.length===1?halves[0].name+' is':halves.length+' VMs are')+' only partly rolled back: the old VM and the new VM are both off. Choose Roll back again in the row.';}
+    if(s.unsure){return 'The roll back of '+vmArr(p.vms).filter(mpBackOpen).map(function(v){return v.name;}).join(', ')+' did not finish, so '+(s.unsure===1?'this server':'these servers')+' may be down. Choose Roll back again in the row.';}
     if(s.rolling){return (s.rolling===1?'A VM is':s.rolling+' VMs are')+' being rolled back: the old VM takes over again.';}
     var back=vmArr(p.vms).filter(mpRolledBack);
     if(back.length&&vmArr(p.vms).every(function(v){return v.state==='done'||mpRolledBack(v);})){return (back.length===1?back[0].name+' was':back.length+' VMs were')+' rolled back, so nothing is copied. Choose Migrate again in the row when you are ready.';}
@@ -44413,8 +44421,10 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     return !none?'Cutover stopped':!stop?'Cutover did not start':'Cutover not finished';
   }
   // The counts, with a VM whose roll back runs now counted as that: it was "Done" and "100% cut over" meanwhile (rule 621).
-  function mpSum(p){var s=Object.assign({},p.summary||{}),n=0;vmArr(p.vms).forEach(function(v){if(v.state!=='done'||!rbRunsNow(v.name)){return;}n++;if(mpRolledBack(v)){s.rolledBack=Math.max(0,(s.rolledBack||0)-1);if(rbHalf(v.rolledBack)){s.halfBack=Math.max(0,(s.halfBack||0)-1);}}else{s.done=Math.max(0,(s.done||0)-1);}});s.rolling=n;return s;}
-  function mpPlanState(sm,paused){sm=sm||{};if(sm.halfBack){return {t:sm.halfBack+' partly rolled back',c:'failed'};}if(sm.rolling){return {t:'Rolling back',c:'rolledback'};}if(paused){return {t:'Paused',c:'paused'};}if(sm.failed){return {t:mpFailedText(sm),c:'failed'};}if(sm.total&&sm.done===sm.total){return {t:'Done',c:'done'};}if(sm.rolledBack){return {t:sm.rolledBack+' rolled back',c:'rolledback'};}if(sm.copying){return {t:'Copying',c:'copying'};}return {t:'',c:''};}
+  function mpSum(p){var s=Object.assign({},p.summary||{}),n=0;vmArr(p.vms).forEach(function(v){if(v.state!=='done'||!rbRunsNow(v.name)){return;}n++;if(mpRolledBack(v)){s.rolledBack=Math.max(0,(s.rolledBack||0)-1);if(rbHalf(v.rolledBack)){s.halfBack=Math.max(0,(s.halfBack||0)-1);}}else{s.done=Math.max(0,(s.done||0)-1);}});s.rolling=n;s.unsure=vmArr(p.vms).filter(mpBackOpen).length;s.done=Math.max(0,(s.done||0)-s.unsure);return s;}
+  // A roll back that did not finish, so nobody knows yet which VM runs (rule 661).
+  function mpBackOpen(v){return v.state==='done'&&!mpRolledBack(v)&&rbUnsure(rbFor(v.name));}
+  function mpPlanState(sm,paused){sm=sm||{};if(sm.halfBack){return {t:sm.halfBack+' partly rolled back',c:'failed'};}if(sm.unsure){return {t:'Roll back not finished',c:'failed'};}if(sm.rolling){return {t:'Rolling back',c:'rolledback'};}if(paused){return {t:'Paused',c:'paused'};}if(sm.failed){return {t:mpFailedText(sm),c:'failed'};}if(sm.total&&sm.done===sm.total){return {t:'Done',c:'done'};}if(sm.rolledBack){return {t:sm.rolledBack+' rolled back',c:'rolledback'};}if(sm.copying){return {t:'Copying',c:'copying'};}return {t:'',c:''};}
   function mpPlanOption(b,name,sm,paused,title){var st=mpPlanState(sm,paused);b.className='mp-plan-button'+(b.id==='mpAllPlans'?' mp-plan-all':'')+(st.c==='failed'?' failed':st.c==='done'?' done':'');b.title=title;b.textContent='';b.appendChild(el('span','mp-plan-name',name));b.appendChild(el('span','mp-plan-state '+st.c,st.t));b.appendChild(el('span','mp-plan-badge',(sm.done||0)+'/'+(sm.total||0)));}
   function mpRenderPlanPick(){
     var plans=vmArr(mpState.plans),list=byId('mpPlanList');list.textContent='';

@@ -840,3 +840,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [658](rules/651-660.md#rule-658) | Review knows the free space of every drive of this Hyper-V host |
 | [659](rules/651-660.md#rule-659) | Migrate again and Delete the new VM connect the new VM's host first |
 | [660](rules/651-660.md#rule-660) | A new VM that is off is never shown as moved |
+| [661](rules/661-670.md#rule-661) | Nobody says that a server is off, or that a plan is done, before the hosts were read |

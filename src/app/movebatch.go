@@ -1495,6 +1495,9 @@ func mbSyncSkipReason(vm *mbVM) string {
 	if vm.Leftover != nil {
 		return vm.Name + " does not sync while a VM named " + vm.Name + " is on the Hyper-V host, because it may run on the copies"
 	}
+	if mbDownNewMayRun(vm) {
+		return vm.Name + " does not sync until its Hyper-V host was read, because the new VM may run on the copies"
+	}
 	if mbOffline(vm) {
 		return vm.Name + " copies at its cutover"
 	}
