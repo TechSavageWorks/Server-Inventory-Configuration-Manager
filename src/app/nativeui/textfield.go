@@ -85,6 +85,12 @@ func NewTextField(placeholder string, onChange func(string)) *TextField {
 // It also forgets the undo history, so text replaced or cleared this way
 // (a secret after use) cannot come back with Ctrl+Z.
 func (f *TextField) SetValue(s string) {
+	if f.Value == s && string(f.runes) == s {
+		if s == "" || f.Password {
+			f.undo, f.redo = nil, nil // a secret stays forgotten
+		}
+		return // a refresh with the same text keeps the selection, as in a browser
+	}
 	f.Value = s
 	f.runes = []rune(s)
 	f.caret, f.anchor = len(f.runes), len(f.runes)
