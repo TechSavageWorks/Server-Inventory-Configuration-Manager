@@ -445,3 +445,16 @@ func TestRollbackSaysThatTheOldVMRanAgain(t *testing.T) {
 		t.Fatal("counted after a roll back")
 	}
 }
+
+// While a second try runs, the steps of the first one to do by hand are gone.
+func TestARunningRollbackAsksForNothingByHand(t *testing.T) {
+	rec := rbSample()
+	rec.State, rec.Finished, rec.Manual = rbStatePartial, time.Now(), []string{"Start it and check it answers."}
+	started := rbStarting(rec, rbOptions{Start: true}, "a.log", time.Now())
+	if len(started.Manual) != 0 || started.State != rbStateRunning || !started.Finished.IsZero() || len(started.Steps) == 0 {
+		t.Fatalf("%+v", started)
+	}
+	if len(rec.Manual) != 1 {
+		t.Fatal("the record itself changed")
+	}
+}
