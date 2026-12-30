@@ -8087,6 +8087,15 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#nwSnapshots').click();assert(await f.page.locator('#migrateDialog').isVisible());assert(!await f.page.locator('#migrateConfirmInput').isVisible());assert((await f.page.locator('#migrateConfirmTickLabel').textContent()).includes('every snapshot of 1 VM'));assert(await f.page.locator('#migrateConfirmButton').isDisabled());await f.page.locator('#migrateDialogCancel').click();
   f.vm.inventory.vms[1].snapshots=[];f.state.vmware.inventorySerial=2;
   await f.page.waitForFunction(()=>!document.querySelector('#nwSnapshots'),null,{timeout:15000});
+  // Review names the space kept free on the old side, which the copy waits for, and a virtual TPM (faults 256, 261).
+  {const GB=1073741824,ds=f.vm.inventory.datastores.find(d=>d.name==='DS-SSD-01'),was=ds.freeBytes,vm=f.vm.inventory.vms.find(v=>v.name==='APP01'),old={vtpm:vm.vtpm,firmware:vm.firmware},prod=f.state.production;
+   const list=()=>f.page.locator('#nwChecks').textContent();
+   f.state.production=Object.assign({},prod||{},{settings:{reservePercent:10,reserveGB:50,stopPercent:5,stopGB:20,growthPercent:10,growthMinGB:4,maxCopies:4,bandwidth:{}}});
+   ds.freeBytes=Math.round(ds.capacityBytes/10)+GB;vm.vtpm=true;vm.firmware='efi';f.state.vmware.inventorySerial=3;
+   await f.page.waitForFunction(()=>/for space on the old side: DS-SSD-01 has/.test(document.querySelector('#nwChecks').textContent)&&/APP01 has a virtual TPM, and the new VM gets a new one/.test(document.querySelector('#nwChecks').textContent),null,{timeout:15000}).catch(async()=>{throw new Error(await list());});
+   assert(await f.page.locator('#nwChecks [data-nw-spaceset]').first().isVisible());assert(await f.page.locator('#nwChecks [data-nw-bitlocker]').isVisible());
+   ds.freeBytes=was;Object.assign(vm,old);if(prod){f.state.production=prod;}else{delete f.state.production;}f.state.vmware.inventorySerial=4;
+   await f.page.waitForFunction(()=>!/old side|virtual TPM/.test(document.querySelector('#nwChecks').textContent),null,{timeout:15000});}
   {const t=await f.page.locator('.nw-summary').textContent();assert(t.includes('VM-Servers to Isolated VLAN 20'),t);assert(/Size on Hyper-V[^:]*: 8\.0 GB of memory, 2 processors/.test(t),'Review names a changed size: '+t);}
   assert(await f.page.locator('#nwPreflight').evaluate(d=>d.open),'the optional SQL and DC checks open for a VM named like a SQL Server');assert.equal(await f.page.locator('#nwPreflight [data-pf-vm]').first().getAttribute('data-pf-vm'),'vm-sql01','likely ones first');assert(await f.page.locator('#pfNwRun').isVisible());
   const name=await f.page.locator('#nwName').inputValue();assert(name.startsWith('Migration '));
