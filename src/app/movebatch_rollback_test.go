@@ -119,6 +119,7 @@ func TestRolledBackPlanVMShowsAndMigratesAgain(t *testing.T) {
 		t.Fatal("a rolled-back VM was made highly available")
 	}
 
+	*now = now.Add(time.Minute)
 	if err := runner.BeginRollbackAction(plan.ID, "vm-app01", true); err != nil {
 		t.Fatal(err)
 	}
@@ -128,6 +129,15 @@ func TestRolledBackPlanVMShowsAndMigratesAgain(t *testing.T) {
 	}
 	if got.State != mbReady || got.HyperVID != "" || !got.SyncNow || !got.Seeded {
 		t.Fatalf("vm %+v", got)
+	}
+	// Until the first sync the copies hold what the new VM wrote: no test,
+	// and nothing calls them in sync (lab fault 316).
+	if err := runner.StartTest(context.Background(), plan.ID, "vm-app01"); err == nil || !strings.Contains(err.Error(), "after its next sync") {
+		t.Fatalf("tested the new VM's own writes: %v", err)
+	}
+	plans, _, _ = runner.View()
+	if row := asPlanRow(plans[0], plans[0].VMs[0], *now); row.State != asBehind || asHas(row, asActTest) || !asHas(row, asActSync) || plans[0].Summary.Ready != 0 {
+		t.Fatalf("shown as in sync before its first sync: %+v %+v", row, plans[0].Summary)
 	}
 	if len(target.deleted) != 1 || target.deleted[0] != newID+"|app01" || len(target.rescanned) != 1 {
 		t.Fatalf("deleted %v rescanned %v", target.deleted, target.rescanned)

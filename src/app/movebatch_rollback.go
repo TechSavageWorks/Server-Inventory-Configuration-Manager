@@ -153,10 +153,34 @@ func (r *mbRunner) markRolledBackLocked(planName, newID, newName, host, message 
 				r.logFor(vm.Name, said+message)
 			}
 			_ = r.saveLocked()
+			if r.onRolledBack != nil {
+				go r.onRolledBack(mbHistoryMeta(plan, vm))
+			}
 			return true
 		}
 	}
 	return false
+}
+
+// mbHistoryMeta is what History keeps about a plan VM that was rolled back.
+func mbHistoryMeta(plan *mbPlan, vm *mbVM) mhMigrationMeta {
+	return mhMigrationMeta{ID: "plan:" + plan.ID + "|" + vm.ID, Kind: "plan", Name: vmNonEmpty(vm.Name, vm.ID), PlanID: plan.ID, PlanName: plan.Name, VMID: vm.ID, State: "rolled-back"}
+}
+
+// HeldRollbacks are the plan VMs that are rolled back now, for History: up
+// to 3.6.163 it kept calling them completed (lab fault 320).
+func (r *mbRunner) HeldRollbacks() []mhMigrationMeta {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []mhMigrationMeta
+	for _, plan := range r.plans {
+		for _, vm := range plan.VMs {
+			if mbRolledBackHeld(vm) {
+				out = append(out, mbHistoryMeta(plan, vm))
+			}
+		}
+	}
+	return out
 }
 
 // mbRollbackMarks says whether a rollback record belongs on a plan VM: a
