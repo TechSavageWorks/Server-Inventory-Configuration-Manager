@@ -41,12 +41,12 @@ func TestSetCutoverSaysWhatCouldStopIt(t *testing.T) {
 	if st := planTrackStates(&waits, &plan, nil); st[1] != trkWarn {
 		t.Error("the track does not warn", st)
 	}
-	if got := j.cutPausedText(rows); got != "Paused: APP01. A cutover at a set time does not start until you press Resume." {
+	if got := j.cutPausedText(rows); got != "Paused: APP01. Cut over now resumes it by itself. A cutover at a set time does not start until you press Resume." {
 		t.Error(got)
 	}
 	plan.Paused = true
 	set(plan)
-	if got := j.cutPausedText(rows); got != "Paused: the plan Wave 1. A cutover at a set time does not start until you press Resume." {
+	if got := j.cutPausedText(rows); got != "Paused: the plan Wave 1. Cut over now resumes it by itself. A cutover at a set time does not start until you press Resume." {
 		t.Error(got)
 	}
 	if got := j.CutSoon(now); got != "" {

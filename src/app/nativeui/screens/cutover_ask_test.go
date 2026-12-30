@@ -144,7 +144,7 @@ func TestNoCutoverRollbackOrDeleteWithoutTheBox(t *testing.T) {
 		for _, p := range api.posted() {
 			a, _ := p["action"].(string)
 			switch strings.ToLower(a) {
-			case "sync", "pause", "resume", "test", "endtest", "gatecheck", "testchecks", "cancelcutover", "placement", "checkgate", "verify", "run", "checkleftover", "checkoldvm", "diagnose", "findtest": // copies and checks only
+			case "sync", "pause", "resume", "test", "endtest", "gatecheck", "testchecks", "cancelcutover", "placement", "checkgate", "verify", "run", "checkleftover", "checkoldvm", "diagnose", "findtest", "cutoverspace": // copies and checks only
 			default:
 				t.Errorf("sent without the box: %v", p)
 			}

@@ -571,9 +571,11 @@ func (m *NewMigration) openCut() {
 			m.load(true)
 		}()
 	}
+	closed := false
+	d.OnClose = func() { closed = true }
 	closeFn = d.Open(m.ctx)
-	readCutNotes(m.api, m.post, ids, func(t []string) {
-		off, say.Text = t, text+" "+strings.Join(t, " ")
+	readCutNotes(m.api, m.post, ids, func() bool { return !closed }, func(t []string) {
+		off, say.Text = t, strings.TrimSpace(text+" "+strings.Join(t, " "))
 		m.relayout()
 	})
 	if needBox {

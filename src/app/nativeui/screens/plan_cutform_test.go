@@ -17,6 +17,7 @@ type planCutAPI struct {
 	mu    sync.Mutex
 	asked []string
 	sent  []map[string]any
+	space string
 }
 
 const planCutPlans = `{"plans":[{"id":"p1","name":"Head Office","vms":[
@@ -45,6 +46,10 @@ func (a *planCutAPI) Post(ctx context.Context, path string, body, out any) error
 		var m map[string]any
 		_ = json.Unmarshal(raw, &m)
 		a.mu.Lock()
+		if m["action"] == "cutoverSpace" {
+			defer a.mu.Unlock()
+			return json.Unmarshal([]byte(strings.Replace(`{"space":[]}`, "[]", cmpOr(a.space, "[]"), 1)), out)
+		}
 		a.sent = append(a.sent, m)
 		a.mu.Unlock()
 		return nil

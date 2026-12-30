@@ -77,9 +77,9 @@ func newDxAPI() *discAPI {
 func TestDirectoryAndExchange(t *testing.T) {
 	nativeuitest.LoadIcons(t)
 	api := newDxAPI()
-	// Before anything is read, the count under the pane says so as the page
-	// does, beside the list's own card.
-	if e := NewDirectory(api); e.count.Hidden || e.count.Text != "No sources yet." || !e.tiles.Hidden || e.list.Empty != "" || e.list.EmptyCard != nil {
+	// Before anything is read, the count under the pane says that the saved
+	// sources are being read, beside the list's own card.
+	if e := NewDirectory(api); e.count.Hidden || e.count.Text != "Reading the saved sources…" || !e.tiles.Hidden || e.list.Empty != "" || e.list.EmptyCard != nil {
 		t.Fatalf("empty count shown %q hidden=%v", e.count.Text, e.count.Hidden)
 	}
 	d := NewDirectory(api)

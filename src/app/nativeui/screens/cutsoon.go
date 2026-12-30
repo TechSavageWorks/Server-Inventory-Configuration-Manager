@@ -74,7 +74,7 @@ func (j *Jobs) cutPausedText(rows []JobRow) string {
 	if all = append(all, vms...); len(all) == 0 {
 		return ""
 	}
-	return "Paused: " + strings.Join(all, ", ") + ". A cutover at a set time does not start until you press Resume."
+	return "Paused: " + strings.Join(all, ", ") + ". Cut over now resumes " + themOrIt(len(all)) + " by itself. A cutover at a set time does not start until you press Resume."
 }
 
 // setMainButton makes b the window's blue button, or a plain one again

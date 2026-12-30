@@ -180,7 +180,7 @@ func (j *Jobs) openPlanCutover(x *ui.Ctx, rows []JobRow) *planCutWin {
 	for _, r := range rows {
 		ids = append(ids, r.VM)
 	}
-	readCutNotes(j.api, j.onUI, ids, func(t []string) {
+	readCutNotes(j.api, j.onUI, ids, func() bool { return !w.closed }, func(t []string) {
 		w.off = t
 		w.sync()
 	})

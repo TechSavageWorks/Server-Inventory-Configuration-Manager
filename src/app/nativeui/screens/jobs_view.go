@@ -1508,7 +1508,7 @@ func (j *Jobs) rowBody(r JobRow) ui.Widget {
 	}
 	cut := "Not scheduled"
 	switch {
-	case r.State == "cutover" && rpTime(r.CutOver) != "":
+	case (r.State == "cutover" || r.State == "rolledback" && rpTime(r.CutoverAt) == "") && rpTime(r.CutOver) != "":
 		cut = "Cut over " + FmtWhen(r.CutOver, j.Now(), false)
 	case r.State == "cutover":
 		cut = "Cut over"

@@ -42,6 +42,7 @@ func nicOff(network string, off bool, nets []NetMap) bool {
 // offPlan is what a cutover window reads of a migration plan: the networks
 // it keeps for its VMs, and which of them will be on none (rule 586).
 type offPlan struct {
+	ID       string   `json:"id"`
 	Server   string   `json:"server"`
 	Networks []NetMap `json:"networks"`
 	VMs      []struct {
@@ -257,8 +258,10 @@ func (v *NwInventory) tpmText(ids []string) string {
 
 // readCutNotes is vmCutNotes: it reads the plans, the inventory and the guest
 // account as they are now and gives say the sentences about the chosen VMs, on
-// the window's own thread; nothing when there is none.
-func readCutNotes(api API, onUI func(func()), ids []string, say func([]string)) {
+// the window's own thread; nothing when there is none. The new host's free
+// space follows, read again while open says that the window still is; without
+// open it is read once.
+func readCutNotes(api API, onUI func(func()), ids []string, open func() bool, say func([]string)) {
 	go func() {
 		ctx, c := context.WithTimeout(context.Background(), 30*time.Second)
 		defer c()
@@ -282,8 +285,23 @@ func readCutNotes(api API, onUI func(func()), ids []string, say func([]string)) 
 				fix = ""
 			}
 		}
-		if t := cutParas(inv.offNetworkText(st.Plans, ids), fix, wholeText(st.Plans, ids), inv.tpmText(ids)); len(t) > 0 {
+		t := cutParas(inv.offNetworkText(st.Plans, ids), fix, wholeText(st.Plans, ids), inv.tpmText(ids))
+		if len(t) > 0 {
 			onUI(func() { say(t) })
+		}
+		said := ""
+		for {
+			if now := readCutSpace(api, st.Plans, ids); now != said {
+				said = now
+				onUI(func() { say(cutParas(append(t[:len(t):len(t)], now)...)) })
+			}
+			if open == nil {
+				return
+			}
+			time.Sleep(cutSpaceEvery)
+			if !stillOpen(onUI, open) {
+				return
+			}
 		}
 	}()
 }
@@ -294,7 +312,8 @@ func (j *Jobs) cutNotesBox(ids []string) *ui.Box {
 	b := ui.VBox(12)
 	b.Hidden = true
 	if len(ids) > 0 {
-		readCutNotes(j.api, j.onUI, ids, func(t []string) {
+		readCutNotes(j.api, j.onUI, ids, nil, func(t []string) {
+			b.Children = nil
 			for _, p := range t {
 				b.Children = append(b.Children, formHelp(p))
 			}

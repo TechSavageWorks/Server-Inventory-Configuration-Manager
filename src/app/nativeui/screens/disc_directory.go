@@ -383,7 +383,7 @@ func NewDirectory(api API) *Directory {
 	d.pane.Fill = true // #dxBar > #dxPane fills the tool
 	d.pane.UsePage(&placePane{places: func() *Places { return d.Places }, key: "dx"}, true, d.relayout)
 	rowMenus{ctx: func() *ui.Ctx { return d.ctx }, list: d.list, pane: d.pane, named: true, def: regexp.MustCompile(`^(Read|Read again|Sign in and read)$`), more: func() []*ui.Button { return d.paneActs }}.attach()
-	d.count = inked(ui.Text("No sources yet.", 12.5, ui.WeightBold, ui.ToneText), "#1f2d3d")
+	d.count = inked(ui.Text("Reading the saved sources…", 12.5, ui.WeightBold, ui.ToneText), "#1f2d3d")
 	d.count.FzMin = 10.5
 	d.why = formHelp("")
 	foot := ui.HBox(10, d.count, d.why, ui.Spacer())
@@ -596,7 +596,7 @@ func (d *Directory) render() {
 	d.tiles.Hidden = !d.answered
 	if !d.answered {
 		d.list.Empty = ""
-		d.count.Text = "No sources yet."
+		d.count.Text = "Reading the saved sources…"
 	} else if len(d.rows) == 0 {
 		d.list.EmptyCard = d.nothingRead
 		d.list.Empty = "Nothing read yet. Read a domain, an Exchange organization or a Microsoft 365 tenant."

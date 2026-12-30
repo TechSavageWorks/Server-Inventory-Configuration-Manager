@@ -138,7 +138,7 @@ func TestNoFixText(t *testing.T) {
 		api := &noFixAPI{held: held}
 		q := make(uiThread, 8)
 		var got []string
-		readCutNotes(api, q.post, []string{"a"}, func(s []string) { got = s })
+		readCutNotes(api, q.post, []string{"a"}, nil, func(s []string) { got = s })
 		if held {
 			time.Sleep(50 * time.Millisecond)
 			if len(q) != 0 {
@@ -192,8 +192,8 @@ func TestSeveralServersCutoverSaysWhatIsOff(t *testing.T) {
 	j.openCutover(&u.Ctx, []JobRow{{Kind: "plan", Plan: "p1", VM: "a", Key: "a", Name: "APP01"}, {Kind: "plan", Plan: "p1", VM: "b", Key: "b", Name: "APP02", State: "paused"}})
 	win := func() ui.Widget { o := u.Overlays(); return o[len(o)-1].Widget }
 	q.drain(func() bool { return strings.Contains(hbTexts(win()), "APP01 won't be on a network after the cutover") })
-	if strings.Contains(hbTexts(win()), "Paused: ") {
-		t.Fatal("Cut over now says the set time waits")
+	if got := hbTexts(win()); !strings.Contains(got, "Paused: APP02. Cut over now resumes it by itself.") || strings.Contains(got, "A cutover at a set time") {
+		t.Fatal(got)
 	}
 	var pick func(w ui.Widget) bool
 	pick = func(w ui.Widget) bool {

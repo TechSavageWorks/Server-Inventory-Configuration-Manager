@@ -66,8 +66,17 @@ func TestMovedVMWithoutPlanRollBack(t *testing.T) {
 	for state, want := range map[string]bool{"partial": false, "ready": true} {
 		rec.State = state
 		w := openRBWindow(rbHost{ctx: &u.Ctx, api: &fakeAPI{}, after: func() *AfterCutover { return &AfterCutover{} }, confirmStyle: "tick", onUI: func(f func()) { f() }, relayout: func() {}, reload: func() {}, done: func(string) {}}, rec)
-		if got := strings.Contains(hbTexts(w.dlg), "Turn the new VM off if it has not shut down"); got != want {
+		if got := !w.turnOff.Hidden; got != want {
 			t.Error(state, got)
+		}
+		// It follows what is read while the window is open.
+		now := rec
+		now.State = map[string]string{"partial": "ready", "ready": "partial"}[state]
+		var a AfterCutover
+		a.Rollback.Records = []RBRecord{now}
+		w.news(&a)
+		if head := "will be shut down"; w.turnOff.Hidden != want || strings.Contains(w.head.Text, head) == want || strings.HasPrefix(w.about.Text, "Checks that the new VM is still off") != want {
+			t.Error(state, "to", now.State, w.head.Text, w.about.Text)
 		}
 	}
 }

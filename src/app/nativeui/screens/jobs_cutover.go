@@ -71,7 +71,7 @@ func (j *Jobs) openCutover(x *ui.Ctx, rows []JobRow) {
 	var off []string
 	net := formHelp("")
 	net.Hidden = true
-	sync := func() {}
+	sync, closed := func() {}, false
 	var planVMs []string
 	for _, r := range rows {
 		if r.Kind == "plan" {
@@ -79,7 +79,7 @@ func (j *Jobs) openCutover(x *ui.Ctx, rows []JobRow) {
 		}
 	}
 	if len(planVMs) > 0 {
-		readCutNotes(j.api, j.onUI, planVMs, func(t []string) { off = t; sync() })
+		readCutNotes(j.api, j.onUI, planVMs, func() bool { return !closed }, func(t []string) { off = t; sync() })
 	}
 	when := ui.NewSelect([]ui.Option{{Value: "now", Text: "Now"}, {Value: "at", Text: "At a time I choose"}}, "now", nil)
 	at := asWhen(ui.NewTextField("", nil))
@@ -100,6 +100,7 @@ func (j *Jobs) openCutover(x *ui.Ctx, rows []JobRow) {
 	run := ui.PrimaryButton("Cut over now", nil)
 	cancel := ui.SecondaryButton("Cancel", "", nil)
 	d := ui.NewDrawer("Cut over the selected servers", body, run, cancel).Center(520).KeepConfirm(tick, status)
+	d.OnClose = func() { closed = true }
 	var closeFn func()
 	start := func() (time.Time, bool) {
 		if when.Value == "at" {
@@ -132,11 +133,7 @@ func (j *Jobs) openCutover(x *ui.Ctx, rows []JobRow) {
 				preview.Children = append(preview.Children, line)
 			}
 		}
-		held := ""
-		if isAt {
-			held = pausedRowsText(rows)
-		}
-		net.Text = strings.Join(cutParas(append(off[:len(off):len(off)], held)...), " ")
+		net.Text = strings.Join(cutParas(append(off[:len(off):len(off)], pausedRowsText(rows, isAt, mins)...)...), " ")
 		net.Hidden = net.Text == ""
 		run.Text = "Cut over now"
 		if isAt {
@@ -213,23 +210,44 @@ func (j *Jobs) openCutover(x *ui.Ctx, rows []JobRow) {
 	closeFn = d.Open(x)
 }
 
-// pausedRowsText names the ticked plan VMs that a set time does not start
-// (asCutNotes, rule 581).
-func pausedRowsText(rows []JobRow) string {
-	var held []string
+// pausedRowsText names the ticked plan VMs that are paused: those that Cut
+// over now resumes by itself, and those that a set time does not start
+// (asCutNotes, rules 581 and 654). A later wave starts at a set time.
+func pausedRowsText(rows []JobRow, at bool, gap int) []string {
+	if len(rows) == 0 {
+		return nil
+	}
+	first := rows[0].Wave
 	for _, r := range rows {
-		if r.Kind == "plan" && r.State == "paused" {
-			held = append(held, r.Name)
+		if r.Wave < first {
+			first = r.Wave
 		}
 	}
-	if len(held) == 0 {
-		return ""
+	var now, later []string
+	for _, r := range rows {
+		switch {
+		case r.Kind != "plan" || r.State != "paused":
+		case at || gap > 0 && r.Wave > first:
+			later = append(later, r.Name)
+		default:
+			now = append(now, r.Name)
+		}
 	}
-	more := ""
-	if len(held) > 6 {
-		held, more = held[:6], fmt.Sprintf(" and %d more", len(held)-6)
+	var out []string
+	if len(now) > 0 {
+		out = append(out, "Paused: "+sixNames(now)+". Cut over now resumes "+themOrIt(len(now))+" by itself.")
 	}
-	return "Paused: " + strings.Join(held, ", ") + more + ". A cutover at a set time does not start until you press Resume."
+	if len(later) > 0 {
+		out = append(out, "Paused: "+sixNames(later)+". A cutover at a set time does not start until you press Resume.")
+	}
+	return out
+}
+
+func themOrIt(n int) string {
+	if n > 1 {
+		return "them"
+	}
+	return "it"
 }
 
 func keysOf(rows []JobRow) []string {

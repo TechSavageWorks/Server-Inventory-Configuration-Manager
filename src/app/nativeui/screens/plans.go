@@ -1620,7 +1620,7 @@ func (s *PlanSettings) togglePause() {
 		held, does = "are", "do"
 	}
 	s.confirm("Pause the whole plan "+p.Name, "Pause the whole plan",
-		fmt.Sprintf("Every VM of %s stops syncing. Its %s %s not start while the plan is paused, and one whose time passes starts as soon as the plan is resumed. To hold one VM only, use Pause on its row.", p.Name, plural(p.Cutovers, "scheduled cutover"), does),
+		fmt.Sprintf("Every VM of %s stops syncing. Its %s %s not start while the plan is paused, and one whose time passes waits until you choose Cut over now. To hold one VM only, use Pause on its row.", p.Name, plural(p.Cutovers, "scheduled cutover"), does),
 		fmt.Sprintf("I understand %s %s held while the plan is paused", plural(p.Cutovers, "scheduled cutover"), held),
 		map[string]any{"action": "pause", "id": p.ID, "confirm": p.Name}, nil)
 }

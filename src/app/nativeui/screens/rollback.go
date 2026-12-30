@@ -168,9 +168,12 @@ type RBWindow struct {
 	tick    *ui.ConfirmTick
 	dc      *ui.Checkbox
 	err     *ui.Label
-	user    *ui.TextField
-	pass    *ui.TextField
-	sayIn   *ui.Label
+	// head, about and turnOff follow whether the new VM is off.
+	head, about *ui.Label
+	turnOff     *ui.Checkbox
+	user        *ui.TextField
+	pass        *ui.TextField
+	sayIn       *ui.Label
 }
 
 func cfmSame(a, b string) bool {
@@ -252,14 +255,8 @@ func (j *Jobs) openRollback(id string) *RBWindow {
 // openRBWindow is rbOpenDialog for any screen.
 func openRBWindow(h rbHost, r RBRecord) *RBWindow {
 	w := &RBWindow{j: h, r: r, o: RBOptions{TurnOff: true, Reconnect: true, Start: true}}
-	newVM := "migrated VM will be shut down"
-	about := "Shuts down and disconnects the new VM first, then restores the original server's name and adapters only after the new VM is confirmed off."
-	if r.newOff() {
-		newVM = "the migrated VM is already off"
-		about = "Checks that the new VM is still off and disconnected, then finishes what the last try left undone on the original server."
-	}
-	banner := ui.VBox(4, ui.Text("Roll back to the original server — "+newVM, 13, ui.WeightBold, ui.ToneBad),
-		formHelp(about))
+	w.head, w.about = ui.Text("", 13, ui.WeightBold, ui.ToneBad), formHelp("")
+	banner := ui.VBox(4, w.head, w.about)
 	kids := []ui.Widget{&NoteBox{Node: ui.Node{Children: []ui.Widget{banner}}, Fill: ui.Hex("#fdeeee"), Line: ui.Hex("#f3c4bd"), Pad: ui.Insets{Top: 8, Right: 12, Bottom: 8, Left: 12}}}
 	if r.DataWarning != "" {
 		kids = append(kids, &NoteBox{Node: ui.Node{Children: []ui.Widget{formHelp(r.DataWarning)}}, Fill: ui.Hex("#fff9ea"), Line: ui.Hex("#f0cf8a"), Pad: ui.Insets{Top: 8, Right: 12, Bottom: 8, Left: 12}})
@@ -277,9 +274,8 @@ func openRBWindow(h rbHost, r RBRecord) *RBWindow {
 	w.steps = ui.VBox(4)
 	kids = append(kids, ui.Text("In this order:", 12.5, ui.WeightSemibold, ui.ToneText), w.steps)
 	opts := ui.VBox(6)
-	if !r.newOff() {
-		opts.Children = append(opts.Children, ui.NewCheckbox("Turn the new VM off if it has not shut down in 10 minutes", true, func(on bool) { w.o.TurnOff = on; w.sync() }))
-	}
+	w.turnOff = ui.NewCheckbox("Turn the new VM off if it has not shut down in 10 minutes", true, func(on bool) { w.o.TurnOff = on; w.sync() })
+	opts.Children = append(opts.Children, w.turnOff)
 	if r.Source.Kind == "vmware" {
 		opts.Children = append(opts.Children, ui.NewCheckbox("Put the original's network adapters back as they were", true, func(on bool) { w.o.Reconnect = on; w.sync() }))
 	}
@@ -330,6 +326,15 @@ func openRBWindow(h rbHost, r RBRecord) *RBWindow {
 
 // sync is rbSyncDialog.
 func (w *RBWindow) sync() {
+	// The new VM can turn out to be off while the window is open (rule 655).
+	newVM := "migrated VM will be shut down"
+	w.about.Text = "Shuts down and disconnects the new VM first, then restores the original server's name and adapters only after the new VM is confirmed off."
+	if w.r.newOff() {
+		newVM = "the migrated VM is already off"
+		w.about.Text = "Checks that the new VM is still off and disconnected, then finishes what the last try left undone on the original server."
+	}
+	w.head.Text = "Roll back to the original server — " + newVM
+	w.turnOff.Hidden = w.r.newOff()
 	var kids []ui.Widget
 	for i, s := range RBPlannedSteps(w.r, w.o) {
 		l := ui.Text(itoa(i+1)+". "+s, 12.5, ui.WeightNormal, ui.ToneText)
