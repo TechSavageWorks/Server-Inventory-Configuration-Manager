@@ -853,3 +853,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [671](rules/671-680.md#rule-671) | A server job's row says what is true now |
 | [672](rules/671-680.md#rule-672) | A continued cutover arms what was prepared, and an old server seen started again leads to the roll back |
 | [673](rules/671-680.md#rule-673) | Once the old server was confirmed off, any answer before the restart stops the cutover |
+| [674](rules/671-680.md#rule-674) | A press in Build Hyper-V hosts is never lost to a redraw or an open request |
