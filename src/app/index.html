@@ -38798,16 +38798,20 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // What the new VMs' own files can take: 2 GB each and their memory (rule 653).
   function nwCfgNeed(picked){return 2*1073741824*picked.length+picked.reduce(function(sum,vm){return sum+(Number(vm.memoryMb)||0);},0)*1048576;}
   // The drive of the disks takes the VMs' own files too when the host's default drive has no room for them.
-  function nwCfgBeside(root){var def=nwStorage().vmPath,at=def&&nwFreeFor(def),here=nwFreeFor(root+'\\'),picked=nwPickedVMs();return at&&here&&!nwSameVol(at,here)&&picked.length&&at.freeBytes<nwCfgNeed(picked)&&here.freeBytes>at.freeBytes?root+'\\Hyper-V\\VMs':'';}
+  function nwCfgBeside(root){var top=String(root).slice(0,2)+'\\',sub=nwFreeFor(root+'\\'),drv=vmArr(nwStorage().drives).filter(function(d){return String(d.path).toLowerCase()===top.toLowerCase();})[0];
+    // The default disk folder counts as a volume on this host: the VMs go beside it, not into it.
+    if(drv&&sub&&!sub.csv&&sub.totalBytes===drv.totalBytes){root=top.slice(0,2);}
+    var def=nwStorage().vmPath,at=def&&nwFreeFor(def),here=nwFreeFor(root+'\\'),picked=nwPickedVMs();return at&&here&&!nwSameVol(at,here)&&picked.length&&at.freeBytes<nwCfgNeed(picked)&&here.freeBytes>at.freeBytes?root+'\\Hyper-V\\VMs':'';}
   function nwFillDefaults(){
     // Fill the folders, cluster choice and network map once per target.
     var hvr=nwHvr();if(nwRemote()&&!hvr){return;}
-    var key=nw.source+'|'+nw.target+'|'+(vmInvKeyOf(vmInventory))+'|'+(hvr?String(hvr.host).toLowerCase():'');if(nw.filled===key){return;}
+    var key=nw.source+'|'+nw.target+'|'+(vmInvKeyOf(vmInventory))+'|'+(hvr?String(hvr.host).toLowerCase()+'|'+(hvr.serial||0):'');if(nw.filled===key){return;}
     // The VMs' own server read again is the same place too, whatever the time of the read (rule 620).
     var inv=vmInventory||{},place0=[nw.source,nw.target,inv.server||'',inv.serverType||'',nwRemote()?String(hvr.host).toLowerCase():''].join('|'),reread=!!nw.filled&&nw.filledPlace===place0;nw.filled=key;nw.filledPlace=place0;
     if(nw.target!=='here'&&!nwRemote()){return;}
+    // The key holds the number of the host's read, so a new read is looked at once it is there, never the old one again (lab, 3.6.157).
     // Read again of the same host, and a continued setup, fill only what nobody changed (rules 578, 620).
-    var draft=nw.refill==='draft|'+nw.target+'|'+(nwRemote()?String(hvr.host).toLowerCase():''),again=draft||reread||nw.refill===key,had=draft?null:nw.fill,mine={};nw.refill='';
+    var draft=nw.refill==='draft|'+nw.target+'|'+(nwRemote()?String(hvr.host).toLowerCase():''),again=draft||reread,had=draft?null:nw.fill,mine={};nw.refill='';
     if(again){['node','copyRoot','vmFolder','cluster'].forEach(function(k){if(!had||nw[k]!==had[k]){mine[k]=nw[k];}});}else{nw.net={};}
     if(hvr){var up=nwNodes().filter(function(n){return !n.state||n.state==='Up';});nw.node=(up.filter(function(n){return String(n.name).toLowerCase()===String(hvr.info.computer).toLowerCase();})[0]||up[0]||{name:''}).name;}
     var hs=nwStorage(),csv=vmArr(hs.volumes).filter(function(v){return v.csv;}).sort(function(a,b){return (b.freeBytes||0)-(a.freeBytes||0);})[0];
@@ -38817,8 +38821,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(mine.node&&!nwNodes().some(function(n){return n.name===mine.node;})){delete mine.node;}
     if(mine.cluster&&!hs.clustered){delete mine.cluster;}
     Object.keys(mine).forEach(function(k){nw[k]=mine[k];});
-    // An empty VM configuration folder is the host's default: a read that finds no room there fills it in beside the disks (Hyper-V lab, 3.6.155).
-    var fv=!nw.cluster&&!trimText(nw.vmFolder)&&nwFreeFor(nw.copyRoot);if(fv&&!fv.csv){nw.vmFolder=nw.fill.vmFolder=nwCfgBeside(String(fv.path).replace(/\\+$/,''));}
+    // The folder worked out above is beside the host's own disk folder. The person may have another drive for the disks, and an
+    // empty folder is the host's default, so it is worked out again for the drive that is shown now (lab, 3.6.155 and 3.6.157).
+    var fv=!nw.cluster&&!trimText(mine.vmFolder)&&nwFreeFor(nw.copyRoot);if(fv&&!fv.csv){nw.vmFolder=nw.fill.vmFolder=nwCfgBeside(String(fv.path).replace(/\\+$/,''));}
   }
   // A port group's VLAN as a new VM can have it: vCenter also answers None, a trunk or a range (rule 638).
   function nwNetVlan(net){var v=trimText(net.vlan);return /^\d{1,4}$/.test(v)&&Number(v)>0&&Number(v)<4095?String(Number(v)):'';}
@@ -40099,7 +40104,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       if(!host){vmSetStatus('nwHvStatus','Type the Hyper-V host or cluster name.',true);return;}
       if(user&&!pass.value){vmSetStatus('nwHvStatus','Type the password for '+user+', or choose your current sign-in.',true);pass.focus();return;}
       nw.hvHost=host;nw.hvUser=user;body={host:host,user:user,password:pass.value};pass.value='';}
-    vmPost('/api/hvremote/connect',body,'nwHvStatus',function(err){if(!err){if(reread&&nw.filled){nw.refill=nw.filled;}nw.filled='';vmMarkRunning('hvconnect','hvconnecting',(reread?'Reading':'Connecting to')+' Hyper-V host '+body.host+'.');renderNw();}});
+    vmPost('/api/hvremote/connect',body,'nwHvStatus',function(err){if(!err){if(!reread){nw.filled='';}vmMarkRunning('hvconnect','hvconnecting',(reread?'Reading':'Connecting to')+' Hyper-V host '+body.host+'.');renderNw();}});
   }
   // nwOtherWays lists the ways of moving that take this source but are not
   // offered for the chosen target, each with why (New migration's How,
