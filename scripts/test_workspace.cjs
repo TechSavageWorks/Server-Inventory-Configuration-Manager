@@ -7097,6 +7097,18 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(await f.page.locator('#rpUnGo').isHidden(),'nothing more to start');
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Replicate servers: Uninstall agent starts at a different account for a local sign-in, and Job details has no unstyled buttons',async()=>{const f=await fixture(browser);try{
+  f.state.computerName='CONSOLE';f.state.signedInAccount='CONSOLE\\Administrator';
+  Object.assign(f.repl,{agents:[{id:'ag1',name:'APP01',address:'192.0.2.20:44390',thumbprint:'3F:9A',os:'Windows',pushed:true,live:{reachable:true,version:'3.5.26',computer:'APP01',platform:'Windows',jobs:[],alerts:[]}}],summary:{agents:1,unreachable:0,jobs:0,healthy:0,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
+  await goTool(f,'replicate');await f.page.waitForFunction(()=>document.querySelector('[data-rp-uninstall="ag1"]'));
+  await viaTask(f,'[data-rp-uninstall="ag1"]');await f.page.waitForFunction(()=>!document.querySelector('#rpUnForm').classList.contains('hidden'));
+  assert(await f.page.locator('#rpUnSignInOther').isChecked(),'the other server does not know a local account of this computer');
+  assert(await f.page.locator('#rpUnPassword').isVisible(),'its password can be typed at once');
+  await f.page.locator('#rpUnSignInCurrent').check();assert(/local account of this computer/.test(await f.page.locator('#rpUnSignIn').textContent()),'the current sign-in says why it may be refused');
+  for(const id of ['vrReadiness','rdyCloseout']){assert.equal(await f.page.locator('#'+id).getAttribute('class'),'secondary-button',id);}
+  assert.equal(await f.page.locator('button.secondary,button.primary').count(),0,'no button without the look of the app');
+  assert.deepEqual(f.errors,[]);
+ }finally{await f.close();}});
  await check('Replication tab: Refresh disks drops a disk that is no longer attached, and USB and new disks start unticked',async()=>{const f=await fixture(browser);try{
   await goTool(f,'replicate');
   Object.assign(f.repl,{serial:1,agents:[{id:'ag1',name:'APP01',address:'app01.example.com:44390',thumbprint:'3F:9A',os:'Windows',live:{reachable:true,version:'3.5.25',computer:'APP01',platform:'Windows',jobs:[],alerts:[]}}],summary:{agents:1,unreachable:0,jobs:0,healthy:0,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
