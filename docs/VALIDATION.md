@@ -2,13 +2,21 @@
 
 This repository starts with 3.6.105. Links here and in the other notes to earlier releases, runs, commits, issues and pull requests lead to the repository before it and no longer open. Their numbers are kept as a record, and a number may now belong to something else.
 
+## 3.6.162 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.162](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.162) | [52822218089](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52822218089) | `921167188c5502e22274ad5df37445c6ebb1f8369e573ab7be1dff9cc73c379f` |
+
+3.6.162 was published 2026-12-30 at 19:30 UTC from commit `32268a2` (54,895,400 bytes). The update feed gave the version and the downloaded file had the checksum above. Uninstall agent was checked in the browser tests, not yet on a real server.
+
 ## 3.6.161 published verification
 
 | Version | Release run | SHA-256 |
 | --- | --- | --- |
 | [3.6.161](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.161) | [52811665936](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52811665936) | `7e17ab8b03eb749db70a7edc9ba752996bc896435348e67f10a9df0ac9d45fd8` |
 
-3.6.161 was published 2026-12-30 at 18:29 UTC from commit `4a7de77` (54,895,400 bytes). The update feed gave the version and the downloaded file had the checksum above. Not yet run on a real host when it was published: the reading order after a cutover that the app did not see end, and Check now for an old VM that did not answer (faults 306 and 309).
+3.6.161 was published 2026-12-30 at 18:29 UTC from commit `4a7de77` (54,895,400 bytes). The update feed gave the version and the downloaded file had the checksum above. The upgrade check of the published version passed. On real Hyper-V hosts an app closed during a cutover offered nothing that writes to the copies until both hosts were read (fault 306), and the words of fault 308 were right. Fault 305 was fixed in the plan but not in the Jobs list (3.6.163). Check now for an old VM that did not answer (fault 309) had not been run yet.
 
 ## 3.6.160 published verification
 

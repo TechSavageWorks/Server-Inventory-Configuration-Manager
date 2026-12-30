@@ -1492,11 +1492,8 @@ func mbSyncSkipReason(vm *mbVM) string {
 	if mbSeedRunning(vm) {
 		return vm.Name + " is starting from a restored copy; it syncs when that ends"
 	}
-	if vm.Leftover != nil {
-		return vm.Name + " does not sync while a VM named " + vm.Name + " is on the Hyper-V host, because it may run on the copies"
-	}
-	if mbDownNewMayRun(vm) {
-		return vm.Name + " does not sync until its Hyper-V host was read, because the new VM may run on the copies"
+	if why := mbCopiesInUse(vm); why != "" {
+		return vm.Name + " does not sync " + why
 	}
 	if mbOffline(vm) {
 		return vm.Name + " copies at its cutover"
@@ -2795,6 +2792,9 @@ func (r *mbRunner) StartTestAt(ctx context.Context, id, vmID string, point time.
 	case !vm.CutoverAt.IsZero():
 		r.mu.Unlock()
 		return errors.New(vm.Name + " is scheduled to cut over; cancel that first")
+	case mbCopiesInUse(vm) != "":
+		r.mu.Unlock()
+		return errors.New(vm.Name + " is not tested " + mbCopiesInUse(vm))
 	}
 	if !point.IsZero() {
 		found, ok := mbPointKnown(vm, point)

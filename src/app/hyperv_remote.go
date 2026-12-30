@@ -129,6 +129,18 @@ func hvRemotePlain(text string) string {
 	return ""
 }
 
+// hvReachDo is what to do after host could not be connected. Another account
+// is asked for only when Windows refused the account (rule 662).
+func hvReachDo(host, failed string) string {
+	lower := strings.ToLower(failed)
+	for _, refused := range []string{"access is denied", "access denied", "refused the account", "logon failure", "user name or password"} {
+		if strings.Contains(lower, refused) {
+			return "Connect to " + host + " with an account that is an administrator there, then try again"
+		}
+	}
+	return "Check that " + host + " is on and that this computer can reach it, then try again"
+}
+
 // hvRemoteSupport says whether a Hyper-V host of this build can receive a
 // moved VM, and what it offers.
 func hvRemoteSupport(info *hvRemoteInfo) (bool, string) {

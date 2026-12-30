@@ -54,7 +54,10 @@ func (f asFakeJobs) Client(id string) (replAgentAPI, error) {
 	return nil, errors.New("that agent is not listed")
 }
 
-type asFakePlans struct{ calls []string }
+type asFakePlans struct {
+	calls []string
+	skip  string
+}
 
 func (p *asFakePlans) SetPaused(id string, paused bool) error {
 	p.calls = append(p.calls, "paused "+id+" "+map[bool]string{true: "yes", false: "no"}[paused])
@@ -70,6 +73,9 @@ func (p *asFakePlans) ResumeCutover(id, vmID string) error {
 }
 func (p *asFakePlans) SyncRequest(id string, ids []string) (mbSyncAnswer, error) {
 	p.calls = append(p.calls, "sync "+id+" "+strings.Join(ids, ","))
+	if p.skip != "" {
+		return mbSyncAnswer{Skipped: []string{p.skip}}, nil
+	}
 	return mbSyncAnswer{Queued: len(ids)}, nil
 }
 func (p *asFakePlans) ScheduleCutover(id string, ids []string, at time.Time) error {
@@ -1058,5 +1064,18 @@ func TestAllServersTellsARefusedCutoverApart(t *testing.T) {
 	}
 	if got := row("the new VM was not created"); !strings.HasPrefix(got, "The cutover failed: the new VM") {
 		t.Errorf("got %q", got)
+	}
+}
+
+// A VM that is left out of a sync is not counted as started, except one
+// that copies already (rule 663).
+func TestASyncThatLeavesAVMOutIsNotStarted(t *testing.T) {
+	rows := []asRow{{Key: "k", Kind: asKindPlan, Plan: "p1", VM: "vm-1", Actions: []string{asActSync}}}
+	for skip, ok := range map[string]bool{"": true, "app01 is copying now": true, "app01 is paused; resume it to sync": false} {
+		runner := &asRunner{plans: &asFakePlans{skip: skip}}
+		r := runner.Run(context.Background(), asBulkRequest{Action: asActSync, Keys: []string{"k"}}, rows, nil)[0]
+		if r.OK != ok {
+			t.Errorf("%q: %+v", skip, r)
+		}
 	}
 }
