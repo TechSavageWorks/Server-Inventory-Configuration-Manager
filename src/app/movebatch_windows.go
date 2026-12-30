@@ -1255,13 +1255,13 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 			fail(http.StatusBadRequest, "Choose one VM.")
 			return
 		}
-		name := ""
+		name, host := "", ""
 		plans, _, _ := runner.View()
 		for _, p := range plans {
 			if p.ID == input.ID {
 				for _, v := range p.VMs {
 					if v.ID == input.VMIDs[0] {
-						name = v.Name
+						name, host = v.Name, p.Settings.RemoteHost
 					}
 				}
 			}
@@ -1269,6 +1269,14 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 		if name == "" || !strings.EqualFold(strings.TrimSpace(input.Confirm), name) {
 			fail(http.StatusBadRequest, "Confirm with the VM's name.")
 			return
+		}
+		// The new VM and the copies are on the plan's host, which may not be
+		// connected after a start (lab fault 301, rule 657).
+		if host != "" {
+			if reachErr := a.guestFixReach("The new VM of "+name, host); reachErr != nil {
+				writeUserError(response, http.StatusBadRequest, reachErr)
+				return
+			}
 		}
 		err = runner.BeginRollbackAction(input.ID, input.VMIDs[0], input.Action == "migrateAgain")
 	case "diagnose", "diagBootTest", "diagEndBootTest", "diagTurnOff", "diagNewIdentity", "diagSecureBoot", "diagStart":
