@@ -123,7 +123,7 @@ func TestLeftoverVMStopsTheCutoverAndCleanUpCutsOver(t *testing.T) {
 		t.Fatal("the cutover was retried by itself")
 	}
 
-	if err := runner.BeginLeftoverCleanup(plan.ID, "vm-app01"); err != nil {
+	if err := runner.BeginLeftoverCleanup(plan.ID, "vm-app01", false); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(5 * time.Second)
@@ -158,7 +158,7 @@ func TestLeftoverCleanUpNeverRemovesAnotherVM(t *testing.T) {
 	runner.target = target
 	plan, _ := runner.Create("Wave 1", "vc", mbSettings{StartAt: *now, SyncMinutes: 30, Concurrency: 2}, mbVMs("app01"))
 	runner.Sweep()
-	if err := runner.BeginLeftoverCleanup(plan.ID, "vm-app01"); err != nil {
+	if err := runner.BeginLeftoverCleanup(plan.ID, "vm-app01", false); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(5 * time.Second)
@@ -335,5 +335,77 @@ func TestNoSyncWhileANewVMMayRunOnTheCopies(t *testing.T) {
 			t.Fatalf("unchecked=%v: no sync after the host was clear", unchecked)
 		}
 		fake.mu.Unlock()
+	}
+}
+
+// Lab fault 276: the new VM had been used for a while, and Clean up and cut
+// over again removed it without a word about what was written in it.
+func TestCleanUpOfAVMThatRanNeedsAWord(t *testing.T) {
+	r, target, plan, _ := downRunner(t)
+	r.SetDown(plan.ID, "vm-APP", vmOldVMRead{PowerState: "poweredOff"}, "")
+	look := func(state string) mbVM {
+		t.Helper()
+		info := mbLOOurs("APP")
+		info.State = state
+		target.lmu.Lock()
+		target.info = info
+		target.lmu.Unlock()
+		if _, err := r.CheckLeftover(context.Background(), plan.ID, "vm-APP"); err != nil {
+			t.Fatal(err)
+		}
+		return downVM(t, r, plan.ID)
+	}
+	if vm := look("Off"); vm.Leftover.Ran || vm.Down.New != mbNewOff {
+		t.Fatalf("never seen on: %+v %+v", vm.Leftover, vm.Down)
+	}
+	// Whoever reads the host, the red box knows it too (fault 277).
+	if vm := look("Running"); !vm.Leftover.Ran || vm.Down.New != mbNewRuns {
+		t.Fatalf("on: %+v %+v", vm.Leftover, vm.Down)
+	}
+	if err := r.ResetCBT(plan.ID, []string{"vm-APP"}); err == nil || downVM(t, r, plan.ID).ResetCBT {
+		t.Fatalf("change tracking was reset under a VM that runs on the copies: %v", err)
+	}
+	if vm := look("Off"); !vm.Leftover.Ran || !vm.Leftover.CanClean {
+		t.Fatalf("off again: %+v", vm.Leftover)
+	}
+	if err := r.BeginLeftoverCleanup(plan.ID, "vm-APP", false); err == nil || !strings.Contains(err.Error(), "would be lost") {
+		t.Fatalf("removed without a word: %v", err)
+	}
+	if err := r.BeginLeftoverCleanup(plan.ID, "vm-APP", true); err != nil {
+		t.Fatal(err)
+	}
+	mbWaitIdle(r)
+	for i := 0; i < 200 && mbLeftoverBusy(ptrVM(downVM(t, r, plan.ID))); i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	target.lmu.Lock()
+	gone := !target.info.Found
+	target.lmu.Unlock()
+	if !gone {
+		t.Fatal("a confirmed clean-up did not remove the VM")
+	}
+}
+
+func ptrVM(vm mbVM) *mbVM { return &vm }
+
+// Lab fault 275: "was not created" stood there while the VM ran.
+func TestCreateFailureFollowsWhatTheHostShows(t *testing.T) {
+	ours, unread := &mbLeftover{Ours: true}, &mbLeftover{Unread: true}
+	text := mbCreateFailedText("the network name is no longer available", nil, false)
+	if strings.Contains(text, "was not created") || strings.Contains(text, "Start the source VM") || !strings.Contains(text, "not known whether") {
+		t.Fatal(text)
+	}
+	if got := mbCreateFailedNow(text, ours, true); !strings.Contains(got, "was made but not finished: the network name") {
+		t.Fatal(got)
+	}
+	none := mbCreateFailedNow(text, nil, true)
+	if !strings.Contains(none, "was not created: the network name is no longer available. Start the source VM again") {
+		t.Fatal(none)
+	}
+	if got := mbCreateFailedNow(none, unread, true); got != text {
+		t.Fatal(got)
+	}
+	if got := mbCreateFailedNow("other", nil, true); got != "other" {
+		t.Fatal(got)
 	}
 }

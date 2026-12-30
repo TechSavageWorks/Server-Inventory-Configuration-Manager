@@ -175,9 +175,18 @@ func vmOwnerResolve(ctx context.Context, name string, candidates []string, run f
 		}
 	}
 	if result.Answered == 0 && len(result.Failures) > 0 {
+		say, do := "This computer could not reach any Hyper-V host to find where "+name+" runs", "Check that the Hyper-V hosts are on and that this computer can reach them, then try again"
+		if len(result.Failures) == 1 {
+			// Only one was asked: name it.
+			host := strings.SplitN(result.Failures[0], ":", 2)[0]
+			say, do = "This computer could not reach "+host+", where "+name+" was last", "Check that "+host+" is on and that this computer can reach it, then try again"
+			if host == "this computer" {
+				say, do = "Hyper-V on this computer could not be read to find "+name, "Check that Hyper-V runs on this computer, then try again"
+			}
+		}
 		return result, &userMsg{
-			Say:     "This computer could not reach any Hyper-V host to find where " + name + " runs",
-			Do:      "Check that the Hyper-V hosts are on and that this computer can reach them, then try again",
+			Say:     say,
+			Do:      do,
 			Details: strings.Join(result.Failures, "\n"),
 		}
 	}

@@ -254,6 +254,8 @@ type mbVM struct {
 	// CutoverFailed is when the last cutover failed; cleared by the next
 	// successful round or cutover.
 	CutoverFailed time.Time `json:"cutoverFailed,omitempty"`
+	// newSince is when a new VM taken over later first ran (AdoptLeftover).
+	newSince time.Time
 	// NeedsYou is the failed cutover's part and findings in the shared
 	// model (rule 299): the final copy or its check did not pass, so it is
 	// shown with Retry this part (Cut over again) and Roll back. A disk
@@ -2328,10 +2330,10 @@ func (r *mbRunner) run(ctx context.Context, item mbWork) {
 				createEnd = r.now()
 				if err != nil {
 					createErr := err
-					err = errors.New("the disks are copied and the source VM is shut down, but the new VM was not created: " + err.Error() + ". Start the source VM again to go back, or fix the cause and cut over again")
 					// A VM made part way is offered Clean up and cut over
 					// again, and says it was this cutover's, with the reason.
 					leftover, leftoverChecked = findLeftover()
+					err = errors.New(mbCreateFailedText(createErr.Error(), leftover, leftoverChecked))
 					mbLeftoverFromThisCutover(leftover, createErr)
 				}
 			}
@@ -2456,6 +2458,7 @@ func (r *mbRunner) run(ctx context.Context, item mbWork) {
 		histErr = strings.TrimSpace(leftover.Why + " " + leftover.Detail)
 		// Nothing was changed: not a failure, and never retried by itself.
 		vm.State, vm.Error, vm.CutoverAt, vm.CutoverPoint = mbReadyOrWaiting(vm), "", time.Time{}, time.Time{}
+		mbLeftoverRan(vm.Leftover, leftover)
 		vm.Leftover = leftover
 		mbMarkAdoptable(vm, leftover)
 		r.logFor(vm.Name, "The cutover did not start: "+leftover.Why+" "+leftover.Detail)
@@ -2508,6 +2511,7 @@ func (r *mbRunner) run(ctx context.Context, item mbWork) {
 			}
 			vm.NeedsYou = mbCutoverNeedsYou(vm.Name, err, roundStart, roundEnd, createTried, result, finished)
 			if leftoverChecked {
+				mbLeftoverRan(vm.Leftover, leftover)
 				vm.Leftover = leftover
 				mbMarkAdoptable(vm, leftover)
 			} else if createTried {

@@ -61,7 +61,11 @@ func (a *application) rbStoreLocked() *rbStore {
 	if !a.rollback.loaded {
 		a.rollback.loaded = true
 		for _, rec := range a.rollback.store.RecoverInterrupted() {
-			go a.rbWatchAnswer(rec)
+			if rbUnsure(rec) {
+				go a.rbWatchNew(rec)
+			} else {
+				go a.rbWatchAnswer(rec)
+			}
 		}
 		list, err := a.rollback.store.List()
 		if err != nil {
@@ -151,6 +155,29 @@ func (a *application) recordVMCutover(vm vmMachine, hyperVID, node, plan, adapte
 }
 
 // handleRollback serves /api/rollback/run and /api/rollback/stop.
+// rbSetNewSince records when a new VM first ran, for the words about the data
+// a roll back leaves behind.
+func (a *application) rbSetNewSince(hyperVID string, since time.Time) {
+	if since.IsZero() || hyperVID == "" {
+		return
+	}
+	a.mu.Lock()
+	store := a.rbStoreLocked()
+	id, at := "", time.Time{}
+	for _, rec := range a.rollback.list {
+		if strings.EqualFold(rec.New.ID, hyperVID) && rec.CutoverAt.After(at) {
+			id, at = rec.ID, rec.CutoverAt
+		}
+	}
+	a.mu.Unlock()
+	if id == "" {
+		return
+	}
+	if _, err := store.Update(id, func(r *rbRecord) error { r.NewSince = since; return nil }); err == nil {
+		a.rbRefresh()
+	}
+}
+
 func (a *application) handleRollback(response http.ResponseWriter, request *http.Request) {
 	if !a.requireAuthorization(response, request) {
 		return
@@ -170,6 +197,31 @@ func (a *application) handleRollback(response http.ResponseWriter, request *http
 			a.rollback.cancel()
 		}
 		a.mu.Unlock()
+		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
+	case "/check":
+		// Reads the new VM of a roll back that could not (rule 648).
+		var input struct {
+			ID string `json:"id"`
+		}
+		if !decodeVMwareRequest(response, request, &input) {
+			return
+		}
+		a.mu.Lock()
+		a.rbStoreLocked()
+		var rec *rbRecord
+		for index := range a.rollback.list {
+			if a.rollback.list[index].ID == input.ID && rbUnsure(a.rollback.list[index]) {
+				copied := a.rollback.list[index]
+				rec = &copied
+			}
+		}
+		a.mu.Unlock()
+		if rec != nil {
+			if _, err := a.rbSettle(rec); err != nil {
+				fail(http.StatusBadGateway, "The new VM still can't be read: "+rbReason(err)+".")
+				return
+			}
+		}
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
 	case "/run":
 		var input struct {
@@ -262,16 +314,18 @@ func (a *application) handleRollback(response http.ResponseWriter, request *http
 			if watch {
 				ended.Message = rbAnswerMessage(ended.Message, rbAnswerStarting)
 			}
-			if started.New.Kind == "hyperv" && ended.State == rbStateFailed {
+			unsure := rbUnsure(ended)
+			if unsure {
+				// The new VM may be off as ordered: nothing touches it until
+				// its host was read (rbWatchNew).
+			} else if started.New.Kind == "hyperv" && ended.State == rbStateFailed {
 				a.fixups.Release(started.New.ID, true)
 			} else if started.New.Kind == "hyperv" {
 				a.cutovers.RolledBack(started.New.ID)
 			}
 			if ended.State == rbStateDone && ended.New.Kind == "hyperv" && ended.New.ID != "" {
-				// The new VM is off: its first-start checkpoint is applied,
-				// then removed, so nothing is left behind on it. That takes
-				// minutes, so the finished roll back is saved first: closing
-				// the application now doesn't turn it into a failed one.
+				// The new VM is off and stays as it is, with its checkpoint
+				// and everything written on it (rule 649).
 				ended.LogPath = logPath
 				store.Update(ended.ID, func(r *rbRecord) error { *r = ended; return nil })
 				a.rbRefresh()
@@ -312,6 +366,9 @@ func (a *application) handleRollback(response http.ResponseWriter, request *http
 			a.rbRefresh()
 			if watch {
 				go a.rbWatchAnswer(ended)
+			}
+			if unsure {
+				go a.rbWatchNew(ended)
 			}
 		}()
 		writeJSON(response, http.StatusAccepted, map[string]any{"ok": true})
@@ -600,6 +657,54 @@ func (a *application) rbWatchAnswer(rec rbRecord) {
 		a.rbRefresh()
 		return true
 	})
+}
+
+// rbSettle reads the new VM of a roll back that could not, and puts what its
+// host shows on the roll back and in its plan. It says whether nothing is left
+// to read; the error is why the host could not be read.
+func (a *application) rbSettle(rec *rbRecord) (bool, error) {
+	a.mu.Lock()
+	store := a.rbStoreLocked()
+	open := false
+	for _, r := range a.rollback.list {
+		open = open || r.ID == rec.ID && rbUnsure(r) && r.Finished.Equal(rec.Finished)
+	}
+	a.mu.Unlock()
+	if !open {
+		return true, nil
+	}
+	read := *rec
+	state, err := rbReadNew(&rbWindowsOps{a: a}, &read)
+	if err != nil {
+		return false, err
+	}
+	saved, err := store.Update(rec.ID, func(r *rbRecord) error { return rbSettleNew(r, rec, state) })
+	if err != nil {
+		return true, nil // A newer roll back has its own end.
+	}
+	if saved.New.Kind == "hyperv" {
+		if state == "off" {
+			a.cutovers.RolledBack(saved.New.ID)
+		} else {
+			a.fixups.Release(saved.New.ID, true)
+		}
+	}
+	a.vmwareLogFor(saved.Name, "Roll back %s: %s", saved.Name, saved.Message)
+	if mbRollbackMarks(saved) {
+		if runner, _ := a.mbRunner(); runner != nil && runner.MarkRolledBack(saved.Plan, saved.New.ID, saved.New.Name, saved.New.Host, saved.Message, true, time.Now()) {
+			a.vmwareLogFor(saved.Name, "Roll back %s: %s", saved.Name, rbPlanLogLine(saved))
+		}
+	}
+	a.rbRefresh()
+	return true, nil
+}
+
+// rbWatchNew reads the new VM again until its host answers.
+func (a *application) rbWatchNew(rec rbRecord) {
+	if rec.New.Kind == "hyperv" {
+		a.fixups.Hold(rec.New.ID)
+	}
+	rbWatchNew(rec.Finished, func() bool { done, _ := a.rbSettle(&rec); return done }, time.Sleep, time.Now)
 }
 
 func (o *rbWindowsOps) StartSource(ctx context.Context, rec *rbRecord, log func(string)) error {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -143,8 +144,57 @@ func TestCheckpointRemovalWaitsForRoleChecksAndIgnoresAnEarlierFixup(t *testing.
 	if mode, _ := tcJudgeReady(tcReadyInput{Record: r, Fix: stale, Now: now}); mode != tcModeRunning {
 		t.Fatal("a fix-up older than the checkpoint must not hold it forever")
 	}
-	if mode, _ := tcJudgeReady(tcReadyInput{Record: r, Fix: stale, RolledBack: true, Now: now}); mode != tcModeRollback {
-		t.Fatal("a rolled-back VM's checkpoint is applied and removed")
+	if mode, _ := tcJudgeReady(tcReadyInput{Record: r, Fix: stale, RolledBack: true, Now: now}); mode != "" {
+		t.Fatal("going back to a rolled back VM's checkpoint deletes what was written on it")
+	}
+}
+
+// A finished roll back went back to the kept checkpoint, at once or in the
+// next sweep, and deleted every file written on the new VM (fault 282).
+func TestRollBackKeepsWhatWasWrittenOnTheNewVM(t *testing.T) {
+	now := time.Now()
+	r := tcRecord{ID: "c1", VM: "APP01", HyperVID: "id", CheckpointID: "cp", Name: tcFirstStartName, Created: now.Add(-9 * 24 * time.Hour), State: tcStateKept}
+	for _, fix := range []*guestFixStatus{nil, {VM: "APP01", State: guestFixDone, Started: now}, {VM: "APP01", State: guestFixFailed, Started: now}} {
+		mode, hold := tcJudgeReady(tcReadyInput{Record: r, Fix: fix, RolledBack: true, Now: now})
+		if mode != "" || hold != tcHoldRolledBack {
+			t.Fatalf("%q %q", mode, hold)
+		}
+	}
+	// It is no old checkpoint that somebody is told to remove.
+	r.Hold = tcHoldRolledBack
+	store := &tcStore{}
+	store.decorateLocked(&r, now)
+	if r.Old {
+		t.Error("the warning about old checkpoints")
+	}
+	res := tcJudgeScan([]tcScanAnswer{{Computer: "HV02", Listed: true, All: []string{"id"}, VMs: []tcScanVM{{ID: "id", Name: "APP01", Checkpoints: []tcScanCp{{ID: "cp", Name: tcFirstStartName, Created: r.Created.Format(time.RFC3339)}}}}}}, nil, []tcRecord{r}, map[string]string{"id": "APP01"}, now, 24)
+	if len(res.View.Findings) != 1 || res.View.Findings[0].Note != tcHoldRolledBack || res.View.Findings[0].Old {
+		t.Errorf("%+v", res.View.Findings)
+	}
+	body := func(file, name string) string {
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(raw)
+		at := strings.Index(text, name)
+		if at < 0 {
+			t.Fatalf("%s is not in %s", name, file)
+		}
+		text = text[at:]
+		if end := strings.Index(text, "\n}"); end > 0 {
+			text = text[:end]
+		}
+		return text
+	}
+	if text := body("tcheckpoint_windows.go", ") tcAfterRollback("); strings.Contains(text, "tcRemove(") {
+		t.Error("a roll back changes the new VM's checkpoint")
+	}
+	if text := body("tcheckpoint_windows.go", ") removeDueCheckpoints("); strings.Contains(text, "tcModeRollback") {
+		t.Error("the sweep goes back to a checkpoint")
+	}
+	if text := body("movebatch_rollback_windows.go", ") DeleteNewVM("); !strings.Contains(text, "tcBeforeDelete(") || strings.Index(text, "tcBeforeDelete(") > strings.Index(text, "mbRBDeleteScript(") {
+		t.Error("the copies are not turned back before the VM is deleted")
 	}
 }
 

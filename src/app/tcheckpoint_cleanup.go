@@ -36,18 +36,23 @@ type tcReadyInput struct {
 // Modes of a removal.
 const (
 	tcModeRunning  = "running"  // the VM runs with Windows answering; merged live
-	tcModeRollback = "rollback" // the VM was rolled back; applied, then removed while off
+	tcModeRollback = "rollback" // Migrate again or Delete the new VM; applied, then removed while off
 )
+
+// tcHoldRolledBack: what was written on a rolled back VM is in the files of
+// its checkpoint. Going back to the checkpoint deletes that, so only the two
+// actions that say so do it (rule 649).
+const tcHoldRolledBack = "Kept with the rolled back VM, together with everything written on it. Migrate again or Delete the new VM removes both."
 
 // tcJudgeReady says whether a kept checkpoint may be removed now, how, and
 // when not, why it waits (shown on the VM's row).
 func tcJudgeReady(in tcReadyInput) (mode, hold string) {
 	r := in.Record
 	if in.HalfBack {
-		return "", "The roll back is not finished: the old VM does not run yet. Removed once Roll back has started it."
+		return "", "The roll back is not finished: the old VM does not run yet. The checkpoint stays as it is."
 	}
 	if in.RolledBack {
-		return tcModeRollback, ""
+		return "", tcHoldRolledBack
 	}
 	fix := in.Fix
 	// A fix-up that started before this checkpoint belongs to an earlier
@@ -270,14 +275,17 @@ func tcJudgeScan(answers []tcScanAnswer, errs map[string]string, records []tcRec
 					if cp.Name == tcFixupName || cp.Name == tcOldFixupName {
 						why = "fix-up"
 					}
-					res.Adopt = append(res.Adopt, tcRecord{VM: firstNonEmpty(vm.Name, name), HyperVID: vm.ID, Host: answer.Computer, CheckpointID: cp.ID, Name: cp.Name, Why: why, Created: f.Created, Note: "Found on the VM; no record named it."})
+					res.Adopt = append(res.Adopt, tcRecord{VM: firstNonEmpty(vm.Name, name), HyperVID: vm.ID, Host: answer.Computer, CheckpointID: cp.ID, Name: cp.Name, Why: why, Created: f.Created, Note: "Found on the VM and recorded here."})
 					f.Owned = true
 				}
+				rolledBack := f.Owned && byCp[strings.ToLower(cp.ID)].Hold == tcHoldRolledBack
 				age := ""
 				if !f.Created.IsZero() {
 					age = " for " + tcAge(now.Sub(f.Created))
 				}
 				switch {
+				case rolledBack:
+					f.Old, f.Status, f.Note = false, hvCheckWarn, tcHoldRolledBack
 				case f.Owned && f.Old:
 					f.Status = hvCheckFail
 					f.Note = "Made by this application and kept" + age + ". It is now a data-loss risk if applied, and it blocks application-aware backups. Remove it."

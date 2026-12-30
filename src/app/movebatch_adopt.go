@@ -101,7 +101,15 @@ func (r *mbRunner) AdoptLeftover(ctx context.Context, id, vmID string) error {
 		return errors.New(why)
 	}
 	now := r.now().UTC()
-	reason := vm.Leftover.CreateError
+	reason := ""
+	if why := strings.TrimSuffix(vm.Leftover.CreateError, "."); why != "" {
+		reason = " Its cutover had stopped: " + why + "."
+	}
+	// The new VM may have run long before this: its data counts from there.
+	since := time.Time{}
+	if running || vm.Leftover.Ran {
+		since = vm.CutoverFailed
+	}
 	vm.State, vm.HyperVID, vm.CutOver, vm.CutoverAt, vm.Failures = mbDone, want, now, time.Time{}, 0
 	vm.Leftover, vm.CutoverFailed, vm.Error, vm.CutoverPoint = nil, time.Time{}, "", time.Time{}
 	vm.Down = nil
@@ -120,8 +128,9 @@ func (r *mbRunner) AdoptLeftover(ctx context.Context, id, vmID string) error {
 	}
 	_ = r.saveLocked()
 	planCopy, vmCopy = *plan, *vm
+	vmCopy.newSince = since
 	r.mu.Unlock()
-	r.logFor(vmCopy.Name, "The cutover's new VM "+want+" is used as the new VM on "+where+" (it had failed to finish: "+reason+").")
+	r.logFor(vmCopy.Name, "The cutover's new VM "+want+" is used as the new VM on "+where+"."+reason)
 	r.record(vmCopy.Name, planCopy.Name, vmActionDone, "Used the VM the cutover made as the new VM.")
 	if after, ok := r.target.(mbAdoptTarget); ok {
 		go func() {
