@@ -390,7 +390,12 @@ func (j *Jobs) withWaiting(r JobRow, list []paneTask) []paneTask {
 	var label string
 	var run func()
 	if _, v := j.planVM(r); v != nil {
-		label, run = j.planFix(r)
+		if label, run = j.planFix(r); v.State == "done" && !v.isRolledBack() {
+			if rb := j.after.rbFor(v.Name); rbUnsure(rb) {
+				id := rb.ID
+				label, run = againText, func() { j.openRollback(id) }
+			}
+		}
 	} else {
 		r.PlanHint = ""
 		label, run = j.rowFix(r)
@@ -400,7 +405,7 @@ func (j *Jobs) withWaiting(r JobRow, list []paneTask) []paneTask {
 	}
 	out := []paneTask{{Task: &ui.Task{Text: label, OnClick: run}, group: nextStep, order: -1, strong: true}}
 	for _, p := range list {
-		if !strings.EqualFold(p.Text, label) {
+		if !strings.EqualFold(p.Text, label) && (label != againText || p.Text != "Roll back…") {
 			out = append(out, p)
 		}
 	}

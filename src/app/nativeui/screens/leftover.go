@@ -99,7 +99,11 @@ func CleanupText(name string, lo Leftover) (paras []string, understand string) {
 	}
 	understand = "I understand the unfinished VM " + name + left + " is removed and " + name + " is shut down and cut over now"
 	if lo.Ran {
-		paras = append([]string{cfmForce, cfmAlert + "The new VM " + name + " has run" + host + ". Everything written in it since it started (files, database changes, mail) is lost for good. To keep it, use this VM and finish the cutover instead."}, paras...)
+		keep := "If you need any of it, copy it out of the VM first."
+		if lo.Adoptable {
+			keep = "To keep it, use this VM and finish the cutover instead."
+		}
+		paras = append([]string{cfmForce, cfmAlert + "The new VM " + name + " has run" + host + ". Everything written in it since it started (files, database changes, mail) is lost for good. " + keep}, paras...)
 		understand = "I understand that everything written in the new VM " + name + " since it started is lost, and " + name + " is cut over again now"
 	}
 	return

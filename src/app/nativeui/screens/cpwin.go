@@ -64,7 +64,10 @@ const tcHalfHold = "roll back is not finished"
 // tcOfRolledBack: the checkpoint of a rolled back VM holds what was written
 // on it. Going back would delete that and start the VM beside the old one
 // (rule 649).
-func tcOfRolledBack(c Checkpoint) bool {
+func (a *AfterCutover) tcOfRolledBack(c Checkpoint) bool {
+	if r := a.rbFor(c.VM); r != nil && (r.State == "partial" || rbUnsure(r)) {
+		return true
+	}
 	return strings.HasPrefix(c.Hold, "Kept with the rolled back VM") || strings.Contains(c.Hold, tcHalfHold)
 }
 
@@ -345,11 +348,15 @@ func (w *CpWindow) render() {
 		}
 		var act ui.Widget
 		if c.Busy == "" {
-			b := ui.SecondaryButton("Remove…", "", func() { w.j.tcRemoveAsk(c) })
-			if c.Old {
-				b.Kind = ui.BtnPrimary
+			if w.j.after.tcOfRolledBack(c) {
+				act = ui.HBox(0, ui.Spacer()) // it stays with the rolled back VM
+			} else {
+				b := ui.SecondaryButton("Remove…", "", func() { w.j.tcRemoveAsk(c) })
+				if c.Old {
+					b.Kind = ui.BtnPrimary
+				}
+				act = ui.HBox(0, b, ui.Spacer())
 			}
-			act = ui.HBox(0, b, ui.Spacer())
 		} else if c.Busy == "removing" {
 			act = ui.HBox(0, ui.Spacer())
 		} else {

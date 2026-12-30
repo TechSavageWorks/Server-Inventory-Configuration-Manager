@@ -982,8 +982,9 @@ func (c *acCtx) items() []*acItem {
 		if it != nil {
 			// After a roll back nothing has to be done on the new VM.
 			it.plain = it.plain || it.key == "fixup" && c.v.isRolledBack()
-			// Nothing is offered on one that is being rolled back (rule 602).
-			if c.rollingBack() {
+			// Nothing is offered on one that is being rolled back (rule 602),
+			// or whose roll back did not finish: Roll back again comes first.
+			if c.offersNothing() {
 				it.action, it.second, it.mark = nil, nil, false
 			}
 			out = append(out, it)
@@ -994,6 +995,10 @@ func (c *acCtx) items() []*acItem {
 
 // rollingBack says whether the new VM's roll back runs now.
 func (c *acCtx) rollingBack() bool { return c.j != nil && c.j.after.rollingBack(c.name) }
+
+func (c *acCtx) offersNothing() bool {
+	return c.rollingBack() || c.j != nil && rbUnsure(c.j.after.rbFor(c.name))
+}
 
 func (a *AfterCutover) rollingBack(name string) bool {
 	rb := a.rbFor(name)
@@ -1107,7 +1112,7 @@ func (j *Jobs) acPanelOf(c *acCtx) ui.Widget {
 			}
 			btns = append(btns, b)
 		}
-		if i.key == "fixup" && i.state == "fail" && !c.rollingBack() {
+		if i.key == "fixup" && i.state == "fail" && !c.offersNothing() {
 			b := ui.SecondaryButton("Mark as fixed up", "", func() { j.fxMarkAsk(c.name, c.hyperVID, c.host) })
 			b.Tooltip = "Records that you finished the fix-up of " + c.name + " yourself. Nothing is changed on the VM."
 			btns = append(btns, b)
@@ -1299,7 +1304,7 @@ func (j *Jobs) acDetailParts(c *acCtx) []ui.Widget {
 	}
 	more := ui.HBox(8)
 	more.Wrap, more.RowGap = true, 6
-	if !c.rollingBack() && !(c.fx != nil && c.fx.RolledBack) && c.hyperVID != "" && (c.fx == nil || c.fx.State == "failed" || c.fx.State == "skipped" || c.fx.State == "warning") {
+	if !c.offersNothing() && !(c.fx != nil && c.fx.RolledBack) && c.hyperVID != "" && (c.fx == nil || c.fx.State == "failed" || c.fx.State == "skipped" || c.fx.State == "warning") {
 		more.Children = append(more.Children, j.acButton(&acAction{label: "Fix up now", key: "fixup-run|" + c.name, title: "Uses the guest account held here (Prepare and fix up asks for one)",
 			fn: func() {
 				j.postThen("/api/vmware/guest-auto/run", map[string]any{"vm": c.name, "hyperVId": c.hyperVID, "host": c.host})
@@ -1317,7 +1322,7 @@ func (j *Jobs) acDetailParts(c *acCtx) []ui.Widget {
 			j.OpenGuest(name, host)
 		}))
 	}
-	if !c.rollingBack() && (c.fx == nil || !c.fx.RolledBack && c.fx.State != "done" && c.fx.State != "running" && c.fx.State != "waiting" && c.fx.State != "warning") {
+	if !c.offersNothing() && (c.fx == nil || !c.fx.RolledBack && c.fx.State != "done" && c.fx.State != "running" && c.fx.State != "waiting" && c.fx.State != "warning") {
 		more.Children = append(more.Children, ui.SecondaryButton("Mark as fixed up", "", func() { j.fxMarkAsk(c.name, c.hyperVID, c.host) }))
 	}
 	if len(more.Children) > 0 {
