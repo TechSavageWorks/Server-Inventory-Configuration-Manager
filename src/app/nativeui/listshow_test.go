@@ -27,3 +27,26 @@ func TestSelectBeforeTheFirstLayout(t *testing.T) {
 		}
 	}
 }
+
+// A list comes back where it was left, but shows the row that was picked
+// because the last one is gone (rule 639).
+func TestRestoredScrollShowsTheRowPickedAnew(t *testing.T) {
+	var keys []string
+	for i := 0; i < 60; i++ {
+		keys = append(keys, "k"+strconv.Itoa(i))
+	}
+	for _, anew := range []bool{false, true} {
+		l := NewList([]*ListColumn{{Title: "Name", Width: 200, Text: func(k string) string { return k }}}, func() []string { return keys })
+		u := NewUI(Light, nil, l)
+		u.Resize(Size{400, 300})
+		l.Selected = "k2"
+		if anew {
+			l.PickedAnew = "k2"
+		}
+		l.SetScrollTop(900)
+		u.Layout()
+		if anew != (l.offset == l.rowTop(2)) || !anew && l.offset != 900 {
+			t.Errorf("anew %v: %v", anew, l.offset)
+		}
+	}
+}

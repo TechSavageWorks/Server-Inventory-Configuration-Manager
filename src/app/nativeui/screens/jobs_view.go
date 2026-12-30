@@ -842,6 +842,7 @@ func (j *Jobs) refresh() {
 	j.showNone(len(rows))
 	if j.list.Selected == "" || j.byKey[j.list.Selected].Key == "" || !contains(j.keys, j.list.Selected) {
 		j.list.Selected = j.firstPick()
+		j.list.PickedAnew = j.list.Selected
 	}
 	// The open Drive Inspector follows its row (refreshDriveInspector).
 	if n := j.insp; n != nil {

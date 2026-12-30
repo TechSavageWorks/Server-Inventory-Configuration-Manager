@@ -130,9 +130,14 @@ type acItem struct {
 	key, label, state, text, short string
 	tip                            string // instead of the state's own words
 	action                         *acAction
-	progress                       *rcProg
-	mark, account, unreached       bool
-	wait                           bool
+	// second is a button beside it that is never the main one.
+	second *acAction
+	// urgent comes before every other step: an old VM that runs beside the
+	// new one (rule 639).
+	urgent                   bool
+	progress                 *rcProg
+	mark, account, unreached bool
+	wait                     bool
 	// lead comes before the other steps that need the person: a new VM
 	// that does not start (rule 588).
 	lead    bool
@@ -564,8 +569,10 @@ func (c *acCtx) oldItem() *acItem {
 				fn: func() {
 					ask(c.j.ctx, fix+"?", text, fix, func() { c.working("oldvm|"+c.name, map[string]any{"action": "oldvm"}) })
 				}}
+			it.second, it.urgent = check("Check the old VM again"), on
 		case o.PowerState == "poweredOn":
 			it.state, it.text, it.action = "fail", "The old VM is powered on again. Turn it off "+onWhere+" so the two never run together.", check("Check the old VM again")
+			it.urgent = true
 		case o.Fix != "":
 			it.state, it.text = "warn", "Not finished yet."
 			if len(warn) > 0 {
@@ -975,7 +982,7 @@ func (c *acCtx) items() []*acItem {
 			it.plain = it.plain || it.key == "fixup" && c.v.isRolledBack()
 			// Nothing is offered on one that is being rolled back (rule 602).
 			if c.rollingBack() {
-				it.action, it.mark = nil, false
+				it.action, it.second, it.mark = nil, nil, false
 			}
 			out = append(out, it)
 		}
@@ -1088,6 +1095,13 @@ func (j *Jobs) acPanelOf(c *acCtx) ui.Widget {
 			b := j.acButton(a, p && !a.disabled)
 			if c.extra == nil && c.move == nil {
 				b.WordIcon() // the details pane's buttons carry their icon
+			}
+			btns = append(btns, b)
+		}
+		if i.second != nil {
+			b := j.acButton(i.second, false)
+			if c.extra == nil && c.move == nil {
+				b.WordIcon()
 			}
 			btns = append(btns, b)
 		}
@@ -1452,9 +1466,14 @@ func (c *acCtx) oldStep() bool {
 	return false
 }
 
-// acLead is the step that comes first: a failed role check, then a new VM
-// that doesn't start.
+// acLead is the step that comes first: an old VM that runs beside the new
+// one, then a failed role check, then a new VM that doesn't start.
 func acLead(items []*acItem) *acItem {
+	for _, i := range items {
+		if i.urgent && i.action != nil {
+			return i
+		}
+	}
 	for _, i := range items {
 		if i.key == "roles" && i.state == "fail" && i.action != nil {
 			return i
@@ -1477,6 +1496,9 @@ func (j *Jobs) acFix(r JobRow) (string, func()) {
 	}
 	items := c.items()
 	if i := acLead(items); i != nil && !i.action.disabled {
+		if i.action.working != "" && j.acBusy[i.action.key] {
+			return "", nil // it works on it
+		}
 		return i.action.label, i.action.fn
 	}
 	for _, i := range items {

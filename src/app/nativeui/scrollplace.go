@@ -18,7 +18,7 @@ type scrollKeeper interface {
 func (s *Scroll) ScrollTop() float64     { return s.Offset }
 func (s *Scroll) SetScrollTop(y float64) { s.Offset = y }
 func (l *List) ScrollTop() float64       { return l.offset }
-func (l *List) SetScrollTop(y float64)   { l.offset = y }
+func (l *List) SetScrollTop(y float64)   { l.offset, l.reveal = y, l.PickedAnew != "" }
 func (t *Table) ScrollTop() float64      { return t.Offset }
 func (t *Table) SetScrollTop(y float64)  { t.Offset = y }
 func (t *Tree) ScrollTop() float64       { return t.offset }

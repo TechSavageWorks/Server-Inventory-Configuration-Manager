@@ -150,6 +150,10 @@ type List struct {
 	// toShow is a row or heading chosen before the list had a size; its first
 	// layout scrolls to it.
 	toShow string
+	// PickedAnew is a row picked because the last one is gone (asPickedAnew):
+	// a remembered scroll must leave it in view.
+	PickedAnew string
+	reveal     bool
 	// tops is what the second lines above each row add, while holdTops holds.
 	tops     []float64
 	hoverRow int
@@ -528,6 +532,12 @@ func (l *List) Layout(x *Ctx, r Rect) {
 		}
 	}
 	l.clampOffset()
+	if l.reveal && l.body().H > 0 {
+		l.reveal = false
+		if i := l.index(l.PickedAnew); i >= 0 && l.PickedAnew == l.Selected {
+			l.nearest(i)
+		}
+	}
 	l.scrollX = math.Max(0, math.Min(l.scrollX, l.hmax()))
 	l.placeHeads(x)
 }
@@ -1026,12 +1036,7 @@ func (l *List) Select(key string) {
 			}
 			top := l.rowTop(i)
 			b := l.body()
-			if top < l.offset {
-				l.offset = top
-			} else if h := l.rowHOf(key); top+h > l.offset+b.H {
-				l.offset = top + h - b.H
-			}
-			l.clampOffset()
+			l.nearest(i)
 			if s := l.Pin; s != nil {
 				s.Reveal(b.Y+top-l.offset-l.headH(), b.Y+top-l.offset+l.rowHOf(key))
 			}
@@ -1040,6 +1045,17 @@ func (l *List) Select(key string) {
 	if l.OnSelect != nil {
 		l.OnSelect(key)
 	}
+}
+
+// nearest scrolls row i just into view (scrollIntoView block:'nearest').
+func (l *List) nearest(i int) {
+	top, h, b := l.rowTop(i), l.rowHOf(l.order[i]), l.body()
+	if top < l.offset {
+		l.offset = top
+	} else if top+h > l.offset+b.H {
+		l.offset = top + h - b.H
+	}
+	l.clampOffset()
 }
 
 func (l *List) index(key string) int {
