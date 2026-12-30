@@ -142,21 +142,34 @@ func (r *mbRunner) ReadDownNew(ctx context.Context, id, vmID string, failed map[
 	} else if vm = mbFindVM(plan, vmID); vm == nil || !mbDownShown(vm) || vm.Down.Step != "" {
 		return
 	}
-	d, was := vm.Down, *vm.Down
-	d.New, d.NewHost, d.NewProblem = mbNewOf(lo), host, ""
+	if r.noteDownNewLocked(vm, lo, host, err) {
+		_ = r.saveLocked()
+	}
+}
+
+// noteDownNewLocked keeps what a reading of the new host says about the new
+// VM of a stopped cutover, whoever asked for it (lab fault 277: the red box
+// said "off" above a box that said "running"). It reports a change.
+func (r *mbRunner) noteDownNewLocked(vm *mbVM, lo *mbLeftover, host string, err error) bool {
+	if !mbDownShown(vm) {
+		return false
+	}
+	d, was, text := vm.Down, *vm.Down, vm.Error
+	d.New, d.NewHost, d.NewProblem = mbNewOf(lo), vmNonEmpty(host, d.NewHost), ""
 	if lo != nil {
-		d.NewHost = vmNonEmpty(lo.Host, host)
+		d.NewHost = vmNonEmpty(lo.Host, d.NewHost)
 	}
 	if err != nil {
 		d.New, d.NewProblem = mbNewUnknown, err.Error()
 	}
-	if d.New == was.New && d.NewHost == was.NewHost && d.NewProblem == was.NewProblem {
-		return
+	vm.Error = mbCreateFailedNow(vm.Error, lo, err == nil)
+	if d.New == was.New && d.NewHost == was.NewHost && d.NewProblem == was.NewProblem && vm.Error == text {
+		return false
 	}
 	if d.New != was.New && (d.New == mbNewRuns || d.New == mbNewUnknown) {
 		r.logFor(vm.Name, mbDownNewText(vm.Name, d))
 	}
-	_ = r.saveLocked()
+	return true
 }
 
 // mbNewOf is what a found VM means for a stopped cutover.
@@ -321,7 +334,7 @@ func (r *mbRunner) startOld(target mbDownTarget, plan *mbPlan, vm *mbVM) {
 				return errors.New("the new Hyper-V host could not be read, so a new VM may be running there: " + err.Error())
 			}
 			if lo != nil && strings.ToLower(lo.State) != "off" {
-				return errors.New("a VM named " + lo.Name + " on " + vmNonEmpty(lo.Host, "the new host") + " is not off, so both could run at once. Shut it down first")
+				return errors.New("a VM named " + lo.Name + " on " + vmNonEmpty(lo.Host, "the new host") + " is not off, so both could run at once")
 			}
 		}
 		return target.StartOld(ctx, plan, vm, log)

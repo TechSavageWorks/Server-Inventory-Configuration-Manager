@@ -192,9 +192,6 @@ func (a *application) removeDueCheckpoints() {
 		}
 		tcTried.Store(r.ID, time.Now())
 		why := "the new VM's checks passed"
-		if modes[r.ID] == tcModeRollback {
-			why = "the cutover was rolled back"
-		}
 		a.tcRemove(r.ID, why, modes[r.ID], false)
 	}
 }
@@ -310,15 +307,28 @@ func (a *application) tcRemove(id, why, mode string, manual bool) error {
 	}
 }
 
-// tcAfterRollback applies and removes the kept checkpoints of a rolled-back
-// new VM (it is off). A failure leaves the record for the sweep.
+// tcAfterRollback leaves the checkpoints of a rolled back VM as they are: its
+// disks hold what was written on it since it first ran (rule 649).
 func (a *application) tcAfterRollback(hyperVID string, log func(string)) {
+	store := a.tcStoreNow()
+	for _, r := range store.ForVM(hyperVID) {
+		if tcKeptState(r.State) {
+			store.SetHold(r.ID, tcHoldRolledBack)
+			log("The new VM keeps its checkpoint " + tcLabel(r.Name) + " and everything written on it. Migrate again or Delete the new VM removes both.")
+		}
+	}
+}
+
+// tcBeforeDelete applies and removes the kept checkpoints of a rolled back VM
+// that is deleted now, so its copies are as they were before it first ran.
+// A failure doesn't stop the deletion: the copies are read again after it.
+func (a *application) tcBeforeDelete(hyperVID string, log func(string)) {
 	for _, r := range a.tcStoreNow().ForVM(hyperVID) {
 		if !tcKeptState(r.State) {
 			continue
 		}
-		if err := a.tcRemove(r.ID, "the cutover was rolled back", tcModeRollback, true); err != nil {
-			log("The new VM's checkpoint " + tcLabel(r.Name) + " was not removed yet (" + err.Error() + "); it is tried again by itself.")
+		if err := a.tcRemove(r.ID, "the rolled back VM is deleted", tcModeRollback, true); err != nil {
+			log("The new VM was not turned back to its checkpoint " + tcLabel(r.Name) + " (" + rbReason(err) + "). It is deleted as it is, and the copies are read again.")
 			continue
 		}
 		log("The new VM was turned back to its checkpoint " + tcLabel(r.Name) + " and the checkpoint was removed.")
@@ -593,6 +603,11 @@ func (a *application) handleTargetCheckpoints(response http.ResponseWriter, requ
 	case "restore":
 		if !strings.EqualFold(strings.TrimSpace(input.Confirm), record.VM) {
 			err = errors.New("confirm with the VM's name, " + record.VM)
+			break
+		}
+		if done, half := a.tcRolledBack(); done[strings.ToLower(record.HyperVID)] || half[strings.ToLower(record.HyperVID)] {
+			// It would start the new VM beside the old one.
+			err = errors.New("the cutover of " + record.VM + " was rolled back, so its new VM stays as it is")
 			break
 		}
 		err = a.tcRestore(record.ID)

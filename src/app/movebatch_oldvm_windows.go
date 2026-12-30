@@ -41,7 +41,6 @@ func (a *application) runOldVMChecks() {
 		if closing {
 			return
 		}
-		a.recheckDownVMs()
 		a.recheckOldVMs(false)
 		a.renameAfterWindows()
 		a.recheckPlanHA()

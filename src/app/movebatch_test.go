@@ -248,8 +248,9 @@ func TestPlanCutsOverOnScheduleAndNeverCreatesAfterAFailedFinalRound(t *testing.
 }
 
 func TestPlanCreateFailureAfterShutdownIsReported(t *testing.T) {
-	target := &mbFakeTarget{createErr: errors.New("switch missing")}
-	runner, _ := mbTestRunner(t, target)
+	fake := &mbFakeTarget{createErr: errors.New("switch missing")}
+	runner, _ := mbTestRunner(t, fake)
+	runner.target = &mbLOFakeTarget{mbRBFakeTarget: &mbRBFakeTarget{mbFakeTarget: fake}, info: mbLeftoverInfo{Host: "HV02"}}
 	plan, _ := runner.Create("P", "vc", mbSettings{}, mbVMs("app01"))
 	runner.Sweep()
 	if err := runner.ScheduleCutover(plan.ID, []string{"vm-app01"}, time.Time{}.Add(time.Second)); err != nil {

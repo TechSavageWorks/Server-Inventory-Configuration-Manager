@@ -4,8 +4,30 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"time"
 )
+
+// mbDownReading lets one pass read at a time: Check now and the loop would
+// otherwise read the same hosts twice.
+var mbDownReading sync.Mutex
+
+// runDownChecks reads the VMs of stopped cutovers every minute, on its own:
+// the checks of all other old VMs can take minutes with a host that is gone
+// (lab fault 277).
+func (a *application) runDownChecks() {
+	ticker := time.NewTicker(mbOldVMLoopEvery)
+	defer ticker.Stop()
+	for range ticker.C {
+		a.mu.Lock()
+		closing := a.closing
+		a.mu.Unlock()
+		if closing {
+			return
+		}
+		a.recheckDownVMs()
+	}
+}
 
 // recheckDownVMs reads the old VMs a stopped cutover may have left off.
 func (a *application) recheckDownVMs() {
@@ -13,6 +35,8 @@ func (a *application) recheckDownVMs() {
 	if runner == nil {
 		return
 	}
+	mbDownReading.Lock()
+	defer mbDownReading.Unlock()
 	failed := map[string]error{}
 	for _, check := range runner.DownsDue() {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)

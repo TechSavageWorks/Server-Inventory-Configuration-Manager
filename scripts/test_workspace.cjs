@@ -9712,6 +9712,17 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#migrateConfirmInput').fill('SQL01');await f.page.locator('#migrateConfirmButton').click();
   for(let i=0;i<50&&!f.planCalls.some(c=>c.body.action==='cleanupCutover');i++){await f.page.waitForTimeout(100);}
   const call=f.planCalls.find(c=>c.body.action==='cleanupCutover');assert(call&&call.body.id==='p1'&&call.body.vmIds[0]==='vm-a'&&call.body.confirm==='SQL01',JSON.stringify(call&&call.body));
+  assert(!call.body.discardNew,'nothing was written in a VM that never ran');await dialog.waitFor({state:'hidden'});
+  // Rule 647: a VM that ran holds what was written in it, so this always asks, also with Don't ask.
+  assert.equal(await f.page.locator('[data-mp-resetcbt]').count(),0,'no reset while a VM is on the copies');
+  f.state.ui={schema:1,confirmStyle:'none'};f.plans.plans[0].vms[0].leftover.ran=true;f.plans.plans[0].vms[0].leftover.why='It ran for a while.';
+  await f.page.waitForFunction(()=>document.querySelector('#asPane').textContent.includes('It ran for a while.')&&latestState.ui.confirmStyle==='none',null,{timeout:15000}).catch(()=>f.page.waitForTimeout(3000));
+  await f.page.locator('[data-lo-clean]').click();await dialog.waitFor({state:'visible'});
+  const lost=await dialog.innerText();assert(lost.includes('is lost for good')&&lost.includes('use this VM and finish the cutover'),lost);
+  assert(await f.page.locator('#migrateConfirmButton').isDisabled(),'it waits for the tick');await f.page.locator('#migrateConfirmTick').check();
+  await f.page.locator('#migrateConfirmButton').click();
+  for(let i=0;i<50&&f.planCalls.filter(c=>c.body.action==='cleanupCutover').length<2;i++){await f.page.waitForTimeout(100);}
+  assert.equal(f.planCalls.filter(c=>c.body.action==='cleanupCutover')[1].body.discardNew,true);await dialog.waitFor({state:'hidden'});
   f.plans.plans[0].vms[0].leftover.step='copies';f.plans.plans[0].vms[0].leftover.percent=40;
   await f.page.waitForFunction(()=>document.querySelector('#tabServers').textContent.includes('only what differs is copied… 40%'),null,{timeout:15000});
   assert.equal(await f.page.locator('#asPane .mp-lo [role=progressbar]').getAttribute('aria-valuenow'),'40','the clean-up has a live bar');
@@ -11802,6 +11813,22 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(await f.page.locator(r7+' [role="progressbar"]').getAttribute('aria-valuenow'),'20');
   await f.page.locator('#asFilterBar [data-as-showall]').click();await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr').length===3);
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('Roll back that lost the new host: the row is red, says that the server may be down, and reads the new VM again (rule 648)',async()=>{const f=await fixture(browser);try{
+  const at=new Date(Date.now()-600000).toISOString(),cut=new Date(Date.now()-3600000).toISOString(),lost="It isn't known whether the new VM is off, because HV02 could not be read. The old VM was not started, so this server may be down. It is read again by itself; choose Roll back again once it answers.";
+  const vm=Object.assign({wave:1,failures:0,disks:[]},{id:'vm-7',name:'DESK07',state:'done',seeded:true,hyperVId:'id-7',cutOver:cut,error:'',live:null});
+  f.plans.plans=[Object.assign({server:'HV01',settings:{syncMinutes:60,concurrency:2,waves:[]},throttle:'no limit'},{id:'p1',name:'Wave 1',paused:false,vms:[vm],summary:{total:1,waiting:0,copying:0,ready:0,testing:0,done:1,failed:0,scheduled:0}})];
+  const rec={id:'r7',name:'DESK07',plan:'Wave 1',method:'hvremote',cutoverAt:cut,state:'failed',finished:at,message:lost,planned:[{key:'start',title:'Start the old VM'}],steps:[{key:'stop',title:'Shut the new VM down',state:'failed',message:'The new VM could not be read: HV02 did not answer.'}],source:{kind:'hyperv',server:'HV01',vmId:'vm-7',name:'DESK07'},new:{kind:'hyperv',id:'id-7',name:'DESK07',host:'HV02'}};
+  f.state.vmware.rollback={running:'',serial:1,records:[rec]};
+  f.servers.rows=[{key:'plan:p1|vm-7',kind:'plan',method:'Migration plan',name:'DESK07',detail:'Plan Wave 1',plan:'p1',vm:'vm-7',state:'cutover',stateText:'Cut over',reason:'',percent:-1,lagSeconds:-1,wave:1,actions:[]}];f.servers.summary={total:1,states:{cutover:1},scheduled:0,methods:{}};
+  await goTool(f,'servers');await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr').length===1,null,{timeout:15000});
+  await asPick(f,'plan:p1|vm-7');await f.page.waitForSelector('#asPane [data-rb-unsure="r7"]',{timeout:15000});
+  const pane=await f.page.locator('#asPane').textContent();assert(/This server may be down/.test(pane)&&/HV02 did not answer/.test(pane),pane);
+  assert(/Server may be down/.test(await f.page.locator('#asRows tr').textContent()),await f.page.locator('#asRows tr').textContent());
+  await f.page.locator('#asPane [data-rb-check]').click();for(let i=0;i<50&&!f.rollbackCalls.some(c=>c.action==='check');i++){await f.page.waitForTimeout(100);}assert(f.rollbackCalls.some(c=>c.action==='check'&&c.body.id==='r7'),'the new VM is read');
+  await layoutAt(f,'Roll back that lost the new host');
+  await f.page.locator('#asPane [data-rb-unsure] [data-rb-open]').click();await f.page.waitForFunction(()=>document.querySelector('#rbDialog').open);await f.page.locator('#rbDialogCancel').click();
+  await goTool(f,'rollback');await f.page.waitForSelector('#tabRollback [data-rb-unsure="r7"], [data-rb-unsure="r7"]',{timeout:15000});
  }finally{await f.close();}});
  await check('Partly rolled back: a roll back whose old VM did not start is red, says both VMs are off, offers only Roll back again, and a roll back that runs is not Done (rule 621)',async()=>{const f=await fixture(browser);try{
   const at=new Date(Date.now()-600000).toISOString(),cut=new Date(Date.now()-3600000).toISOString(),stopped='The new VM is off, but the old VM did not start. Follow the steps below.';

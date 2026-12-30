@@ -141,8 +141,11 @@ type rbRecord struct {
 	Name      string    `json:"name"`
 	Plan      string    `json:"plan,omitempty"`
 	CutoverAt time.Time `json:"cutoverAt"`
-	Source    rbSource  `json:"source"`
-	New       rbNew     `json:"new"`
+	// NewSince is when the new VM first ran, when that was before the cutover
+	// was finished (Use this VM and finish the cutover).
+	NewSince time.Time `json:"newSince,omitempty"`
+	Source   rbSource  `json:"source"`
+	New      rbNew     `json:"new"`
 	// DC is set when the old machine is, or is named like, a domain
 	// controller; DCWhy says how that was found.
 	DC    bool   `json:"dc"`
@@ -254,7 +257,11 @@ const rbDCWarning = "This is a domain controller. Starting the old copy after th
 
 // rbDataWarning is shown before every rollback.
 func rbDataWarning(rec rbRecord, now time.Time) string {
-	return fmt.Sprintf("Anything written on the new %s since the cutover %s (%s ago) is not on the old one. Users' changes, mail, database rows and files saved there since then are left on the new VM's disks and must be copied back by hand.", vmNonEmpty(rec.New.Name, rec.Name), uiWhen(rec.CutoverAt), rbAge(now.Sub(rec.CutoverAt))) + rbRanText(rec)
+	since, at := "since the cutover", rec.CutoverAt
+	if !rec.NewSince.IsZero() && rec.NewSince.Before(at) {
+		since, at = "since it first ran", rec.NewSince
+	}
+	return fmt.Sprintf("Anything written on the new %s "+since+" %s (%s ago) is not on the old one. Users' changes, mail, database rows and files saved there since then are left on the new VM's disks and must be copied back by hand.", vmNonEmpty(rec.New.Name, rec.Name), uiWhen(at), rbAge(now.Sub(at))) + rbRanText(rec)
 }
 
 // rbRanText says that the old VM ran again after the cutover.
@@ -404,6 +411,13 @@ func rbStarting(rec rbRecord, options rbOptions, logPath string, now time.Time) 
 	return rec
 }
 
+// rbReadNew reads the new VM's state, also when the roll back was stopped.
+func rbReadNew(ops rbOps, rec *rbRecord) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	return ops.NewState(ctx, rec)
+}
+
 // rbRun rolls one record back. It never starts the old machine unless the
 // new one was read back as off. It returns the record as it ended.
 func rbRun(ctx context.Context, rec rbRecord, options rbOptions, ops rbOps, log func(string)) rbRecord {
@@ -444,21 +458,46 @@ func rbRun(ctx context.Context, rec rbRecord, options rbOptions, ops rbOps, log 
 		rec.New.Adapters = adapters
 	}
 	if err != nil {
-		mark("stop", rbStepFailed, "The new VM was not turned off: "+err.Error()+".")
-		return finish(rbStateFailed, "Nothing was rolled back: the old VM was not touched because the new one is not off. "+rbStopHint(rec, options))
+		// An error is no word about the VM: the connection can be lost after
+		// the VM took the order to shut down (rule 648).
+		log("Turning the new VM off ended with: " + rbReason(err) + ". Reading whether it is off.")
+		state, readErr := rbReadNew(ops, &rec)
+		if readErr == nil && state == "off" {
+			// Its network and start action are part of the step: run it again.
+			var more []rbAdapter
+			if more, err = ops.StopNew(ctx, &rec, options.TurnOff, log); err == nil && len(adapters) == 0 {
+				adapters, rec.New.Adapters = more, more
+			}
+			if err != nil {
+				state, readErr = rbReadNew(ops, &rec)
+			}
+		}
+		switch {
+		case err == nil:
+		case readErr != nil:
+			mark("stop", rbStepFailed, "The new VM could not be read: "+rbReason(readErr)+".")
+			return finish(rbStateFailed, rbUnsureText(rec))
+		case state == "off":
+			mark("stop", rbStepFailed, "The new VM is off, but it was not disconnected: "+rbReason(err)+".")
+			mark("check", rbStepOK, "The new VM is off.")
+			return finish(rbStatePartial, "The new VM is off, but the old VM was not started, because the new one could not be disconnected. Choose Roll back again to finish.")
+		default:
+			mark("stop", rbStepFailed, "The new VM was not turned off: "+rbReason(err)+".")
+			return finish(rbStateFailed, "Nothing was rolled back: the old VM was not started because the new one is not off. "+rbStopHint(rec, options))
+		}
 	}
 	text := "The new VM is shut down."
 	if len(adapters) > 0 {
 		text += fmt.Sprintf(" Its %s disconnected and it no longer starts with the host.", vmPluralWord(len(adapters), "network adapter")+map[bool]string{true: " is", false: " are"}[len(adapters) == 1])
 	}
 	mark("stop", rbStepOK, text)
-	state, err := ops.NewState(ctx, &rec)
-	if err != nil || state != "off" {
-		why := state
-		if err != nil {
-			why = err.Error()
-		}
-		mark("check", rbStepFailed, "The new VM could not be confirmed off ("+why+").")
+	state, err := rbReadNew(ops, &rec)
+	if err != nil {
+		mark("check", rbStepFailed, "The new VM could not be read again: "+rbReason(err)+".")
+		return finish(rbStateFailed, rbUnsureText(rec))
+	}
+	if state != "off" {
+		mark("check", rbStepFailed, "The new VM could not be confirmed off ("+state+").")
 		return finish(rbStateFailed, "The old VM was not started, because the new VM could not be confirmed off. Turn the new VM off, then roll back again.")
 	}
 	mark("check", rbStepOK, "The new VM is off.")
@@ -471,7 +510,7 @@ func rbRun(ctx context.Context, rec rbRecord, options rbOptions, ops rbOps, log 
 		if index("name") >= 0 {
 			renamed, err := ops.RenameSource(ctx, &rec, log)
 			if err != nil {
-				mark("name", rbStepFailed, "The old VM was not renamed back: "+err.Error()+".")
+				mark("name", rbStepFailed, "The old VM was not renamed back: "+rbReason(err)+".")
 				whereName := "in vSphere or Hyper-V Manager"
 				switch rec.Source.Kind {
 				case vmSourceProxmox:
@@ -490,7 +529,7 @@ func rbRun(ctx context.Context, rec rbRecord, options rbOptions, ops rbOps, log 
 		if index("network") >= 0 {
 			changed, err := ops.ReconnectSource(ctx, &rec, log)
 			if err != nil {
-				mark("network", rbStepFailed, "The old VM's network adapters were not put back: "+err.Error()+".")
+				mark("network", rbStepFailed, "The old VM's network adapters were not put back: "+rbReason(err)+".")
 				fixNet := "Set its adapters to Connect at power on in vSphere"
 				switch rec.Source.Kind {
 				case vmSourceProxmox:
@@ -515,7 +554,7 @@ func rbRun(ctx context.Context, rec rbRecord, options rbOptions, ops rbOps, log 
 				if err != nil {
 					// The old VM still starts: its own address answers, only
 					// the name points elsewhere until DNS is put back.
-					dnsFailed = "The DNS records were not put back (" + err.Error() + "): the record of what changed is " + rec.DNSRecord + "."
+					dnsFailed = "The DNS records were not put back (" + rbReason(err) + "): the record of what changed is " + rec.DNSRecord + "."
 					mark("dns", rbStepFailed, dnsFailed)
 				} else {
 					mark("dns", rbStepOK, fmt.Sprintf("Put back %s as they were before the cutover.", vmPluralWord(changed, "DNS record change")))
@@ -526,7 +565,7 @@ func rbRun(ctx context.Context, rec rbRecord, options rbOptions, ops rbOps, log 
 		}
 		if index("start") >= 0 {
 			if err := ops.StartSource(ctx, &rec, log); err != nil {
-				mark("start", rbStepFailed, "The old VM did not start: "+err.Error()+".")
+				mark("start", rbStepFailed, "The old VM did not start: "+rbReason(err)+".")
 				rec.Manual = rbStartHelp(rec)
 				return finish(rbStatePartial, "The new VM is off, but the old VM did not start. Follow the steps below.")
 			}
@@ -541,7 +580,7 @@ func rbRun(ctx context.Context, rec rbRecord, options rbOptions, ops rbOps, log 
 				rec.Manual = rbAgentManual(rec)
 				return finish(rbStatePartial, "The new VM is off. "+rec.Source.Name+" did not answer (it is probably shut down): follow the steps below to bring it back.")
 			case err != nil:
-				mark("agent", rbStepFailed, "The agent on "+rec.Source.Name+" did not roll its job back: "+err.Error()+".")
+				mark("agent", rbStepFailed, "The agent on "+rec.Source.Name+" did not roll its job back: "+rbReason(err)+".")
 				rec.Manual = rbAgentManual(rec)
 				return finish(rbStatePartial, "The new VM is off, but the job was not rolled back on "+rec.Source.Name+". Follow the steps below.")
 			}
@@ -642,7 +681,7 @@ func rbStopHint(rec rbRecord, options rbOptions) string {
 		return "Shut it down from inside, or roll back again with Turn it off if it does not shut down ticked."
 	}
 	if rec.New.Kind == "hyperv" && rec.New.Host != "" {
-		return "If it moved to another node of the cluster, turn it off there (Failover Cluster Manager), then roll back again."
+		return "If it moved to another host, turn it off there, then roll back again."
 	}
 	return "Turn it off where it runs, then roll back again."
 }
@@ -935,8 +974,8 @@ func rbShownList(list []rbRecord, running string) []rbRecord {
 }
 
 // RecoverInterrupted marks rollbacks a previous run left running as failed.
-// It returns those whose old VM was still being checked: the check goes on
-// (rule 645).
+// It returns those whose old VM was still being checked and those whose new
+// VM could not be read: the check goes on (rules 645 and 648).
 func (s *rbStore) RecoverInterrupted() []rbRecord {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -951,7 +990,7 @@ func (s *rbStore) RecoverInterrupted() []rbRecord {
 			list[i].State, list[i].Finished = rbStateFailed, time.Now().UTC()
 			list[i].Message = "The application closed while this rollback ran. Check the new VM is off, then roll back again."
 			changed = true
-		} else if rbAnswerOpen(list[i]) {
+		} else if rbAnswerOpen(list[i]) || rbUnsure(list[i]) {
 			open = append(open, list[i])
 		}
 	}
