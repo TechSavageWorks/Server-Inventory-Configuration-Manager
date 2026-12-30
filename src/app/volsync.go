@@ -154,6 +154,8 @@ type vsPair struct {
 	// privilege to manage auditing is missing); passes copy owner and
 	// access only and the permission check writes auditing (rule 301).
 	NoAudit bool `json:"noAudit,omitempty"`
+	// Half: a copy wrote into this drive and did not finish (rule 669).
+	Half *vsHalf `json:"half,omitempty"`
 }
 
 // vsFailedFile is one file robocopy could not copy, with its reason and size when known.
@@ -1203,7 +1205,7 @@ func vsResetPairProgress(q *vsPair, dest string) {
 	q.Receipt = nil
 	q.Journal = vsCursor{}
 	q.FinalFrom, q.FinalRun, q.WholeAt, q.Recompare, q.NoJournal, q.JournalShort, q.TouchedFor = vsCursor{}, nil, time.Time{}, false, "", 0, time.Time{}
-	q.SecSweep, q.NoAudit = nil, false
+	q.SecSweep, q.NoAudit, q.Half = nil, false, nil
 	q.WatchStatus = nil
 	q.DestUsed, q.DestTotal, q.Rate = 0, 0, 0
 	q.State, q.Step, q.FinalOK, q.RootACL, q.Error, q.Note = "", "", false, false, "", ""
@@ -1237,6 +1239,7 @@ func vsNormalizeLoadedPlan(plan *vsPlan) {
 			}
 		}
 		if p.State == "running" {
+			vsHalfInterrupted(p, p.StartedAt)
 			p.State, p.Error = "waiting", ""
 			p.SnapNow = nil
 			if plan.Paused {
@@ -1248,6 +1251,7 @@ func vsNormalizeLoadedPlan(plan *vsPlan) {
 			// The old journal cursor is still authoritative. Replay this
 			// batch (or reconcile at the next pass if the journal expired).
 			s.Mode, s.Detail = "pending", "The last quick copy was interrupted. Checking again."
+			vsHalfInterrupted(p, s.CheckedAt)
 		}
 	}
 }

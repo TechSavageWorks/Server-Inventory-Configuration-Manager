@@ -384,6 +384,8 @@ func rdyEvaluate(in rdyInput) rdyResult {
 		out.Copy = rdyCopy{"not-seeded", "The initial copy has not finished."}
 	case age < 0 || !fresh:
 		out.Copy = rdyCopy{"unknown", "The age of the last complete copy cannot be confirmed."}
+	case recovery.Half != "" && st.State != replStateSyncing:
+		out.Copy = rdyCopy{"behind", "Behind: the last file copy did not finish."}
 	case st.State == replStateSyncing:
 		out.Copy = rdyCopy{"copying", "In sync; a round is copying changes now."}
 	case age >= 0 && age > rpoLimit:
@@ -450,6 +452,8 @@ func rdyEvaluate(in rdyInput) rdyResult {
 		c.Status, c.Detail, c.Fix = rdyFail, "The copy or observation times disagree with the current time.", "Check the server clocks, then sync and refresh."
 	case age < 0:
 		c.Status, c.Detail, c.Fix = rdyUnknown, "There is no recovery point yet, so how much is outstanding is not known.", "Let the first round finish."
+	case recovery.Half != "":
+		c.Status, c.Detail, c.Fix = rdyWarn, recovery.Half+" The cutover finishes the copy before the new server starts.", "Resume or Sync now and let the copy finish."
 	case age > rpoLimit && !(recovery.Current && !recovery.Overdue):
 		c.Status, c.Detail, c.Fix = rdyWarn, "The last complete copy"+oldest+" is "+replAge(age)+" old, more than the "+rdyItoa(int(rpoLimit/time.Minute))+" minutes allowed. The final copy at cutover sends what changed, so it will take longer.", "Sync now before the cutover to shorten the outage."
 	case age > rpoLimit:

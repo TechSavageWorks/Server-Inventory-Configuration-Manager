@@ -127,6 +127,10 @@ func replRunbookLive(j *replRunbookJob, v replJobView, plan *vsPlan) {
 		if p.Full {
 			detail += ", insufficient space"
 		}
+		if half := vsHalfNow(p); half != "" {
+			detail += ". " + half
+			clean = false
+		}
 		if p.State != "done" || p.Failed != 0 || p.Full || p.SnapMissed || p.LastOK.IsZero() || p.Resume || !p.LastOK.Equal(p.LastPass) {
 			clean = false
 		}

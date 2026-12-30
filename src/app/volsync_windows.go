@@ -37,6 +37,7 @@ type vsState struct {
 	signIns    vsSignIns                          // what the old server refused (rule 395)
 	verifying  bool                               // a live cutover owns the file trees during the security pass
 	running    bool                               // any drive copies now
+	halfLook   bool                               // a drive is looked through for half-written files (rule 669)
 	active     map[string]context.CancelFunc      // drives copying now, by letter
 	ordinary   map[string]context.CancelCauseFunc // only the passes Pause can stop
 	jobEpoch   uint64                             // invalidate queued passes and stale source replies
@@ -919,6 +920,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	a.vsSetPair(p.Letter, func(q *vsPair) {
 		q.State, q.Step, q.Error, q.Failed, q.FailedFiles, q.FailedDetails, q.SnapError, q.Resume, q.Note, q.Full = "running", kind, "", 0, nil, nil, "", false, "", false
 		q.StartedAt, q.Rate, q.SnapNow = passStarted, 0, nil
+		vsHalfBegin(q, passStarted)
 		if srcSpaceOK && srcTotal > 0 {
 			q.UsedBytes, q.TotalBytes = srcUsed, srcTotal
 		}
@@ -1308,12 +1310,15 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	}
 	var usedBytes, shadowStorageBytes int64
 	secSweepDue := false
-	paused := false
+	paused, half := false, false
 	a.vsSetPair(p.Letter, func(q *vsPair) {
+		vsHalfOwn(q)
 		q.DestUsed, q.DestTotal, q.Rate, q.SnapNow = used, total, 0, nil
 		if errors.Is(context.Cause(parent), errVSJobPaused) {
 			paused = true
 			vsRestorePausedPair(q, p)
+			vsHalfStopped(q, nil, true)
+			half = q.Half != nil
 			usedBytes, shadowStorageBytes = q.UsedBytes, q.ShadowStorageBytes
 			return
 		}
@@ -1389,6 +1394,8 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 				q.Journal = vsCursor{}
 			}
 		}
+		vsHalfAfterPass(q, q.State == "done" && q.Failed == 0 && !q.SnapMissed && !q.Full)
+		half = q.Half != nil
 		if final {
 			q.FinalBegan, q.FinalAt, q.FinalOK = passStarted, passEnded, q.State == "done"
 			if q.FinalRun != nil && !q.FinalRun.StartedAt.Before(passStarted) {
@@ -1417,6 +1424,9 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		shadowStorageBytes = q.ShadowStorageBytes
 		secSweepDue = !final && ctx.Err() == nil && q.State == "done" && vsSecSweepDue(*q, time.Now())
 	})
+	if half {
+		go a.vsHalfLook()
+	}
 	if secSweepDue {
 		// Rule 301: compare every item's security in the background now
 		// and then, so the cutover checks only what changed after.
@@ -1475,7 +1485,11 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		Note:             outcome.Note,
 	}, driveErrs)
 	if paused {
-		a.vsLog("Data drives: %s paused. The last completed copy is unchanged.", p.Letter+":")
+		if half {
+			a.vsLog("Data drives: %s paused in the middle of a copy. The copy carries on after Resume; until it finishes, files it was writing on the new server may be half written. The application looks for them now.", p.Letter+":")
+		} else {
+			a.vsLog("Data drives: %s paused. The copy carries on after Resume.", p.Letter+":")
+		}
 		return
 	}
 	if plan := a.vsPlanCopy(); plan != nil && (plan.Agent != "" || plan.Source != "") {
@@ -1513,6 +1527,7 @@ func (a *application) volSyncSchedulerCtx(stopCtx context.Context) {
 			}
 		}
 		a.vsRebindToJob()
+		go a.vsHalfLook() // also while paused or without the old server
 		check, err := a.vsCheckCopyJob(stopCtx)
 		if err != nil {
 			continue
