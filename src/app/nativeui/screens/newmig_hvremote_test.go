@@ -107,6 +107,16 @@ func TestNewMigrationRemoteHost(t *testing.T) {
 	if got := m.cfgBeside(`D:`); got != `D:\Hyper-V\VMs` {
 		t.Error("beside", got)
 	}
+	// Read again fills an empty configuration folder in beside the disks.
+	was, wasFilled, wasRefill := m.fill, m.filled, m.refill
+	wasCluster, wasRoot, wasFolder := m.cluster, m.copyRoot, m.vmFolder
+	m.cluster, m.copyRoot, m.vmFolder, m.fill = false, `D:\Hyper-V`, "", nwFill{node: m.node, copyRoot: `D:\Hyper-V`}
+	m.refill, m.filled = m.fillKey(), ""
+	m.fillDefaults()
+	if m.vmFolder != `D:\Hyper-V\VMs` || m.fill.vmFolder != m.vmFolder {
+		t.Error("read again", m.vmFolder, m.fill)
+	}
+	m.cluster, m.copyRoot, m.vmFolder, m.fill, m.filled, m.refill = wasCluster, wasRoot, wasFolder, was, wasFilled, wasRefill
 	keep, folder := m.copyRoot, m.vmFolder
 	m.copyRoot, m.vmFolder = `D:\Hyper-V\Migrations`, `D:\Hyper-V\VMs`
 	const full = "Hyper-V needs about 1 GB there to create a VM, whatever drive the VM is on. Free some space there, then choose Read again in Where."

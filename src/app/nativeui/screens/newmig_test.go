@@ -335,6 +335,22 @@ func TestNewMigrationWhatWhere(t *testing.T) {
 			t.Error(got)
 		}
 	}
+	// A drive that is no place for the copies is checked too, and so is the
+	// system drive; the default folder and its drive are one space (rule 658).
+	hs := &m.st.VMware.HostStorage
+	hs.Drives, hs.SystemDrive, m.vmFolder = []NwVolume{{Path: `E:\`, FreeBytes: 1 << 20}, {Path: `S:\`, FreeBytes: 1 << 20}}, "S:", `E:\VMs`
+	if got := nwCheckText(m.reviewChecks()); !strings.Contains(got, `block:Not enough space for the VM configuration: E:\ has `) || !strings.Contains(got, "block:Not enough space on the system drive of ") {
+		t.Error(got)
+	}
+	if !sameVol(&NwVolume{Path: `C:\Hyper-V`}, &NwVolume{Path: `c:\`}) || sameVol(&NwVolume{Path: `C:\ClusterStorage\Volume1`, CSV: true}, &NwVolume{Path: `C:\`}) {
+		t.Error("sameVol")
+	}
+	for say, label := range map[string]string{"Not enough space for the VM configuration: x": "Choose the folder in Where", "Connect to the host (in Where).": "Connect in Where", "Not enough space on the system drive of x": "Open Where", "Choose a switch for x": "Choose the switch in Where"} {
+		if b, _ := m.fixFor(nwChk{T: say, Fix: "where"}).(*ui.Button); b == nil || b.Label != label {
+			t.Error(say, b)
+		}
+	}
+	hs.Drives, hs.SystemDrive = nil, ""
 	m.vmFolder = folder
 	if m.foot.Why.Text != `Tick "I understand" to start `+m.name+"." || m.next.Text != "Start" {
 		t.Fatal(m.foot.Why.Text, m.next.Text)

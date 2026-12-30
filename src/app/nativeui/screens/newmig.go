@@ -178,6 +178,10 @@ type NwStorage struct {
 	VMPath    string     `json:"vmPath"`
 	Clustered bool       `json:"clustered"`
 	Volumes   []NwVolume `json:"volumes"`
+	// Drives are the fixed drives of this Hyper-V host: only for the check
+	// of free space, never offered as a place (rule 658).
+	Drives      []NwVolume `json:"drives"`
+	SystemDrive string     `json:"systemDrive"`
 }
 
 // NwState is the part of GET /api/state New migration reads.

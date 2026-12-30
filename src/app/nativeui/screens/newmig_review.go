@@ -186,14 +186,29 @@ func (m *NewMigration) freeFor(path string) *NwVolume {
 	var best *NwVolume
 	bestLen := 0
 	lp := strings.ToLower(path)
-	vols := m.storage().Volumes
-	for i := range vols {
-		p := strings.TrimRight(strings.ToLower(vols[i].Path), `\`)
-		if p != "" && strings.HasPrefix(lp, p) && len(p) > bestLen {
-			best, bestLen = &vols[i], len(p)
+	st := m.storage()
+	for _, vols := range [][]NwVolume{st.Volumes, st.Drives} {
+		for i := range vols {
+			p := strings.TrimRight(strings.ToLower(vols[i].Path), `\`)
+			if p != "" && strings.HasPrefix(lp, p) && len(p) > bestLen {
+				best, bestLen = &vols[i], len(p)
+			}
 		}
 	}
 	return best
+}
+
+// sameVol is nwSameVol: the host's default folder and the drive it is on are
+// two entries for the same space (rule 658).
+func sameVol(a, b *NwVolume) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	if a.Path == b.Path {
+		return true
+	}
+	drive := func(v *NwVolume) string { return strings.ToLower(v.Path[:minInt(2, len(v.Path))]) }
+	return !a.CSV && !b.CSV && drive(a) == drive(b)
 }
 
 // cfgNeedOf is nwCfgNeed: what the new VMs' own files can take, 2 GB each and
@@ -211,7 +226,7 @@ func cfgNeedOf(picked []NwVM) float64 {
 func (m *NewMigration) cfgBeside(root string) string {
 	def := m.storage().VMPath
 	at, here, picked := m.freeFor(def), m.freeFor(root+`\`), m.pickedVMs()
-	if def == "" || at == nil || here == nil || at.Path == here.Path || len(picked) == 0 || at.FreeBytes >= cfgNeedOf(picked) || here.FreeBytes <= at.FreeBytes {
+	if def == "" || at == nil || here == nil || sameVol(at, here) || len(picked) == 0 || at.FreeBytes >= cfgNeedOf(picked) || here.FreeBytes <= at.FreeBytes {
 		return ""
 	}
 	return root + `\Hyper-V\VMs`
@@ -577,7 +592,7 @@ func (m *NewMigration) checks() []nwChk {
 		cfgAt = m.storage().VMPath
 	}
 	cfg := m.freeFor(cfgAt)
-	if len(picked) > 0 && cfg != nil && (vol == nil || cfg.Path != vol.Path) {
+	if len(picked) > 0 && cfg != nil && !sameVol(cfg, vol) {
 		const least = 2 << 30
 		cfgNeed := cfgNeedOf(picked)
 		if cfg.FreeBytes < cfgNeed {
@@ -590,9 +605,16 @@ func (m *NewMigration) checks() []nwChk {
 	}
 	// Hyper-V creates no VM while the host's system drive is full, whatever
 	// drive the VM goes to.
-	if h := m.hvr(); m.remote() && h != nil && h.Info.SystemDrive != "" && len(picked) > 0 {
-		sys := m.freeFor(h.Info.SystemDrive)
-		if sys != nil && sys.FreeBytes < 1<<30 && (vol == nil || sys.Path != vol.Path) && (cfg == nil || sys.Path != cfg.Path) {
+	sysAt := m.storage().SystemDrive
+	if h := m.hvr(); m.remote() {
+		sysAt = ""
+		if h != nil {
+			sysAt = h.Info.SystemDrive
+		}
+	}
+	if sysAt != "" && len(picked) > 0 {
+		sys := m.freeFor(sysAt)
+		if sys != nil && sys.FreeBytes < 1<<30 && !sameVol(sys, vol) && !sameVol(sys, cfg) {
 			add("block", "Not enough space on the system drive of "+m.hostName()+": "+sys.Path+" has "+BytesShort(sys.FreeBytes)+" free. Hyper-V needs about 1 GB there to create a VM, whatever drive the VM is on. Free some space there, then choose Read again in Where.", "where", nil)
 		}
 	}
@@ -1322,7 +1344,13 @@ func (m *NewMigration) fixFor(c nwChk) ui.Widget {
 		if strings.Contains(strings.ToLower(c.T), "switch") {
 			return btn("Choose the switch in Where", func() { m.goStep(1); m.revealNetworks() })
 		}
-		return btn("Connect in Where", to(1))
+		label := "Open Where"
+		if strings.HasPrefix(c.T, "Not enough space for") || strings.HasPrefix(c.T, "Little space for") {
+			label = "Choose the folder in Where"
+		} else if strings.HasPrefix(c.T, "Connect to") {
+			label = "Connect in Where"
+		}
+		return btn(label, to(1))
 	case "vlan":
 		if c.Net == nil {
 			return nil

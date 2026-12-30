@@ -252,6 +252,17 @@ func (m *NewMigration) fillDefaults() {
 		}
 	}
 	m.fill = nwFill{m.node, m.copyRoot, m.vmFolder, m.cluster}
+	// An empty VM configuration folder is the host's default: a read that
+	// finds no room there fills it in beside the disks.
+	defer func() {
+		if m.cluster || strings.TrimSpace(m.vmFolder) != "" {
+			return
+		}
+		if v := m.freeFor(m.copyRoot); v != nil && !v.CSV {
+			m.vmFolder = m.cfgBeside(strings.TrimRight(v.Path, `\`))
+			m.fill.vmFolder = m.vmFolder
+		}
+	}()
 	if !again {
 		return
 	}
