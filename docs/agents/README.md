@@ -841,3 +841,6 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [659](rules/651-660.md#rule-659) | Migrate again and Delete the new VM connect the new VM's host first |
 | [660](rules/651-660.md#rule-660) | A new VM that is off is never shown as moved |
 | [661](rules/661-670.md#rule-661) | Nobody says that a server is off, or that a plan is done, before the hosts were read |
+| [662](rules/661-670.md#rule-662) | A refusal shows its way out in the window, and the account is named only when it was refused |
+| [663](rules/661-670.md#rule-663) | Nobody touches the copies while a new VM may run on them |
+| [664](rules/661-670.md#rule-664) | Jobs doesn't call a VM cut over while its roll back is not finished |

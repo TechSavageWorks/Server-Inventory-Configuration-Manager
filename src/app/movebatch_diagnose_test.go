@@ -367,6 +367,11 @@ func TestANewVMStartsOnlyWhileItsOldVMIsOff(t *testing.T) {
 		if (err == nil) != (c.want == "") || err != nil && (!strings.Contains(err.Error(), c.want) || !strings.HasSuffix(err.Error(), ", then run the fix-up again.")) {
 			t.Errorf("%+v, %v: got %v", c.read, c.err, err)
 		}
+		// The way out is a part of its own (rule 662).
+		var msg *userMsg
+		if err != nil && (!errors.As(err, &msg) || !strings.Contains(msg.Do, "hv-old") || !strings.Contains(msg.Say, "was not started")) {
+			t.Errorf("%+v, %v: no way out in %#v", c.read, c.err, err)
+		}
 	}
 	data, err := os.ReadFile("movebatch_diagnose_windows.go")
 	if err != nil {
