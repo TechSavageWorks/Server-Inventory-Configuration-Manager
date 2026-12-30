@@ -377,7 +377,7 @@ func (a *application) guestFixReach(name, node string) error {
 	case hvAutoCurrent:
 	default:
 		a.askPlanHostAccount(target)
-		return &userMsg{Say: name + " runs on " + node + ", which is not connected", Do: "Connect to " + target + " with the account you used last time, then try again", Fix: connect}
+		return &userMsg{Say: name + " is on " + node + ", which is not connected", Do: "Connect to " + target + " with the account you used last time, then try again", Fix: connect}
 	}
 	choice := hvAutoCurrent
 	if user != "" {
@@ -396,7 +396,7 @@ func (a *application) guestFixReach(name, node string) error {
 		}
 	}
 	if status, _ := a.startHVRemoteConnect(target, user, password, choice, false); status != 0 {
-		return &userMsg{Say: name + " runs on " + node + ", which is not connected, and another step is running", Do: "Wait for it to finish, then try again", Fix: connect}
+		return &userMsg{Say: name + " is on " + node + ", which is not connected, and another step is running", Do: "Wait for it to finish, then try again", Fix: connect}
 	}
 	password = ""
 	deadline := time.Now().Add(3 * time.Minute)
@@ -412,10 +412,10 @@ func (a *application) guestFixReach(name, node string) error {
 		}
 		if !running {
 			a.askPlanHostAccount(target)
-			return &userMsg{Say: name + " runs on " + node + ", and this computer could not connect to it", Do: "Connect to " + target + " with an account that is an administrator there, then try again", Fix: connect, Details: failed}
+			return &userMsg{Say: name + " is on " + node + ", and this computer could not connect to it", Do: "Connect to " + target + " with an account that is an administrator there, then try again", Fix: connect, Details: failed}
 		}
 	}
-	return &userMsg{Say: name + " runs on " + node + ", and connecting to it is taking a while", Do: "Try again in a minute", Fix: connect}
+	return &userMsg{Say: name + " is on " + node + ", and connecting to it is taking a while", Do: "Try again in a minute", Fix: connect}
 }
 
 // planFixUpOffline says whether the migration plan named plan fixes new VMs

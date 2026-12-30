@@ -132,6 +132,12 @@ type vmOwnerResult struct {
 	Failures []string
 }
 
+// vmOwnerNotConnected says whether a candidate was never asked, because the
+// app has no connection to it (guestCheckHostLocked's words).
+func vmOwnerNotConnected(failure string) bool {
+	return strings.Contains(failure, "is not the connected Hyper-V host") || strings.Contains(failure, "Connect to the Hyper-V host or cluster first")
+}
+
 // vmOwnerResolve asks each candidate in turn until one holds the VM or
 // names the node that does. run runs vmOwnerScript on one candidate. It
 // fails only when no candidate answered at all, with every reason.
@@ -180,6 +186,15 @@ func vmOwnerResolve(ctx context.Context, name string, candidates []string, run f
 			// Only one was asked: name it.
 			host := strings.SplitN(result.Failures[0], ":", 2)[0]
 			say, do = "This computer could not reach "+host+", where "+name+" was last", "Check that "+host+" is on and that this computer can reach it, then try again"
+			if vmOwnerNotConnected(result.Failures[0]) {
+				// Not connected is not off (lab fault 301).
+				return result, &userMsg{
+					Say:     host + ", where " + name + " was last, is not connected",
+					Do:      "Connect to it, then try again",
+					Fix:     &userFix{Label: "Connect to " + host, Action: "hvconnect", Host: host},
+					Details: result.Failures[0],
+				}
+			}
 			if host == "this computer" {
 				say, do = "Hyper-V on this computer could not be read to find "+name, "Check that Hyper-V runs on this computer, then try again"
 			}
