@@ -44,6 +44,17 @@ func (a *application) mbRemoteReadyLocked(plan *mbPlan) string {
 	return ""
 }
 
+// reachPlanHost connects the new host of a plan's VM when that wasn't done
+// since the application started. A host that doesn't answer is named, with
+// what to check (lab fault 325).
+func (a *application) reachPlanHost(runner *mbRunner, id, vmID string) error {
+	host, name := runner.remoteHostOf(id, vmID)
+	if host == "" {
+		return nil
+	}
+	return a.guestFixReach(name, host)
+}
+
 // remoteHV returns the connection to the plan's host.
 func (t *mbHostTarget) remoteHV(plan *mbPlan) (hvRemoteRuntime, error) {
 	a := t.a

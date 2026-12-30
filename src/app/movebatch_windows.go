@@ -1334,6 +1334,9 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 			fail(http.StatusBadRequest, "Choose one VM.")
 			return
 		}
+		if err = a.reachPlanHost(runner, input.ID, input.VMIDs[0]); err != nil {
+			break
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		var lo *mbLeftover
 		lo, err = runner.CheckLeftover(ctx, input.ID, input.VMIDs[0])
@@ -1412,6 +1415,9 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 		if name == "" || !strings.EqualFold(strings.TrimSpace(input.Confirm), name) {
 			fail(http.StatusBadRequest, "Confirm with the VM's name: the VM the cutover made is used as the new VM.")
 			return
+		}
+		if err = a.reachPlanHost(runner, input.ID, input.VMIDs[0]); err != nil {
+			break
 		}
 		// It may start the VM first, which is tried for two minutes.
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)

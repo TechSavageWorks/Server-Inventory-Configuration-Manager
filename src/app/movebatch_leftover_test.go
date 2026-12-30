@@ -164,6 +164,30 @@ func leftoverCleanUpCutsOver(t *testing.T, paused string) {
 	if got.State != mbDone || got.Leftover != nil || len(target.deleted) != 1 || len(target.rescanned) != 1 {
 		t.Fatalf("vm %+v deleted %v rescanned %v", got, target.deleted, target.rescanned)
 	}
+	// A look at the host that ends after the cutover finds the VM's own new
+	// VM, which is in nobody's way (rule 668).
+	target.lmu.Lock()
+	target.info = mbLOOurs("app01")
+	target.lmu.Unlock()
+	if lo, err := runner.CheckLeftover(context.Background(), plan.ID, "vm-app01"); err != nil || lo == nil {
+		t.Fatalf("nothing found: %v %v", lo, err)
+	}
+	runner.mu.Lock()
+	defer runner.mu.Unlock()
+	done := mbFindVM(p, "vm-app01")
+	if done.Leftover != nil {
+		t.Fatalf("its own new VM is in the way: %+v", done.Leftover)
+	}
+	done.Leftover = &mbLeftover{Name: "app01", Ours: true}
+	mbLeftoverInterrupted([]*mbPlan{p})
+	if done.Leftover != nil {
+		t.Fatal("the note of an earlier version is kept")
+	}
+	// The replica check would start a VM on copies that may be in use.
+	done.State, done.Leftover = mbReady, &mbLeftover{Name: "app01", Ours: true}
+	if why := rckEligibleWhy(rckVMInfo{Name: "app01", State: done.State, Seeded: true, Held: rckHeld(done)}); !strings.Contains(why, "is on the Hyper-V host") {
+		t.Fatalf("a replica check beside a VM in the way: %q", why)
+	}
 }
 
 // A VM this application did not make is never removed.

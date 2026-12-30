@@ -419,7 +419,9 @@ func (r *mbRunner) CheckLeftover(ctx context.Context, id, vmID string) (*mbLefto
 	if plan, err = r.planLocked(id); err != nil {
 		return nil, err
 	}
-	if vm = mbFindVM(plan, vmID); vm == nil || mbLeftoverBusy(vm) {
+	// A VM that was cut over in the meantime: what was found is its new VM,
+	// which is in nobody's way (lab fault 323).
+	if vm = mbFindVM(plan, vmID); vm == nil || mbLeftoverBusy(vm) || vm.State == mbDone {
 		return lo, nil
 	}
 	mbLeftoverRan(vm.Leftover, lo)
@@ -610,6 +612,10 @@ func (r *mbRunner) runLeftoverCleanup(finder mbLeftoverTarget, deleter mbRollbac
 func mbLeftoverInterrupted(plans []*mbPlan) {
 	for _, plan := range plans {
 		for _, vm := range plan.VMs {
+			// Noted by versions up to 3.6.165 about the VM's own new VM.
+			if vm.State == mbDone {
+				vm.Leftover = nil
+			}
 			if mbLeftoverBusy(vm) {
 				vm.Leftover.Step, vm.Leftover.Percent = "", 0
 				vm.Leftover.Error = "the application stopped before it finished; try again"
