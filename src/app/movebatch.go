@@ -816,7 +816,11 @@ func mbSummarize(plan *mbPlan) mbSummary {
 		case mbCopying, mbCutting:
 			s.Copying++
 		case mbReady:
-			s.Ready++
+			if mbAwaitsSync(vm) {
+				s.Waiting++
+			} else {
+				s.Ready++
+			}
 		case mbTesting:
 			s.Testing++
 		case mbDone:
@@ -1065,6 +1069,8 @@ type mbRunner struct {
 	// onHistory, when set, records completed rounds and cutovers after r.mu
 	// has been released. It must not lock the runner.
 	onHistory func(mbHistoryEvent)
+	// onRolledBack, when set, tells History that a plan VM was rolled back.
+	onRolledBack func(mhMigrationMeta)
 }
 
 // mbHistoryEvent carries one completed or failed migration-plan round or
@@ -2792,6 +2798,9 @@ func (r *mbRunner) StartTestAt(ctx context.Context, id, vmID string, point time.
 	case !vm.CutoverAt.IsZero():
 		r.mu.Unlock()
 		return errors.New(vm.Name + " is scheduled to cut over; cancel that first")
+	case mbAwaitsSync(vm):
+		r.mu.Unlock()
+		return errors.New(vm.Name + " can be tested after its next sync. " + mbAwaitsText)
 	case mbCopiesInUse(vm) != "":
 		r.mu.Unlock()
 		return errors.New(vm.Name + " is not tested " + mbCopiesInUse(vm))

@@ -145,6 +145,18 @@ func TestStartOldVMAfterAStoppedCutover(t *testing.T) {
 		t.Fatalf("%+v", vm.Down)
 	}
 	target.err = nil
+	// The new VM is still there, off: it is no longer offered as the new VM
+	// (lab fault 317).
+	r.mu.Lock()
+	p, _ := r.planLocked(plan.ID)
+	copyOf := *mbFindVM(p, "vm-APP")
+	r.mu.Unlock()
+	copyOf.Leftover = &mbLeftover{Name: "APP", ID: "new-1", Host: "HV02", State: "off", Ours: true, CanClean: true, FromCutover: true, Adoptable: true, CreateError: "no memory"}
+	copyOf.CutoverFailed = time.Time{}
+	mbLeftoverGivenUp(&copyOf)
+	if lo := copyOf.Leftover; lo.Adoptable || !lo.CanClean || lo.CreateError != "" || !strings.Contains(lo.Why, "old VM is in use again") {
+		t.Fatalf("still offered as the new VM: %+v", lo)
+	}
 	if vm := start(); vm.Down != nil || vm.State != mbReady || vm.Error != "" || len(target.started) != 1 {
 		t.Fatalf("%+v %s %q %v", vm.Down, vm.State, vm.Error, target.started)
 	}
