@@ -367,7 +367,7 @@ func boJudge(mode, wait string, v *mbVMView, settings mbSettings, fix *guestFixS
 	case !v.CutoverMissed.IsZero() && v.CutoverWhy != "":
 		return boFailed, "cutover stopped: " + acFirstSentence(v.CutoverWhy)
 	case !v.CutoverMissed.IsZero():
-		return boFailed, "the application was closed before its cutover started. Start it from the server's row"
+		return boFailed, "its cutover did not start at its time: the application was closed or the migration was paused. Start it from the server's row"
 	case v.Gate != nil && len(v.Gate.Blocks) > 0:
 		return boFailed, "checks before the cutover failed: " + acFirstSentence(strings.Join(v.Gate.Blocks, "; "))
 	case v.Error != "":

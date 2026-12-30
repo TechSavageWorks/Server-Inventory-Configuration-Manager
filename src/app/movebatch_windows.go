@@ -901,6 +901,13 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 			writeJSON(response, http.StatusOK, map[string]any{"ok": true, "placement": p})
 			return
 		}
+	case "cutoverSpace":
+		// What a cutover's window says about the disk space (read only).
+		var notes []mbSpaceNote
+		if notes, err = runner.CutoverSpace(input.ID, input.VMIDs); err == nil {
+			writeJSON(response, http.StatusOK, map[string]any{"ok": true, "space": notes})
+			return
+		}
 	case "sizeInfo":
 		// What a VM has on the source and what a size takes away; nothing
 		// is changed (movebatch_size.go).
