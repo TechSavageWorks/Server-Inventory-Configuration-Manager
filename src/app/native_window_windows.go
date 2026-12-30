@@ -874,11 +874,11 @@ func (app *application) openNativeWindow(address string) bool {
 	jobs.StartElsewhere = func(ids []string) {
 		if len(ids) > 0 {
 			disc.MigrateVMs(ids)
-			return
+		} else {
+			st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "wizard"
+			show()
+			wizard.StartNewPlan()
 		}
-		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "wizard"
-		show()
-		wizard.StartNewPlan()
 		toasts.Notice("This computer is not a Hyper-V host, so the new plan starts here: choose the VMs, then the Hyper-V host in Where.", false)
 	}
 	jobs.Notice = func(text string) { toasts.Notice(text, true) }
