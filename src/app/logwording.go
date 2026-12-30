@@ -73,8 +73,18 @@ func vmLogLocalStamp(text string) string {
 
 // vmLogBare is a line without the stamp an engine script put in front, for a
 // log that adds its own: else the line shows two times, one of them in
-// 24-hour format.
+// 24-hour format. Hyper-V puts empty lines between its sentences; a log has
+// none.
 func vmLogBare(text string) string {
+	if strings.Contains(text, "\n") {
+		var lines []string
+		for _, line := range strings.Split(text, "\n") {
+			if line = strings.TrimRight(line, " \t\r"); strings.TrimSpace(line) != "" {
+				lines = append(lines, line)
+			}
+		}
+		text = strings.Join(lines, "\n")
+	}
 	if _, rest, ok := jlParseStamp(text, time.Local); ok && rest != "" {
 		return rest
 	}
