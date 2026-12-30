@@ -572,7 +572,7 @@ func rdyEvaluate(in rdyInput) rdyResult {
 	add(c)
 
 	// 10. Operator authorization: given by typing the job's name.
-	c = rdyCheck{ID: "authorization", Title: "Operator authorization", Status: rdyPending, Source: "The cutover confirmation", Detail: "Given when you type the job's name to cut over. It counts only for the settings shown here."}
+	c = rdyCheck{ID: "authorization", Title: "Operator authorization", Status: rdyPending, Source: "The cutover confirmation", Detail: "Given when you confirm the cutover. It counts only for the settings shown here."}
 	if a := in.Approval; a != nil {
 		c.ObservedAt = a.At
 		if a.Revision == out.Revision {
@@ -621,6 +621,9 @@ func rdyEvaluate(in rdyInput) rdyResult {
 		out.Decision, out.Summary = rdyBlocked, "Not ready to cut over: "+rdyCount(out.Blockers, "required check")+" not passed."
 	case out.Open > 0:
 		out.Decision, out.Summary = rdyReview, "Copy checks passed; "+rdyCount(out.Open, "item")+" to review before the cutover."
+		if recovery.Half != "" {
+			out.Summary = "The last copy stopped half way; " + rdyCount(out.Open, "item") + " to review before the cutover."
+		}
 	default:
 		out.Decision, out.Summary = rdyReady, "Ready to cut over."
 	}

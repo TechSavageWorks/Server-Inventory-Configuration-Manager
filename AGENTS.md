@@ -4,12 +4,12 @@ Read this file and `DEVELOPMENT_HANDOFF.md` before making changes, then [`docs/R
 
 ## Where the full rules are
 
-This file is the short version, kept small enough for every agent to load whole. The full text of every numbered rule (1 to 670) lives in [`docs/agents/`](docs/agents/README.md), word for word and under the same numbers, so "rule N" in commits, code comments, pull requests and notes still means that rule.
+This file is the short version, kept small enough for every agent to load whole. The full text of every numbered rule (1 to 673) lives in [`docs/agents/`](docs/agents/README.md), word for word and under the same numbers, so "rule N" in commits, code comments, pull requests and notes still means that rule.
 
 - **Find rule N:** [the rule index](docs/agents/README.md) lists every rule with its title and link. The rules sit ten to a file in `docs/agents/rules/` (rule 57 is in `051-060.md`, anchor `#rule-57`). A few numbers were used twice; the second is `#rule-N-2`.
 - **Before you change a feature, read its rules.** Search `docs/agents/rules/` for the feature, file or function you are touching (for example `grep -rn "repl_job.go" docs/agents/rules`) and read every rule it names. Those rules hold the owner's decisions, field incidents and required tests.
 - Build, release, layout and topic notes in full: [working notes](docs/agents/working-notes.md). Old release preparation paragraphs: [release preparation history](docs/agents/release-preparation-history.md).
-- **Adding a rule:** give it the next free number (671 next), put its full text in the matching file in `docs/agents/rules/`, and add one line to the index. Add to this file only a rule every contributor must know before any change, and keep this file under 16,000 characters (`scripts/check_layout.py` fails CI above that; docs/REPOSITORY_STANDARDS.md section 5).
+- **Adding a rule:** give it the next free number (674 next), put its full text in the matching file in `docs/agents/rules/`, and add one line to the index. Add to this file only a rule every contributor must know before any change, and keep this file under 16,000 characters (`scripts/check_layout.py` fails CI above that; docs/REPOSITORY_STANDARDS.md section 5).
 
 ## Standing release rules
 
@@ -40,6 +40,7 @@ Each line is a summary; the rule numbered at its end has the full text.
 
 **Signing and endpoint protection**
 - Every release is signed with Azure Artifact Signing over OIDC; never add a client secret, PFX or password (rule 26).
+- A file that is already signed and unchanged is never signed again, in any signed build; the check that stops a build before signing stays (rule 670).
 - Nothing the app ships may trip EDR: no hidden PowerShell or WMI command lines from the agent, no shadow-copy deletion, no `cmd.exe`/`cscript.exe`, no temp-folder compiles, no NTLM-only remote paths (rules 35, 185).
 - No third-party tools for anything the app does; use built-in Windows mechanisms. Every tool must also work when the app runs on a workgroup (non-domain) computer.
 

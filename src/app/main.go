@@ -35,8 +35,8 @@ const (
 	// displayName is the name people see.
 	appName            = "Server Inventory Configuration Manager"
 	displayName        = "Server Inventory and Migration Manager"
-	appVersion         = "3.6.167"
-	collectorVersion   = "3.6.167"
+	appVersion         = "3.6.168"
+	collectorVersion   = "3.6.168"
 	applicationPageCSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-src 'self' blob:"
 	maximumCollectors  = 49
 
@@ -419,7 +419,8 @@ type application struct {
 	volsync       vsState
 	nativeReviews nativeReviews
 	livecut       lcRunner
-	lcReports     lcReports // the target's last report of a cutover (rule 441)
+	lcReports     lcReports  // the target's last report of a cutover (rule 441)
+	lcOldWatch    sync.Mutex // one look for the old server at a time (rule 673)
 	servers       asRuntime
 	// customers are the customer and site labels (customers.go).
 	customers *customerStore

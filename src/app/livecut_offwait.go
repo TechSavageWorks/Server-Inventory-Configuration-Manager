@@ -121,7 +121,9 @@ type lcStillOn struct {
 	// Back: it came back (rule 441), Started: its agent says that Windows
 	// started again. Ended: the move was rolled back during the wait.
 	Back, Started, Ended bool
-	Why                  error // what ended it
+	// WasOff: it had been confirmed off before it answered again (rule 673).
+	WasOff bool
+	Why    error // what ended it
 }
 
 func (e *lcStillOn) Error() string {
@@ -131,6 +133,9 @@ func (e *lcStillOn) Error() string {
 	case e.Ended:
 		return errLcRolledBack.Error()
 	case e.Back:
+		if e.WasOff && !e.Started {
+			return lcOnAgainText(e.Last)
+		}
 		return lcBackText(e.Started, e.Last)
 	}
 	return fmt.Sprintf("the old server still answers (%s) %s after it was asked to shut down. This computer has not taken the old server's name or address yet. Turn the old server off, then choose Cut over again", e.Last, lcDurationText(int(e.Window.Seconds())))
@@ -161,6 +166,10 @@ type lcOffWatch struct {
 	// says whether its Windows started again since the shutdown request, and
 	// whether that is known. Stopped ends the wait (a roll back).
 	Gone bool
+	// Off: this cutover had confirmed it off with every quiet check. An
+	// answer after that ends the wait at once: nobody may turn it off again
+	// in between without a word (rule 673).
+	Off bool
 	// BackAt is when it was found answering again before this wait.
 	BackAt    time.Time
 	Restarted func(answering string) (yes, known bool)
@@ -265,9 +274,9 @@ func lcWaitOffWatch(w lcOffWatch) (string, *lcStillOn) {
 			if known && !yes {
 				back = time.Time{} // still the Windows that shuts down
 			}
-			if yes || gone && !known && w.Now().Sub(back) >= lcOffBackFor {
+			if yes || !known && (w.Off || gone && w.Now().Sub(back) >= lcOffBackFor) {
 				e := still(what)
-				e.Back, e.Started = true, yes
+				e.Back, e.Started, e.WasOff = true, yes, w.Off
 				return "", e
 			}
 			if w.Progress != nil {
@@ -732,7 +741,7 @@ func lcOffSettle(m *lcOffMore, probe func() string, wait func(back time.Time) (s
 		what = probe()
 	}
 	if what != "" {
-		return &lcStillOn{Last: what, Back: true}
+		return &lcStillOn{Last: what, Back: true, WasOff: m == nil || m.found == ""}
 	}
 	return nil
 }

@@ -80,6 +80,7 @@ func TestAllServersSayThatThePreparedTargetWaits(t *testing.T) {
 	}{
 		"waits":        {func(*lcView) {}, true},
 		"not armed":    {func(v *lcView) { v.Armed = false }, false},
+		"set back":     {func(v *lcView) { v.Armed, v.Disarmed = false, true }, true},
 		"restarted":    {func(v *lcView) { v.Steps = append(v.Steps, lcStep{ID: "restart", State: "done"}) }, false},
 		"another job":  {func(v *lcView) { v.Job = "j2" }, false},
 		"rolled back":  {func(v *lcView) { v.RolledBack = time.Now() }, false},

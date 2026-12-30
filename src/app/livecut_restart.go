@@ -50,6 +50,23 @@ func (r *lcRunner) AddRestart(agent, job string) error {
 	return nil
 }
 
+// OldOnAgain ends the wait for a person's restart: the old server is on again,
+// so its last copy here is no longer all of it (rule 673). It leaves the same
+// record as a restart that was refused for it.
+func (r *lcRunner) OldOnAgain(agent, job, answering string, now time.Time) bool {
+	if r.AddRestart(agent, job) != nil {
+		return false
+	}
+	why := lcOnAgainText(answering)
+	r.endStep("restart", "failed", why, now)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.view.Running, r.view.Error, r.view.Finished = false, why, now.UTC()
+	r.view.CameBack, r.view.StartedAgain = now.UTC(), now.UTC()
+	r.saveLocked()
+	return true
+}
+
 // Again forgets who had the last report of the cutover started at run: it
 // runs on, so there is a newer last one.
 func (t *lcReports) Again(run time.Time) {

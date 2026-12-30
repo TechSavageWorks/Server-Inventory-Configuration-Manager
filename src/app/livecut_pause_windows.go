@@ -581,7 +581,7 @@ func (a *application) lcRestartPrepared(req lcActionRequest) (map[string]any, *u
 	who := vmNonEmpty(req.By, signedInAccountName()) + " on " + vmNonEmpty(req.Console, a.computerName)
 	log := func(line string) { a.jobLog(req.Job, "Live cutover of %s: %s", plan.Source, line) }
 	log(who + " chose Restart.")
-	ops := &lcWindowsOps{a: a, client: client, agent: req.Agent, job: req.Job, plan: plan}
+	ops := &lcWindowsOps{a: a, client: client, agent: req.Agent, job: req.Job, plan: plan, sureOff: true}
 	go func() {
 		defer a.endCriticalOperation()
 		a.livecut.Run(ops, log, time.Now)

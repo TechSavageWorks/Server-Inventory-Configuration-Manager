@@ -46,6 +46,13 @@ func TestFailoverMonitorStepsThroughItsStates(t *testing.T) {
 		t.Fatalf("second alert: %v", act)
 	}
 
+	// Its own cutover shuts the server down: that is neither missed nor down (rule 671).
+	cutting := job
+	cutting.Status.State = replStateCutover
+	missed := rmStatus{Agent: "a1", Job: "j1", State: rmMissed, Missed: 2}
+	if own, act := rmStep(missed, s, cutting, rmBeat{Checked: true, Reached: true}, now); own.State != rmWatching || own.Missed != 0 || act != rmDoNothing {
+		t.Fatalf("its own cutover: %+v %v", own, act)
+	}
 	auto := s
 	auto.Mode = rmModeAuto
 	st = rmStatus{Missed: 2, State: rmMissed}

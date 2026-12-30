@@ -280,11 +280,29 @@ func TestAStoppedCutoverSetsTheNextStartBack(t *testing.T) {
 		t.Fatalf("the preparation stays, the next start does not: %+v", v)
 	}
 	a.lcDisarmKept("j")
+	// Rule 672: a continued cutover without a restart step sets it again
+	// when it uses the preparation, and never says so when Windows refused.
+	fails = errors.New("refused")
+	ops := &lcWindowsOps{a: a, job: "j", plan: &vsPlan{Job: "j"}}
+	if err := ops.Rearm(); err == nil || a.lcViewNow().Armed || !a.lcViewNow().Disarmed {
+		t.Fatal("refused, but it counts as set:", err)
+	}
+	fails = nil
+	ops.plan.Restart = true
+	if err := ops.Rearm(); err != nil || a.lcViewNow().Armed {
+		t.Fatal("the restart step does it itself:", err)
+	}
+	ops.plan.Restart = false
+	if err := ops.Rearm(); err != nil || !a.lcViewNow().Armed || a.lcViewNow().Disarmed {
+		t.Fatal("not set again:", err)
+	}
+	a.lcDisarmKept("j")
+	calls = []bool{false}
 	rec := a.bhLoadRecord()
-	if m := lcArmAgain(rec.Entry, &rec.Disarmed); m != nil || rec.Disarmed || len(calls) != 3 || calls[0] || calls[1] || !calls[2] {
+	if m := lcArmAgain(rec.Entry, &rec.Disarmed); m != nil || rec.Disarmed || len(calls) != 2 || !calls[1] {
 		t.Fatal(m, calls)
 	}
-	if m := lcArmAgain(rec.Entry, &rec.Disarmed); m != nil || len(calls) != 3 {
+	if m := lcArmAgain(rec.Entry, &rec.Disarmed); m != nil || len(calls) != 2 {
 		t.Fatal("armed once")
 	}
 	if _, m := a.lcAction(lcActionRequest{Action: lcActStop, Agent: "a", Job: "j"}); m == nil {
