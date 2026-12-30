@@ -485,6 +485,34 @@ func ceIsFileDriveTopology(topology string) bool {
 	return topology == "live-files" || topology == "filejobs" || topology == "shares"
 }
 
+// ceCurrentDisks leaves out the checkpoint disks (.avhdx) the last good sync
+// no longer had: the history keeps every disk it ever saw, and that file is
+// gone once its checkpoint is removed. Any other disk stays, also when a sync
+// doesn't list it.
+func ceCurrentDisks(drives []mhDriveSummary, syncs []mhSyncRun) []mhDriveSummary {
+	for i := len(syncs) - 1; i >= 0; i-- {
+		if s := syncs[i].Status; (s != "ok" && s != "done") || len(syncs[i].Drives) == 0 {
+			continue
+		}
+		has := map[string]bool{}
+		for _, d := range syncs[i].Drives {
+			has[strings.ToLower(mhNormDriveKey(d.Key))] = true
+		}
+		now := []mhDriveSummary{}
+		for _, d := range drives {
+			key := strings.ToLower(mhNormDriveKey(d.Key))
+			if has[key] || !strings.HasSuffix(key, ".avhdx") {
+				now = append(now, d)
+			}
+		}
+		if len(now) > 0 {
+			return now
+		}
+		break
+	}
+	return drives
+}
+
 func ceEstimatePhase1(m mhMigration, ctx ceContext, opts ceOptions, topology string, limitMbps int, minFactor, maxFactor float64, now time.Time) (cePhase, int64, float64, string, string, bool) {
 	parallel := ceIsParallelTopology(topology)
 	fileMode := ceIsFileDriveTopology(topology)
@@ -537,6 +565,9 @@ func ceEstimatePhase1(m mhMigration, ctx ceContext, opts ceOptions, topology str
 
 	// Gather drive summaries (fallback to a synthetic drive when empty metadata).
 	drives := append([]mhDriveSummary(nil), m.Drives...)
+	if strings.HasPrefix(topology, "vmplan-") {
+		drives = ceCurrentDisks(drives, m.Syncs)
+	}
 	if len(drives) == 0 && ctx.VolSync != nil {
 		for _, p := range ctx.VolSync.Pairs {
 			k := mhNormDriveKey(p.Letter)
