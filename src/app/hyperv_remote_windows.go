@@ -27,19 +27,6 @@ var hvRemoteScriptData []byte
 
 const hvRemoteScriptName = "Connect-HyperVTarget.ps1"
 
-type hvRemoteRuntime struct {
-	host     string
-	user     string
-	password string
-	info     *hvRemoteInfo
-	// receiver is the receiver on a node the operator started, with its
-	// pairing code, kept for repeat copies.
-	receiver vmReceiverLink
-	message  string
-	failed   bool
-	serial   uint64
-}
-
 type hvRemoteStateResponse struct {
 	Connected bool          `json:"connected"`
 	Host      string        `json:"host"`
@@ -84,13 +71,14 @@ func (a *application) handleHVRemote(response http.ResponseWriter, request *http
 		if !decodeVMwareRequest(response, request, nil) {
 			return
 		}
+		used := a.planHostsUsed()
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		if a.vmware.action == "hvconnect" || a.vmware.action == "hvmove" {
 			writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "Wait for the current step to finish."})
 			return
 		}
-		a.hvRemote = hvRemoteRuntime{serial: a.hvRemote.serial + 1}
+		hvConnForget(&a.hvRemote, a.hvBesideLocked(), used)
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
 	case "move":
 		a.handleHVRemoteMove(response, request)
@@ -172,6 +160,9 @@ func (a *application) handleHVRemoteConnect(response http.ResponseWriter, reques
 		// Remember keeps a typed account sealed for this Windows user
 		// (rule 25's opt-in), so plans connect again after a restart.
 		Remember bool `json:"remember"`
+		// Plan is true for Connect and sync on a plan: the host is for the
+		// plan and leaves the one chosen in Where alone.
+		Plan bool `json:"plan"`
 	}
 	if !decodeVMwareRequest(response, request, &input) {
 		return
@@ -197,7 +188,7 @@ func (a *application) handleHVRemoteConnect(response http.ResponseWriter, reques
 			return
 		}
 	}
-	if status, message := a.startHVRemoteConnect(host, user, password, ""); status != 0 {
+	if status, message := a.startHVRemoteConnect(host, user, password, "", !input.Plan); status != 0 {
 		writeJSON(response, status, map[string]any{"ok": false, "error": message})
 		return
 	}
@@ -496,9 +487,9 @@ func (a *application) hvRemoteRound(ctx context.Context, hv hvRemoteRuntime, vm 
 			return nil, fmt.Errorf("%v; nothing was shut down", err)
 		}
 		a.mu.Lock()
-		if a.hvRemote.info != nil && strings.EqualFold(a.hvRemote.host, hv.host) {
-			a.hvRemote.info = fresh
-			a.hvRemote.serial++
+		if c := a.hvConnLocked(hv.host); c != nil {
+			c.info = fresh
+			c.serial++
 		}
 		a.mu.Unlock()
 	}

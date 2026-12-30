@@ -242,9 +242,10 @@ func (a *application) handleGuestAuto(response http.ResponseWriter, request *htt
 		a.mu.Lock()
 		inventory := a.vmware.inventory
 		old, err := vmIdentitySourceFor(inventory, name, strings.TrimSpace(input.SourceID))
-		hv := a.hvRemote
+		hvUser, hvPassword := "", ""
 		if err == nil && input.Mode == "hostdirect" {
 			err = a.guestCheckHostLocked(input.Host)
+			hvUser, hvPassword = a.hostAccountLocked(input.Host)
 		}
 		server := ""
 		if inventory != nil {
@@ -280,7 +281,7 @@ func (a *application) handleGuestAuto(response http.ResponseWriter, request *htt
 			var created struct {
 				Lines []string `json:"lines"`
 			}
-			err = a.runHVRemote(request.Context(), input.Host, hv.user, hv.password, "Create", vmIdentityApplyScript(name, input.ID, old, true), &created)
+			err = a.runHVRemote(request.Context(), input.Host, hvUser, hvPassword, "Create", vmIdentityApplyScript(name, input.ID, old, true), &created)
 			lines = created.Lines
 		} else {
 			var out string

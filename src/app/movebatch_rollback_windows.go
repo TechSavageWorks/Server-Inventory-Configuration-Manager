@@ -144,7 +144,7 @@ func (t *mbHostTarget) DeleteNewVM(ctx context.Context, plan *mbPlan, vm *mbVM, 
 	t.a.tcStoreNow().MarkVMGone(id, "Removed with the new VM.")
 	if mbRemote(plan) {
 		t.a.mu.Lock()
-		if hv := &t.a.hvRemote; hv.info != nil && strings.EqualFold(hv.host, plan.Settings.RemoteHost) {
+		if hv := t.a.hvConnLocked(plan.Settings.RemoteHost); hv != nil {
 			if next := hvRemoteWithoutVM(hv.info, name); next != hv.info {
 				hv.info = next
 				hv.serial++

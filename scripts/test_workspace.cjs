@@ -9133,14 +9133,14 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(await f.page.locator('#mpHv0Status').textContent(),'Type the password for EXAMPLE\\admin.');
   await f.page.locator('#mpHv0Password').fill('Hv-Pa55!');await f.page.locator('#mpHv0Password').press('Enter');
   for(let i=0;i<100&&!f.vmwareCalls.some(c=>c.action==='hvremote/connect');i++){await new Promise(r=>setTimeout(r,50));}
-  const connect=f.vmwareCalls.filter(c=>c.action==='hvremote/connect');assert.equal(connect.length,1);assert.deepEqual(connect[0].body,{host,user:'EXAMPLE\\admin',password:'Hv-Pa55!'});
+  const connect=f.vmwareCalls.filter(c=>c.action==='hvremote/connect');assert.equal(connect.length,1);assert.deepEqual(connect[0].body,{host,user:'EXAMPLE\\admin',password:'Hv-Pa55!',plan:true});
   assert(!(await f.page.content()).includes('Hv-Pa55!'),'the password is cleared from the page');
   // The current sign-in sends no account.
   f.state.vmware.running=false;f.state.vmware.action='';f.state.vmware.hvRemote={connected:false,serial:2,waiting:[{host,text:blocked.replace('failed','failed again')}]};
   await f.page.waitForFunction(()=>/failed again/.test(document.querySelector('#mpHvConnect').textContent),null,{timeout:15000});
   await f.page.locator('#mpHv0SignInCurrent').check();await f.page.locator('#mpHv0Connect').click();
   for(let i=0;i<100&&f.vmwareCalls.filter(c=>c.action==='hvremote/connect').length<2;i++){await new Promise(r=>setTimeout(r,50));}
-  assert.deepEqual(f.vmwareCalls.filter(c=>c.action==='hvremote/connect')[1].body,{host,user:'',password:''});
+  assert.deepEqual(f.vmwareCalls.filter(c=>c.action==='hvremote/connect')[1].body,{host,user:'',password:'',plan:true});
   // While the application connects by itself the box says so without fields.
   f.state.vmware.running=false;f.state.vmware.action='';f.state.vmware.hvRemote={connected:false,serial:3,waiting:[{host,connecting:true,text:'Connecting to the Hyper-V host '+host+' with your current sign-in again, so this plan can copy.'}]};
   await f.page.waitForFunction(()=>/^Connecting to the Hyper-V host/.test(document.querySelector('#mpHvConnect strong').textContent),null,{timeout:15000});

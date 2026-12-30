@@ -351,21 +351,16 @@ func vmShortHost(name string) string {
 }
 
 // guestFixReach makes sure node is the connected Hyper-V host or one of its
-// cluster nodes, connecting it by itself when nothing else is connected.
+// cluster nodes, connecting it by itself beside any other host.
 func (a *application) guestFixReach(name, node string) error {
 	a.localCluster()
 	a.mu.Lock()
 	err := a.guestCheckHostLocked(node)
-	held := a.hvRemote.info != nil
-	heldHost := a.hvRemote.host
 	a.mu.Unlock()
 	if err == nil {
 		return nil
 	}
 	connect := &userFix{Label: "Connect to " + node, Action: "hvconnect", Host: node}
-	if held {
-		return &userMsg{Say: name + " runs on " + node + ", but this computer is connected to " + heldHost + " instead", Do: "Connect to " + node + ", then try again", Fix: connect}
-	}
 	user, password := "", ""
 	store := a.vcRememberStore()
 	lastUser, recorded := a.hvRemoteLastStore().User(node)
@@ -380,7 +375,7 @@ func (a *application) guestFixReach(name, node string) error {
 	if user != "" {
 		choice = hvAutoRemembered
 	}
-	if status, _ := a.startHVRemoteConnect(node, user, password, choice); status != 0 {
+	if status, _ := a.startHVRemoteConnect(node, user, password, choice, false); status != 0 {
 		return &userMsg{Say: name + " runs on " + node + ", which is not connected, and another step is running", Do: "Wait for it to finish, then try again", Fix: connect}
 	}
 	password = ""
@@ -390,7 +385,7 @@ func (a *application) guestFixReach(name, node string) error {
 		a.mu.Lock()
 		running := a.vmware.action == "hvconnect"
 		err = a.guestCheckHostLocked(node)
-		failed := a.hvRemote.message
+		failed := a.hvAuto[vcRememberKey(node)].Failed
 		a.mu.Unlock()
 		if err == nil {
 			return nil

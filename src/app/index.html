@@ -23532,7 +23532,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(!v.canPrepare){section.appendChild(siNote('Copying needs a live sign-in to vCenter or ESXi, not a saved read.'));}
     var status=el('div','migrate-inline-status'+(h.failed?' error':''),h.message||'');status.id='vmHvrStatus';
     // 1. Connect
-    var c=vmTargetStep(section,'1. Connect to the Hyper-V host or cluster','Type the host\'s or the failover cluster\'s DNS name. Your current sign-in is used unless you choose a different account; either must be an administrator on the hosts. A different account\'s password stays in memory only, until Forget or you close the application.','On this computer');
+    var c=vmTargetStep(section,'1. Connect to the Hyper-V host or cluster','Type the host\'s or the failover cluster\'s DNS name. Your current sign-in is used unless you choose a different account; either must be an administrator on the hosts. A different account\'s password stays in memory only, until Forget or you close the application (migration plans to that host keep it after Forget).','On this computer');
     if(!info){vmHvrForm.host=vmHvrForm.host||h.host||'';vmHvrForm.user=vmHvrForm.user||h.user||'';
       c.appendChild(vmHvrInput('host','Hyper-V host or cluster name',{placeholder:'hvclu01.example.com'}));
       var hvrFields=el('div','vm-two');c.appendChild(signInChoice({key:'hvremote',idPrefix:'vmHvr',held:function(){return !!h.user;},fields:[hvrFields],clear:function(){vmHvrForm.user='';vmHvrForm.password='';Array.prototype.forEach.call(hvrFields.querySelectorAll('input'),function(i){i.value='';});},locked:vmLocked,focus:function(){return hvrFields.querySelector('input');}}).el);
@@ -37290,7 +37290,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
           var cur=choice.current(),u=cur?'':trimText(user.value);
           if(!cur&&!u){vmSetStatus(st.id,'Type the account, or choose your current sign-in.',true);user.focus();return;}
           if(!cur&&!pass.value){vmSetStatus(st.id,'Type the password for '+u+'.',true);pass.focus();return;}
-          var body={host:w.host,user:u,password:cur?'':pass.value};if(!cur&&rem.checked){body.remember=true;}
+          var body={host:w.host,user:u,password:cur?'':pass.value,plan:true};if(!cur&&rem.checked){body.remember=true;}
           go.disabled=true;vmSetStatus(st.id,'Connecting to '+w.host+'…',false);
           vmPost('/api/hvremote/connect',body,st.id,function(err){pass.value='';go.disabled=false;if(err){return;}vmMarkRunning('hvconnect','hvconnecting','Connecting to Hyper-V host '+w.host+'.');vmSetStatus(st.id,'Connecting. The plans copy as soon as '+w.host+' answers.',false);});
         };
@@ -40051,7 +40051,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(v.running&&v.action==='hvconnect'){panel.appendChild(el('div','migrate-inline-status',v.message||'Connecting to the Hyper-V host.'));box.appendChild(panel);return false;}
     if(!hvr){
       panel.appendChild(el('strong','','Connect to the Hyper-V host or cluster'));
-      panel.appendChild(el('p','migrate-help','Type the host\'s or the failover cluster\'s DNS name. Your current sign-in is used unless you choose a different account; either must be an administrator on the hosts. A different account\'s password stays in memory only, until Forget or you close the application.'));
+      panel.appendChild(el('p','migrate-help','Type the host\'s or the failover cluster\'s DNS name. Your current sign-in is used unless you choose a different account; either must be an administrator on the hosts. A different account\'s password stays in memory only, until Forget or you close the application (migration plans to that host keep it after Forget).'));
       var row=el('div','migrate-row'),hi=nwInput('nwHvHost',nw.hvHost||h.host||'','hvclu01.example.com'),acctRow=el('div','migrate-row'),ui=nwInput('nwHvUser',nw.hvUser||h.user||'','EXAMPLE\\admin'),pi=document.createElement('input');
       hi.setAttribute('aria-label','Hyper-V host or cluster name');ui.setAttribute('aria-label','Account');pi.type='password';pi.id='nwHvPassword';pi.autocomplete='new-password';pi.placeholder='Password';pi.setAttribute('aria-label','Password for the Hyper-V account');
       row.appendChild(hi);acctRow.appendChild(ui);acctRow.appendChild(pi);var go=el('button','primary-button','Connect');go.type='button';go.id='nwHvConnect';go.disabled=!!v.running;
