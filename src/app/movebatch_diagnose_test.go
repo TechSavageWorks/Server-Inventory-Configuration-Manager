@@ -340,7 +340,7 @@ func TestANewVMThatIsOffIsStarted(t *testing.T) {
 		t.Fatalf("not started: %+v", vm.Diag.Findings)
 	}
 	script := mbDiagStartScript("AAAA", "APP O'01")
-	for _, part := range []string{"-Id 'aaaa'", "if ($vm.Name -ne 'APP O''01')", "if ($state -eq 'Off') { Hyper-V\\Start-VM"} {
+	for _, part := range []string{"-Id 'aaaa'", "if ($vm.Name -ne 'APP O''01')", "if ($state -eq 'Off') {\n$startUntil"} {
 		if !strings.Contains(script, part) {
 			t.Errorf("%q is missing:\n%s", part, script)
 		}
@@ -372,12 +372,18 @@ func TestANewVMStartsOnlyWhileItsOldVMIsOff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"DiagStart", "DiagSecureBoot"} {
+	for _, name := range []string{"startNewVM", "DiagSecureBoot"} {
 		body := string(data)[strings.Index(string(data), "func (t *mbHostTarget) "+name+"("):]
 		body = body[:strings.Index(body, "\n}\n")]
 		ask, start := strings.Index(body, "t.oldVMOffNow("), strings.Index(body, "t.diagRun(")
 		if ask < 0 || start < ask {
 			t.Errorf("%s starts the new VM without asking for the old one first", name)
+		}
+	}
+	for _, name := range []string{"DiagStart", "StartMade"} {
+		body := string(data)[strings.Index(string(data), "func (t *mbHostTarget) "+name+"("):]
+		if body = body[:strings.Index(body, "\n}\n")]; !strings.Contains(body, "t.startNewVM(") || strings.Contains(body, "t.diagRun(") {
+			t.Errorf("%s does not start the new VM through startNewVM", name)
 		}
 	}
 }

@@ -81,7 +81,9 @@ type vmHyperVPlan struct {
 	// the script's reports and OwnerNotes its notes (hyperv_kept.go).
 	Kept        []hypervKeptItem `json:"kept,omitempty"`
 	KeptResults []string         `json:"keptResults,omitempty"`
-	OwnerNotes  string           `json:"-"`
+	// StartWaited is set when the host started the VM only after more tries.
+	StartWaited bool   `json:"startWaited,omitempty"`
+	OwnerNotes  string `json:"-"`
 }
 
 type vmHyperVOptions struct {

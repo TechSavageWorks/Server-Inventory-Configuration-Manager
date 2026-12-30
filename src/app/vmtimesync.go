@@ -109,6 +109,9 @@ func (p *vmHyperVPlan) CreationNotes(hyperVID, recordFolder string) []string {
 	noteIdentityExpected(hyperVID, p.KeptIdentity())
 	notes := append(p.IdentityNotes(), p.TimeSyncNotes(hyperVID, recordFolder)...)
 	notes = append(notes, p.KeptNotes()...)
+	if p.StartWaited {
+		notes = append(notes, vmStartWaitedNote)
+	}
 	if len(p.Changed) > 0 {
 		notes = append(notes, vmChangedNote(p.Name, p.Changed))
 	}
@@ -129,6 +132,9 @@ func (p *vmHyperVPlan) CreationNotes(hyperVID, recordFolder string) []string {
 	}
 	return notes
 }
+
+// vmStartWaitedNote: the start worked after more tries (rule 660).
+const vmStartWaitedNote = "The new host had no free memory for the new VM at first, or a disk file was still open. The start was tried again and worked."
 
 // vmTPMSignInNote: a new virtual TPM means Windows Hello PINs (and anything
 // else sealed to the old TPM) no longer work (2026-12-01, DESK1000VM1).

@@ -1872,7 +1872,7 @@ func (r *mbRunner) Remove(id string, ids []string) error {
 	for _, v := range ids {
 		want[v] = true
 	}
-	keep := []*mbVM{}
+	keep, gone := []*mbVM{}, []string{}
 	for _, vm := range plan.VMs {
 		if len(want) == 0 || want[vm.ID] {
 			switch vm.State {
@@ -1881,9 +1881,14 @@ func (r *mbRunner) Remove(id string, ids []string) error {
 			case mbTesting:
 				return errors.New(vm.Name + " has a test VM running; end the test first")
 			}
+			gone = append(gone, vm.Name)
 			continue
 		}
 		keep = append(keep, vm)
+	}
+	// Their copies wait for nothing any more.
+	for _, name := range gone {
+		r.guard.Clear(name)
 	}
 	if len(want) == 0 {
 		list := []*mbPlan{}

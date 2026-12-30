@@ -1407,7 +1407,8 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 			fail(http.StatusBadRequest, "Confirm with the VM's name: the VM the cutover made is used as the new VM.")
 			return
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		// It may start the VM first, which is tried for two minutes.
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 		err = runner.AdoptLeftover(ctx, input.ID, input.VMIDs[0])
 		cancel()
 	case "findTest":
@@ -1524,6 +1525,10 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 		}
 	default:
 		fail(http.StatusBadRequest, "Unknown action.")
+		return
+	}
+	if msg := (*userMsg)(nil); errors.As(err, &msg) {
+		writeUserError(response, http.StatusBadRequest, err)
 		return
 	}
 	if err != nil {

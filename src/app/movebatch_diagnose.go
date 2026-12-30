@@ -1303,9 +1303,10 @@ $vm = Hyper-V\Get-VM -Id %s -ErrorAction SilentlyContinue
 if (-not $vm) { throw 'The new VM is not on this host; nothing was changed.' }
 if ($vm.Name -ne %s) { throw ('The VM with this ID is now named ' + $vm.Name + '; nothing was changed.') }
 $state = [string]$vm.State
-if ($state -eq 'Off') { Hyper-V\Start-VM -VM $vm -ErrorAction Stop }
+if ($state -eq 'Off') {
+%s}
 elseif ($state -ne 'Running' -and $state -ne 'Starting') { throw ('The new VM is ' + $state + ', not off; nothing was changed.') }
-`, vmPSQuote(strings.ToLower(id)), vmPSQuote(name))
+`, vmPSQuote(strings.ToLower(id)), vmPSQuote(name), vmStartRetryScript(""))
 }
 
 // mbBootTestStateScript reads the boot test VM's state and heartbeat.

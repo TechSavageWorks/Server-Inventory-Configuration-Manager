@@ -130,3 +130,72 @@ func TestAVMSavedByAnOlderVersionCanStillBeUsed(t *testing.T) {
 		}
 	}
 }
+
+type mbAdoptStartFake struct {
+	*mbAdoptFakeTarget
+	startErr error
+	started  int
+}
+
+func (f *mbAdoptStartFake) StartMade(ctx context.Context, plan *mbPlan, vm *mbVM, id string) error {
+	f.started++
+	return f.startErr
+}
+
+// Lab fault 303: the VM the cutover made was still off, and using it showed
+// the server as moved in green with both VMs off. It is started first, and a
+// start that fails leaves the row as it is.
+func TestAVMThatIsOffIsStartedBeforeItCountsAsMoved(t *testing.T) {
+	fake := &mbFakeTarget{}
+	made := mbLOOurs("desk01")
+	made.State = "Off"
+	lo := &mbLOFakeTarget{mbRBFakeTarget: &mbRBFakeTarget{mbFakeTarget: fake}, info: mbLeftoverInfo{Host: "HV01"}, laterFrom: 2, later: made}
+	target := &mbAdoptStartFake{mbAdoptFakeTarget: &mbAdoptFakeTarget{mbLOFakeTarget: lo}, startErr: errors.New("exit status 1: Not enough memory in the system to start the virtual machine desk01")}
+	runner, now := mbTestRunner(t, fake)
+	runner.target = target
+	plan, _ := runner.Create("Wave 1", "vc", mbSettings{StartAt: *now, SyncMinutes: 30, Concurrency: 2, StartVMs: true}, mbVMs("desk01"))
+	runner.Sweep()
+	fake.mu.Lock()
+	fake.createErr = errors.New("exit status 1: Not enough memory in the system to start the virtual machine desk01")
+	fake.mu.Unlock()
+	_ = runner.ScheduleCutover(plan.ID, []string{"vm-desk01"}, *now)
+	runner.Sweep()
+	state := func() mbVM {
+		runner.mu.Lock()
+		defer runner.mu.Unlock()
+		p, _ := runner.planLocked(plan.ID)
+		return *mbFindVM(p, "vm-desk01")
+	}
+	err := runner.AdoptLeftover(context.Background(), plan.ID, "vm-desk01")
+	var msg *userMsg
+	if !errors.As(err, &msg) || !strings.Contains(msg.Say, "too little free memory") || target.started != 1 {
+		t.Fatalf("a VM that did not start: %v (%d starts)", err, target.started)
+	}
+	if vm := state(); vm.State != mbFailed || vm.Leftover == nil || !vm.CutOver.IsZero() {
+		t.Fatalf("counted as moved while it is off: %+v", vm)
+	}
+	target.startErr = nil
+	if err = runner.AdoptLeftover(context.Background(), plan.ID, "vm-desk01"); err != nil {
+		t.Fatal(err)
+	}
+	vm := state()
+	if vm.State != mbDone || target.started != 2 || strings.Contains(strings.Join(vm.Notes, " "), "not running yet") {
+		t.Fatalf("not used once it runs: %+v", vm)
+	}
+}
+
+// Lab fault 302: memory that Windows gives back within a minute must not end
+// a cutover whose old server is already off.
+func TestTheStartOfANewVMIsTriedAgainForReasonsThatPass(t *testing.T) {
+	plan := &vmHyperVPlan{}
+	script := plan.startScript("Write-Output (%s)")
+	for _, part := range []string{"AddSeconds(120)", "Hyper-V\\Start-VM -VM $vm -ErrorAction Stop; break", "0x8007000E", "-ge $startUntil) { throw }", "Write-Output ('" + vmStartWaited} {
+		if !strings.Contains(script, part) {
+			t.Errorf("%q is missing:\n%s", part, script)
+		}
+	}
+	plan.noteReport(vmStartWaited + "3")
+	if !strings.Contains(strings.Join(plan.CreationNotes("id", ""), " "), "tried again and worked") {
+		t.Error("the note does not say that the start took more tries")
+	}
+}

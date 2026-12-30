@@ -442,6 +442,8 @@ func hypervMoveRound(ctx context.Context, host hypervHost, request hypervMoveReq
 	} else {
 		round.PowerState = "poweredOff"
 		tracking.offTag()
+		// No checkpoint grows, so a wait from before the shutdown is over.
+		request.Space.Clear(request.SpaceOwner)
 	}
 
 	if err := hypervCopyDisks(ctx, request, disks, tracking, round, result, log); err != nil {

@@ -22838,7 +22838,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // dpFixButton takes the one button that fixes what a row needs (the
   // checklist's primary step, an error's fix, a clean-up or resume) out of
   // its details, built off-screen, so the row keeps it with its handler.
-  function dpFixFind(box){return box.querySelector('.ac-steps .primary-button,[data-mp-finishcut],[data-err-fix],[data-msg-fix],[data-mp-lo-clean],[data-as-lo-clean],[data-rb-again],[data-mp-again],[data-as-again],[data-mp-resumecut],[data-as-resumecut],[data-mp-misscut],[data-as-oldvm],[data-mp-gatecheck],[data-mp-testchecks],[data-as-retry],[data-mp-retry],[data-place-rebalance],[data-place-dynamicmem],[data-place-smaller],[data-place-start]');}
+  function dpFixFind(box){return box.querySelector('.ac-steps .primary-button,[data-mp-finishcut],.primary-button[data-lo-adopt],.primary-button[data-lo-clean],[data-err-fix],[data-msg-fix],[data-mp-lo-clean],[data-as-lo-clean],[data-rb-again],[data-mp-again],[data-as-again],[data-mp-resumecut],[data-as-resumecut],[data-mp-misscut],[data-as-oldvm],[data-mp-gatecheck],[data-mp-testchecks],[data-as-retry],[data-mp-retry],[data-place-rebalance],[data-place-dynamicmem],[data-place-smaller],[data-place-start]');}
   function dpFixButton(box){var b=dpFixFind(box);if(!b||b.disabled){return null;}b.classList.add('dp-fix');return b;}
   function dpMark(tbody,id){var rows=tbody.querySelectorAll('tr[data-dp-id]'),any=false;Array.prototype.forEach.call(rows,function(tr){var on=tr.getAttribute('data-dp-id')===id;if(on){any=true;}tr.classList.toggle('dp-selected',on);tr.setAttribute('aria-selected',on?'true':'false');tr.tabIndex=on?0:-1;});if(!any&&rows.length){rows[0].tabIndex=0;}}
   function tmMovable(strip,o){
@@ -42336,7 +42336,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(ph==='shutdown'){text='Cutting over: shutting the guest down';pct=0;busy=true;}
     // The old server still runs in these two (rule 608).
     else if(ph==='checks'){text='Cutting over: checking first';pct=0;busy=true;}
-    else if(ph==='sync'){text='Cutting over: copying the changes first '+pct+'%';bits.push('The old VM still runs');if(l.bytesPerSecond){bits.push(formatBytesShort(l.bytesPerSecond)+'/s');}if(l.secondsLeft){bits.push(mpDuration(l.secondsLeft)+' left');}}
+    else if(ph==='sync'){text='Cutting over: copying the changes first '+pct+'%';bits.push('The old VM is not touched yet');if(l.bytesPerSecond){bits.push(formatBytesShort(l.bytesPerSecond)+'/s');}if(l.secondsLeft){bits.push(mpDuration(l.secondsLeft)+' left');}}
     else if(ph==='script'){text='Cutting over: running your script before cutover';pct=0;busy=true;}
     else if(ph==='verify'){pct=l.verifyPercent||0;text='Cutting over: verifying the copy '+pct+'%';bits=verifyBits(l.verifyBytes,l.verifyTotalBytes,l.verifyBytesPerSecond,l.verifySecondsLeft);verify=true;}
     else if(ph==='create'){text='Cutting over: creating the new VM';pct=100;busy=true;bits.push('Final copy verified');}
@@ -42984,7 +42984,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     openMigrateDialog({title:'Use '+name+' and finish the cutover',path:'/api/plans',field:'confirm',expected:name,label:"Type the VM's name to confirm",button:'Use this VM',
       understand:'I understand the VM '+name+' the cutover made becomes the new VM and the steps after a cutover run now',
       paragraphs:['The last cutover made the Hyper-V VM '+name+host+' and stopped before finishing it. The Hyper-V host (and its cluster) is read again first; the VM is used only if it still has the same ID, on this host or another node.',
-        'Check that the old VM is powered off first: the cutover shut it down, and it must stay off. Then '+name+' counts as cut over, and the steps after every cutover run: the old VM\'s network adapters are set to not connect and it is renamed as migrated (unless the plan says otherwise), Roll back is recorded, the VM is made highly available when the plan asks, and the fix-up runs if the VM is running. Start the VM first if it is off.'],
+        'Check that the old VM is powered off first: the cutover shut it down, and it must stay off. Then '+name+' counts as cut over, and the steps after every cutover run: the old VM\'s network adapters are set to not connect and it is renamed as migrated (unless the plan says otherwise), Roll back is recorded, the VM is made highly available when the plan asks, and the fix-up runs. If '+name+' is off, it is started first, unless the plan leaves new VMs off. If it does not start, nothing is recorded and this row stays as it is.'],wait:lo.state==='Running'?'Checking the host\u2026':'Starting the VM\u2026',
       body:{action:'adoptLeftover',id:planId,vmIds:[vmId]},after:after});
   }
   function mpLoCheck(planId,vmId,statusId,after){
@@ -43043,7 +43043,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(!busy&&o.adopt){box.appendChild(el('div','mp-notes','Nothing is copied until this is settled, because the VM may run on the copies.'));}
     if(lo.detail){detailFold(box,lo.detail,'lodetail:'+o.key);}
     if(!busy){var row=el('div','mp-row-actions');
-      if(lo.adoptable&&o.adopt){var ad=el('button','primary-button','Use this VM and finish the cutover');ad.type='button';ad.setAttribute('data-lo-adopt',o.key);ad.title='Reads the Hyper-V host again and, if it is the same VM, records it as '+name+'\'s new VM and runs the steps after a cutover. Nothing on the VM is changed.';ad.addEventListener('click',o.adopt);row.appendChild(ad);}
+      if(lo.adoptable&&o.adopt){var ad=el('button','primary-button','Use this VM and finish the cutover');ad.type='button';ad.setAttribute('data-lo-adopt',o.key);ad.title='Reads the Hyper-V host again and, if it is the same VM, records it as '+name+'\'s new VM and runs the steps after a cutover. A VM that is off is started first.';ad.addEventListener('click',o.adopt);row.appendChild(ad);}
       if(lo.canClean){var c=el('button',lo.adoptable&&o.adopt?'secondary-button':'primary-button','Clean up and cut over again');c.type='button';c.setAttribute('data-lo-clean',o.key);c.title='Removes the VM an earlier cutover left (off, this application\'s own, on '+name+'\'s copies) and cuts '+name+' over';c.addEventListener('click',o.clean);row.appendChild(c);}
       if(o.check){var k=el('button','secondary-button','Check again');k.type='button';k.setAttribute('data-lo-check',o.key);k.title='Reads the Hyper-V host again; nothing is changed';k.addEventListener('click',o.check);row.appendChild(k);}
       if(row.childNodes.length){box.appendChild(row);}}
@@ -44031,7 +44031,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       cards.appendChild(card);
     });
   }
-  function mpNextText(p,v){return v.state==='done'?'':(p.paused||v.paused?'Paused':(v.state==='testing'?'After the test':(mpTime(v.nextSync)||'')));}
+  function mpNextText(p,v){return v.state==='done'?'':(p.paused||v.paused?'Paused':(v.state==='testing'?'After the test':(v.leftover||v.down?'Once the cutover is settled':(mpTime(v.nextSync)||''))));}
   // One line for a plan VM: its live step with a thin bar, or its state
   // chip and the one thing to know (a failure's first sentence, why it
   // waits, or its next step). The rest is in the details pane.
