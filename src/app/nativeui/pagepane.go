@@ -769,6 +769,11 @@ func (p *DetailsPane) SetState(s PaneState) {
 	}
 }
 
+// NewCountPill is the head's "N selected".
+func NewCountPill(n int) Widget {
+	return &bulkPill{fill: true, text: fmt.Sprintf("%d selected", n)}
+}
+
 // NewClearPill is the head's Clear button beside "N selected".
 func NewClearPill(run func()) Widget {
 	b := &bulkPill{text: "Clear", run: run}

@@ -1042,7 +1042,7 @@ func (b *accBuild) list(p *AccNode, l *List) {
 			}
 			continue
 		}
-		n := &AccNode{Role: AccRow, Bounds: r, Off: !shown, Picks: true, Picked: key == l.Selected, Focusable: true, At: i + 1 - groups, Of: of}
+		n := &AccNode{Role: AccRow, Bounds: r, Off: !shown, Picks: true, Picked: l.marks(key), Focusable: true, At: i + 1 - groups, Of: of}
 		var cells []string
 		for j, c := range l.Columns {
 			if c.Hidden {

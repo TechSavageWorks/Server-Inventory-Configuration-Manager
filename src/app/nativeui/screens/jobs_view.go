@@ -328,7 +328,7 @@ func NewJobs(api API) *Jobs {
 	j.tasks.ID = "jobs-tasks"
 	j.pane = ui.NewDetailsPane(j.body, j.tasks)
 	j.pane.Remember(&placePane{places: func() *Places { return j.Places }, key: "as"}, j.relayout)
-	rowMenus{ctx: func() *ui.Ctx { return j.ctx }, list: j.list, pane: j.pane, std: stdJobs, tickFirst: true, arrange: j.menuOrder, def: regexp.MustCompile(`^Open\b`), consoles: j.Consoles, shared: func(key string) string { return j.row(key).Name },
+	rowMenus{ctx: func() *ui.Ctx { return j.ctx }, list: j.list, pane: j.pane, std: stdJobs, tickFirst: true, arrange: j.menuOrder, bar: j.tickedActs, def: regexp.MustCompile(`^Open\b`), consoles: j.Consoles, shared: func(key string) string { return j.row(key).Name },
 		fix: func(key string) (string, func()) { return j.rowFix(j.row(key)) }}.attach()
 	menu := j.list.OnContext
 	j.list.OnContext = func(key string, at ui.Point) {
@@ -1005,6 +1005,25 @@ func (j *Jobs) hiddenTicked(sel []JobRow) []JobRow {
 	return out
 }
 
+// tickedActs are the ticked rows' actions for the row menu, in the page's
+// order: the details lead with their main one.
+func (j *Jobs) tickedActs() []rowAct {
+	acts := paneActs(j.pane, true)
+	at := func(a rowAct) int {
+		for i, b := range bulkActs {
+			if strings.HasPrefix(a.label, b.text+"…") || strings.HasPrefix(a.label, b.text+" (") || a.label == b.text {
+				return i
+			}
+		}
+		return len(bulkActs)
+	}
+	sort.SliceStable(acts, func(a, b int) bool { return at(acts[a]) < at(acts[b]) })
+	return acts
+}
+
+// ShowPicked is asShowPicked, when Jobs opens again.
+func (j *Jobs) ShowPicked() { j.list.ShowPicked() }
+
 // bulkActs are asActs: what the ticked rows can do together.
 var bulkActs = []struct{ act, text, tip string }{
 	{"install", "Install agents", "Install the replication agent on the selected servers through PowerShell remoting (Windows) or SSH (Linux)"},
@@ -1034,11 +1053,7 @@ func applies(act string, rows []JobRow) []JobRow {
 // the rows by plan, and the actions for all of them.
 func (j *Jobs) showBulk(sel []JobRow) {
 	n := plural(len(sel), "server") + " selected"
-	j.pane.SetHead(n, "", ui.NewClearPill(func() {
-		j.list.Checked = map[string]bool{}
-		j.showPane()
-		j.relayout()
-	}))
+	j.pane.SetHead(n, "", j.clearPill())
 	j.pane.SetWhere(nil)
 	j.pane.SetStrip(nil)
 	by := map[string][]string{}
@@ -1061,6 +1076,15 @@ func (j *Jobs) showBulk(sel []JobRow) {
 		paneInk("Pick an action in Tasks. It runs one server after another and skips any it does not apply to, saying why.", 12, ui.WeightNormal, "#52647c"))
 	j.body.Children = lines
 	j.arrange(j.bulkTasks(sel, "For the "+formatCount(len(sel))+" selected"))
+}
+
+// clearPill is the head's Clear: it unticks every row.
+func (j *Jobs) clearPill() ui.Widget {
+	return ui.NewClearPill(func() {
+		j.list.Checked = map[string]bool{}
+		j.showPane()
+		j.relayout()
+	})
 }
 
 // saidLines are the last action's answer (#asStatus). The page's is in the
@@ -1122,7 +1146,8 @@ func (j *Jobs) showPane() {
 	if j.paneOne != j.tickSig() {
 		j.paneOne = ""
 	}
-	if ticks > 1 && j.paneOne == "" {
+	j.list.NoMark = ticks > 1 && j.paneOne == ""
+	if j.list.NoMark {
 		j.showBulk(j.ticked())
 		return
 	}
@@ -1145,6 +1170,9 @@ func (j *Jobs) showPane() {
 		chips[0] = ui.NewChip("Rolling back", ui.ChipWarning)
 	}
 	chips = append(chips, headRoles(rolesOfRow(r))...)
+	if ticks > 1 {
+		chips = append(chips, ui.NewCountPill(ticks), j.clearPill())
+	}
 	j.pane.SetHead(r.Name, HowText(r), chips...)
 	j.pane.SetWhere(whereLabel(WaveText(r, j.state)))
 	st, ny := StageOf(r), NeedsYou(r)

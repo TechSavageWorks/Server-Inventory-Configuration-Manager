@@ -736,6 +736,10 @@ func (app *application) openNativeWindow(address string) bool {
 			arrived = false
 			key := shownAt
 			jobs.Places.ArriveScroll(&win.UI.Ctx, key, frame.Body(), win.Post, func() bool { return shownAt == key })
+			if frame.Content == ui.Widget(jobs) {
+				jobs.ShowPicked()
+				relayout()
+			}
 		}
 	}
 	appMenu := &screens.AppMenu{

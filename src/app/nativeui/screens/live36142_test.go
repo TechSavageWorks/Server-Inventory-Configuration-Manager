@@ -88,3 +88,39 @@ func TestShowAllShowsTheRow(t *testing.T) {
 		t.Fatal("not in view", len(j.keys))
 	}
 }
+
+// What the ticked rows' details and menu show beside the released app
+// (screen lab, 3.6.142, point 58).
+func TestTickedRowsLook(t *testing.T) {
+	j := NewJobs(&fakeAPI{rows: sampleRows()})
+	q := make(uiThread, 16)
+	j.Post = q.post
+	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), j)
+	u.Resize(ui.Size{W: 1366, H: 900})
+	j.load()
+	q.drain(func() bool { return len(j.keys) == 5 })
+	for _, k := range j.keys[:3] {
+		j.list.Checked[k] = true
+	}
+	j.list.OnChecked()
+	if !j.list.NoMark {
+		t.Error("a row stands out while the details are about all of them")
+	}
+	acts := j.tickedActs()
+	at := func(s string) int {
+		for i, a := range acts {
+			if strings.HasPrefix(a.label, s) {
+				return i
+			}
+		}
+		return -1
+	}
+	if at("Sync now") != 0 || at("Cut over") < at("Set wave") {
+		t.Errorf("%+v", acts)
+	}
+	j.list.Select(j.keys[4])
+	u.Layout()
+	if s := nativeuitest.SVG(u, ui.Size{W: 1366, H: 900}); j.list.NoMark || !strings.Contains(s, ">3 selected<") || !strings.Contains(s, ">Clear<") {
+		t.Error("the clicked row's head does not count the ticked ones")
+	}
+}

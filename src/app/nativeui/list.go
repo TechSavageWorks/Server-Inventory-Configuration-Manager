@@ -151,6 +151,9 @@ type List struct {
 	// toShow is a row or heading chosen before the list had a size; its first
 	// layout scrolls to it.
 	toShow string
+	// NoMark leaves the selected row unmarked, while the details are about
+	// all ticked rows.
+	NoMark bool
 	// PickedAnew is a row picked because the last one is gone (asPickedAnew):
 	// a remembered scroll must leave it in view.
 	PickedAnew string
@@ -810,7 +813,7 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 			continue
 		}
 		switch {
-		case key == l.Selected:
+		case l.marks(key):
 			c.FillRect(row, t.RowSelected)
 		case i == l.hoverRow:
 			c.FillRect(row, t.Surface2)
@@ -866,7 +869,7 @@ func (l *List) Paint(x *Ctx, c Canvas) {
 			}
 			c.PopClip()
 		}
-		if key == l.Selected {
+		if l.marks(key) {
 			c.FillRect(Rect{row.X, row.Y, 3, row.H}, t.Primary)
 		}
 	}
@@ -1067,6 +1070,13 @@ func (l *List) showRow(i int) {
 		s.Reveal(b.Y+top-l.offset-l.headH(), b.Y+top-l.offset+l.rowHOf(l.order[i]))
 	}
 }
+
+// marks reports whether the row stands out as the one the details are about.
+func (l *List) marks(key string) bool { return key == l.Selected && !l.NoMark }
+
+// ShowPicked brings a row that was picked because the last one is gone into
+// view, at the next layout (asShowPicked).
+func (l *List) ShowPicked() { l.reveal = l.PickedAnew != "" }
 
 // ShowKey scrolls a row just into view, where it stands in the list.
 func (l *List) ShowKey(key string) {
