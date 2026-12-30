@@ -99,6 +99,8 @@ func (j *Jobs) planMain(r JobRow) []ui.Widget {
 				text, tone = "Rolled back", ui.ChipWarning
 			case v.Method == "offline" && (v.State == "waiting" || v.State == "ready"):
 				text = "Copies at cutover"
+			case v.State == "ready" && v.awaitsSync():
+				tone = ui.ChipWarning
 			}
 			// The steps right above already say the state; the chip stands
 			// only beside the usable copy (.vm-track+.mp-chip).

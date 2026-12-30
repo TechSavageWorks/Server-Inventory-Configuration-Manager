@@ -24,6 +24,9 @@ type PlanDown struct {
 	New        string `json:"new"`
 	NewHost    string `json:"newHost"`
 	NewProblem string `json:"newProblem"`
+	// Restarted: the old VM was started again at Stopped and went off since
+	// (rule 667).
+	Restarted bool `json:"restarted"`
 }
 
 // newRuns is a stopped cutover whose new VM runs; newMaybe is one whose new
@@ -106,6 +109,9 @@ func DownText(d *PlanDown, name string, now time.Time) string {
 			t += " " + d.Problem
 		}
 		return t
+	}
+	if d.Restarted {
+		return name + " is off: its old VM was started again on " + at + ", but it is off now. Nobody can use this server. Start the old VM again and look at its console, or finish the cutover. Neither happens by itself."
 	}
 	why := "its cutover stopped on " + at + ", after the old VM was shut down"
 	if d.Interrupted {

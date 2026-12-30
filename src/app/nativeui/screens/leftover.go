@@ -361,12 +361,25 @@ type planConfirmUI struct {
 	run  *ui.Button
 }
 
+// pausedNote is loPausedNote: what the pause of this VM or its whole plan
+// means for a cutover that starts at once.
+func (j *Jobs) pausedNote(r JobRow) string {
+	switch p, v := j.planVM(r); {
+	case p != nil && p.Paused:
+		return " The plan is paused: " + r.Name + " is resumed for this, and the other VMs stay paused."
+	case v != nil && v.Paused:
+		return " " + r.Name + " is paused and is resumed for this."
+	}
+	return ""
+}
+
 func (j *Jobs) askCleanup(r JobRow) {
 	var lo Leftover
 	if r.Leftover != nil {
 		lo = *r.Leftover
 	}
 	paras, understand := CleanupText(r.Name, lo)
+	paras[len(paras)-1] += j.pausedNote(r)
 	body := map[string]any{"action": "cleanupCutover", "id": r.Plan, "vmIds": []string{r.VM}, "confirm": r.Name, "discardNew": lo.Ran}
 	j.planConfirm("Clean up and cut over "+r.Name+" again", "Clean up and cut over again", paras, understand, body)
 }
