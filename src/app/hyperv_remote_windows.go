@@ -543,6 +543,14 @@ func (a *application) hvRemoteRound(ctx context.Context, hv hvRemoteRuntime, vm 
 		a.mu.Unlock()
 		a.saveCaptureForRound(ctx, inventory, vm, options, log)
 	}
+	if cutover && !useReceiver {
+		// Read again right before the shutdown (rule 653).
+		if free, total, ok := vmFreeSpace(copyAdmin); ok {
+			if short := mbSpaceShort(vm.Name, []mbSpace{{Where: shown, Free: free, Total: total, Copies: true}}); short != "" {
+				return nil, errors.New("the cutover did not start and nothing was changed: " + short)
+			}
+		}
+	}
 	release, err := a.protectMove(ctx, vm, &request, node, log)
 	if err != nil {
 		a.copyTransfers().EndRunning(prefix, err, errors.Is(err, context.Canceled), false)

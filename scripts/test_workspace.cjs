@@ -774,7 +774,7 @@ async function fixture(browser,old=false){
    if(data.action==='applyDNS'){if(data.confirm!==data.vm||data.hash!=='h-now'){send(400,{ok:false,error:'Confirm the DNS changes.'});return;}send(200,{ok:true});return;}
    send(200,{ok:true});return;}
   if(url.pathname==='/api/plans'){
-   let body='';for await(const chunk of req)body+=chunk;const data=body?JSON.parse(body):{};planCalls.push({method:req.method,body:data,token:req.headers['x-app-token']});
+   let body='';for await(const chunk of req)body+=chunk;const data=body?JSON.parse(body):{};if(data.action!=='cutoverSpace'){planCalls.push({method:req.method,body:data,token:req.headers['x-app-token']});}
    if(req.method==='GET'){send(200,Object.assign({ok:true,sweeping:false,blocked:'',hyperVHere:true,testing:false,waves:{},switches:[{name:'Isolated',type:'Private'}]},plans));return;}
    if(data.action==='placement'&&plans.placement){send(200,{ok:true,placement:plans.placement});return;}
    if(data.action==='sync'){send(200,{ok:true,sync:plans.syncAnswer||{queued:(data.vmIds&&data.vmIds.length)||1}});return;}
@@ -1555,9 +1555,21 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
  }finally{await f.close();}});
  await check('Directory before its first answer: the details pane fills the space under the list',async()=>{const f=await fixture(browser);try{
   let go;const held=new Promise(r=>{go=r;});await f.page.route('**/api/directory',async r=>{await held;await r.fallback();});
-  await f.page.setViewportSize({width:1008,height:690});await goTool(f,'directory');await f.page.waitForTimeout(300);
+  await f.page.setViewportSize({width:1008,height:690});await goTool(f,'directory');await f.page.waitForTimeout(300);assert(!/No sources yet/.test(await f.page.locator('#dxCount').textContent()),'nothing says that there are no sources before they are read');
   const slack=await dockBottomSlack(f.page);assert.deepEqual(slack,[],slack.join('; '));
   go();await f.page.waitForFunction(()=>document.querySelector('#dxBody tr'),null,{timeout:15000});assert.deepEqual(await dockBottomSlack(f.page),[]);assert.deepEqual(f.errors,[]);
+ }finally{await f.close();}});
+ await check('Directory with many sources: the source count never lies over the details, at every window size (rule 655)',async()=>{const f=await fixture(browser);try{
+  f.dx.view.sources=[...Array(13).keys()].map(i=>({id:'dx'+i,kind:'ad',kindName:'Active Directory',name:'corp'+i+'.example.com',title:'corp'+i+'.example.com',state:'done',summary:'2 domain controllers',lastRead:'2026-12-29T10:00:00Z',bad:2,warn:3}));
+  f.dx.results=f.dx.results||{};for(let i=0;i<13;i++){f.dx.results['dx'+i]={findings:[...Array(9).keys()].map(k=>({severity:k<3?'bad':'warn',area:'Replication',say:'DC0'+k+' has not replicated for 2 days.',do:'Check the network between the two domain controllers.'}))};f.dx.offers['dx'+i]=[];}
+  await goTool(f,'directory');await f.page.waitForSelector('#dxPane [data-dx-finding]',{timeout:15000});
+  for(const size of [{width:1440,height:900},{width:1904,height:1000},{width:1350,height:690},{width:1008,height:690},{width:784,height:522}]){
+   await f.page.setViewportSize(size);await f.page.waitForTimeout(150);
+   const o=await f.page.evaluate(()=>{const q=s=>document.querySelector(s).getBoundingClientRect(),c=q('#dxCount'),p=q('#dxPane'),b=q('#dxPane .dp-body');return {count:[c.top,c.bottom],pane:[p.top,p.bottom],body:[b.top,b.bottom],bar:[q('#dxBar').top,q('#dxBar').bottom]};});
+   const box=await f.page.evaluate(()=>{const l=[...document.querySelectorAll('#dxBody tr')],top=document.querySelector('#dxBar').getBoundingClientRect().top;return l.filter(x=>x.getBoundingClientRect().bottom<=top+1).length;});if(size.height>=900){assert(box>=3,'the list stays in view above the details, got '+box+' rows at '+size.width);}
+   assert(o.count[0]>=o.body[1]-1||o.count[1]<=o.body[0]+1,'the count lies over the details at '+size.width+'x'+size.height+': '+JSON.stringify(o));
+  }
+  assert.deepEqual(f.errors,[]);
  }finally{await f.close();}});
  await check('Nothing is cut off: every tool and every New migration screen at 1024x768, 1366x768 and 1920x1080 scrolls instead of clipping, and Back and Next stay in view',async()=>{const f=await fixture(browser);try{
   f.vm.inventory=vmwareInventoryFixture();f.vm.plan=vmwarePlanFixture();
@@ -10287,7 +10299,15 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(await f.page.locator('#mpCutSchedule').evaluate(b=>b.classList.contains('primary-button')));assert(!await f.page.locator('#mpCutNow').evaluate(b=>b.classList.contains('primary-button')),'Cut over now is not the main button once a time is typed');
   assert(!(await f.page.locator('#mpCutWho').textContent()).includes('Paused'));f.plans.plans[0].paused=true;
   await f.page.waitForFunction(()=>document.querySelector('#mpCutWho').textContent.includes('A cutover at a set time does not start until you press Resume.'),null,{timeout:15000});
+  assert((await f.page.locator('#mpCutWho').textContent()).includes('Cut over now resumes it by itself.'));
   f.plans.plans[0].paused=false;await f.page.waitForFunction(()=>!document.querySelector('#mpCutWho').textContent.includes('Paused'),null,{timeout:15000});
+  // Rule 653: the window reads the new host's free space and says so before the press.
+  {const ans=space=>{f.plans.answers=Object.assign({},f.plans.answers,{cutoverSpace:{ok:true,space}});return f.page.evaluate(()=>{Date.now=(n=>()=>n()+31000)(Date.now);});},id=f.plans.plans[0].vms[0].id;
+   await ans([{vm:id,name:'APP01',text:'There is not enough free space in D:\\Copies on HV-HOST02: nothing is free.',stops:true}]);
+   await f.page.waitForFunction(()=>document.querySelector('#mpCutWho').textContent.includes('The cutover of APP01 would not start now: There is not enough free space in D:\\Copies on HV-HOST02: nothing is free.'),null,{timeout:20000});
+   await ans([{vm:id,name:'APP01',text:'The disk of its copies has 10 GB free, so one more sync runs before the old VM is shut down.'}]);
+   await f.page.waitForFunction(()=>/one more sync runs/.test(document.querySelector('#mpCutWho').textContent)&&!/would not start now/.test(document.querySelector('#mpCutWho').textContent),null,{timeout:20000});
+   await ans([]);await f.page.waitForFunction(()=>!/one more sync runs/.test(document.querySelector('#mpCutWho').textContent),null,{timeout:20000});}
   await f.page.locator('#mpCutSchedule').click();
   await f.page.waitForFunction(()=>document.querySelector('#mpConfirm').value===''&&!document.querySelector('#mpCutForm').open,null,{timeout:15000});
   const cut=f.planCalls.find(c=>c.body.action==='cutover');assert.deepEqual(cut.body.vmIds,['vm-app01']);assert.equal(cut.body.confirm,'wave 1');assert(cut.body.at.startsWith('2026-12-0'));
@@ -11859,6 +11879,17 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForSelector('#asPane [data-as-notback="r7"]',{timeout:15000});assert(!/may be down|are off/.test(await f.page.locator('#asRows tr').textContent()));
   await layoutAt(f,'Moved VM without a plan');assert.deepEqual(f.errors,[]);
  }finally{await f.close();}});
+ await check('A cutover that syncs first says the old VM still runs, and a sync that failed part way shows no usable copy (rule 653)',async()=>{const f=await fixture(browser);try{
+  f.plans.plans=[];
+  const row={key:'vm:p1-r8',kind:'plan',plan:'p1',planName:'Wave 1',vm:'vm-8',seeded:true,method:'Hyper-V',name:'DESK08',detail:'HV01',state:'cutting',stateText:'Cutting over',percent:40,lagSeconds:-1,actions:[],live:{cutover:true,phase:'sync',percent:40,bytesRead:1048576,bytesPerSecond:1048576,secondsLeft:20,elapsed:30,stagePercent:-1}};
+  f.servers.rows=[row];f.servers.summary={total:1,states:{cutting:1},scheduled:0,methods:{}};
+  await goTool(f,'servers');await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr').length===1,null,{timeout:15000});await asPick(f,row.key);
+  await f.page.waitForFunction(()=>/Syncing first/.test(document.querySelector('#asRows tr').textContent)&&/copying the changes first 40%/.test(document.querySelector('#asPane').textContent),null,{timeout:15000});
+  assert(!/Final copy|shutting/i.test(await f.page.locator('#asRows tr').textContent()));
+  delete row.live;row.state='failed';row.stateText='Failed';row.percent=-1;row.noWholeCopy=true;row.reason='The last round failed: there is not enough free space in D:\\Copies on HV02 (nothing is free).';
+  await f.page.waitForSelector('#asPane [data-no-whole-copy]',{timeout:15000});assert.equal(await f.page.locator('#asPane [data-usable]').count(),0);
+  await layoutAt(f,'No complete copy');assert.deepEqual(f.errors,[]);
+ }finally{await f.close();}});
  await check('Partly rolled back: a roll back whose old VM did not start is red, says both VMs are off, offers only Roll back again, and a roll back that runs is not Done (rule 621)',async()=>{const f=await fixture(browser);try{
   const at=new Date(Date.now()-600000).toISOString(),cut=new Date(Date.now()-3600000).toISOString(),stopped='The new VM is off, but the old VM did not start. Follow the steps below.';
   const vm=Object.assign({wave:1,failures:0,disks:[]},{id:'vm-7',name:'DESK07',state:'done',seeded:true,hyperVId:'id-7',cutOver:cut,error:'',live:null,diag:{at:cut,headline:'Checked before the roll back'},rolledBack:{at,partial:true,newId:'id-7',newName:'DESK07',host:'HV02',message:stopped}});
@@ -11881,6 +11912,10 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(await f.page.locator('[data-tc-restore],[data-tc-remove]').count(),0,'no Go back and no Remove now');
   assert.deepEqual(await f.page.evaluate(()=>{const t=document.querySelector('#cpOwned');return t?t.querySelectorAll('[data-cp-remove]').length:0;}),0);
   assert(!await f.page.locator('#rbTurnOff').isVisible(),'no tick box for turning off a VM that is off');
+  // The heading follows what is read while the window is open (rule 655).
+  const head=x=>f.page.waitForFunction(y=>document.querySelector('#rbDialog .safety-head-title').textContent.includes(y),x,{timeout:15000});
+  rec.state='failed';f.state.vmware.rollback.serial=2;await head('will be shut down');assert(await f.page.locator('#rbTurnOff').isVisible());
+  rec.state='partial';f.state.vmware.rollback.serial=3;await head('already off');assert(!await f.page.locator('#rbTurnOff').isVisible());
   // A refusal goes when the roll back that caused it has ended.
   await f.page.evaluate(()=>{const b=document.querySelector('#rbDialogError');b.textContent='Another rollback is running; wait for it to finish.';b.classList.remove('hidden');});
   f.state.vmware.rollback.running='r9';f.state.vmware.rollback.serial=11;await f.page.waitForTimeout(2500);assert(await f.page.locator('#rbDialogError').isVisible(),'the refusal stays while it runs');
@@ -11971,7 +12006,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   // Rule 581: the window itself says which plan VM a set time does not start.
   assert(!await f.page.locator('#asCutNotes').isVisible());f.servers.rows[0].state='paused';await f.page.locator('#asCutWhen').selectOption('at');
   await f.page.waitForFunction(()=>document.querySelector('#asCutNotes').textContent==='Paused: DC01. A cutover at a set time does not start until you press Resume.',null,{timeout:15000});assert(await f.page.locator('#asCutNotes').isVisible());
-  f.servers.rows[0].state='insync';await f.page.locator('#asCutWhen').selectOption('now');await f.page.waitForFunction(()=>document.querySelector('#asCutNotes').textContent==='');
+  await f.page.locator('#asCutWhen').selectOption('now');await f.page.waitForFunction(()=>document.querySelector('#asCutNotes').textContent==='Paused: DC01. Cut over now resumes it by itself.',null,{timeout:15000});
+  f.servers.rows[0].state='insync';await f.page.locator('#asCutWhen').selectOption('at');await f.page.locator('#asCutWhen').selectOption('now');await f.page.waitForFunction(()=>document.querySelector('#asCutNotes').textContent==='');
   // Its buttons stay in view when the notes make the window taller than the screen.
   {const was=f.page.viewportSize();await f.page.setViewportSize({width:1008,height:420});await f.page.evaluate(()=>{const n=document.querySelector('#asCutPreview');for(let i=0;i<12;i++){n.appendChild(document.createElement('li')).textContent='Wave';}});
    const b=await f.page.evaluate(()=>{const seen=x=>{const e=document.querySelector(x),r=e.getBoundingClientRect(),h=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return !!h&&!!h.closest(x);},r=document.querySelector('#asCutRun').getBoundingClientRect(),d=document.querySelector('#asFormCutover').getBoundingClientRect(),h=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return {ok:r.bottom<=d.bottom&&d.bottom<=innerHeight,hit:!!h&&!!h.closest('#asCutRun')&&(seen('#asCutConfirmTick')||seen('#asCutConfirm')),long:document.querySelector('#asFormCutover .about-body').scrollHeight>document.querySelector('#asFormCutover .about-body').clientHeight};});

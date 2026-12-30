@@ -497,6 +497,9 @@ func (r *mbRunner) Placement(ctx context.Context, id, vmID string) (mbPlacement,
 	}
 	in.KeepStatic = keep
 	p := mbDecidePlacement(vmCopy.Name, vmCopy.Node, in, r.now())
+	if p.Chosen != "" {
+		r.placeSpace(&snapshot, &vmCopy, &p)
+	}
 	return p, r.SetPlacement(id, vmID, p)
 }
 

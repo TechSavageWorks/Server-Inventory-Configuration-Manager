@@ -28,6 +28,11 @@ func (a *application) protectMove(ctx context.Context, vm vmMachine, request *vm
 	}
 	owner := vm.Name
 	request.Space, request.SpaceOwner = guard, owner
+	if vmBeforeCutover(ctx) {
+		// The cutover has looked at the new host's space itself, and the free
+		// space kept there would hold a sync that is what makes room.
+		return func() {}, nil
+	}
 	if request.NewSink == nil && request.CopyFolder != "" {
 		folder := request.CopyFolder
 		request.TargetVolume = func() (pgVolume, bool) { return pgFolderVolume(folder, vmFreeSpace) }

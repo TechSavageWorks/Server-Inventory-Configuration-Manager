@@ -1229,8 +1229,8 @@ html[data-theme="dark"] .ah-head strong,html[data-theme="dark"] .ah-total{color:
 .dx-find-text{display:flex;flex-direction:column;gap:2px;min-width:0}.dx-find-say{color:#1b2942}.dx-find-do{color:#52647c;font-size:max(10.5px,calc(12.5*var(--fz)))}.dx-find-text .err-detail{margin-top:2px}
 .dx-finds-head:focus{outline:none}
 .dx-path{display:inline-flex;align-items:baseline;gap:var(--s2);max-width:100%;min-width:0}.dx-path-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:Consolas,'Cascadia Mono',monospace;font-size:max(10.5px,calc(12*var(--fz)))}.dx-path-copy{flex:0 0 auto}
-#tabDirectory .dx-body>#dxBar:not(.hidden){flex:1 1 auto;display:flex;flex-direction:column;min-height:0}
-#dxBar>#dxPane{flex:1 1 auto}#dxPane:not(.collapsed)>.dp-wrap{flex:1 1 auto}#dxPane:not(.collapsed) .dp-main-col{height:auto;flex:1 1 auto;min-height:var(--dp-h,150px)}#dxPane:not(.collapsed) .dp-body{height:auto;min-height:var(--dp-h,150px)}
+#tabDirectory .dx-body>#dxBar:not(.hidden){flex:1 0 auto;display:flex;flex-direction:column}
+#dxBody .mp-chip+.dp-hint{margin-left:var(--s2)}#dxBar>#dxPane{flex:1 0 auto}#dxPane:not(.collapsed)>.dp-wrap{flex:1 1 auto}#dxPane:not(.collapsed) .dp-main-col{height:auto;flex:1 1 auto;min-height:var(--dp-h,150px)}#dxPane:not(.collapsed) .dp-body{flex:1 1 0;height:0;min-height:var(--dp-h,150px)}
 .dp-pane.collapsed .dp-tasks-inline:not(.hidden){display:flex}.dp-tasks.dp-tasks-inline{flex:0 1 auto;height:auto;overflow:visible;border-left:0;padding:0;background:none;flex-direction:row;align-items:center;gap:var(--s2);margin-left:auto}.dp-inline .dp-tools{margin-left:0}
 .dp-tasks-inline .dp-task-main,.dp-task-more>summary{display:inline-flex;align-items:center;gap:var(--s1);width:auto;min-width:0;height:auto;min-height:calc(28*var(--fz));padding:2px calc(12*var(--sp));font-size:max(10.5px,calc(12*var(--fz)));white-space:nowrap}
 .dp-task-main::after{content:attr(data-label)}.dp-task-main .ctx-ico{flex:0 0 auto}
@@ -8481,7 +8481,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
           </div>
           <div class="vm-table-wrap" id="dxTableWrap"><table class="vm-table dp-table" id="dxTable"><thead><tr><th scope="col">Source</th><th scope="col">Kind</th><th scope="col">State</th><th scope="col">Summary</th><th scope="col">Last read</th></tr></thead><tbody id="dxBody"></tbody></table></div>
           <div class="dock-bar" id="dxBar" aria-label="Sources">
-            <div class="dock-row"><span class="dock-count" id="dxCount">No sources yet.</span><span class="dock-note as-why" id="dxWhy" role="status"></span></div>
+            <div class="dock-row"><span class="dock-count" id="dxCount">Reading the saved sources…</span><span class="dock-note as-why" id="dxWhy" role="status"></span></div>
           </div>
         </div></div></div>
       <dialog class="shortcuts-dialog act-dialog" id="dxAddDialog" aria-labelledby="dxAddTitle">
@@ -12265,7 +12265,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     {re:/datastore .*could not be reached|could not reach .* for the export|did not answer within|did not properly respond|failed to respond|wsarecv|deadline exceeded|timeout|timed out|connection (was )?(reset|refused)|no such host/i,title:'A server did not answer',text:'The network or the server could not be reached. If it should be on, check it and try again; an unfinished copy carries on from where it stopped. After a finished cutover this is expected for the computer that was replaced.',fix:'retry',fixText:'Copy this VM again now'},
     {re:/not logged in|session is not authenticated|password .*(missing|needed)|sign in again|NotAuthenticated/i,title:'The vCenter sign-in has ended',text:'Sign in again; the plan carries on by itself.',fix:'signin',fixText:'Sign in again…'},
     {re:/access is denied|access denied|permission/i,title:'The account was refused',text:'The account used here does not have the rights this step needs.',fix:'',fixText:''},
-    {re:/not enough free space/i,title:'Not enough free space',text:'Choose a larger volume for the copies, or free space on this one, then copy again.',fix:'',fixText:''},
+    {re:/not enough free space/i,title:'Not enough free space',text:'Free some space in the folder named below, then try again. While nothing is copied yet, a larger volume can be chosen instead.',fix:'',fixText:''},
     {re:/no virtual switch named/i,title:'A network goes to a switch the host does not have',text:'Name a switch that the Hyper-V host has for every network.',fix:'netmap',fixText:'Change the networks'},
     {re:/is now called|more disks .* than (the inventory|when its server)|Read (the|its) (inventory|server|Hyper-V host) again|not found when its server was last read|no longer uses/i,title:'The VM changed since it was read',text:'Read vCenter or the Hyper-V host again so the plan has its current disks and name.',fix:'readagain',fixText:'Read it again…'},
     {re:/did not shut down within|could not be shut down|shutdown request failed/i,title:'The guest did not shut down',text:'Nothing was cut over and the old VM was not powered off by force. Check it from its console (VMware Tools, or on Hyper-V the integration services, must be running), then cut over again.',fix:'',fixText:''},
@@ -14257,7 +14257,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       var last=el('td','',mpTime(r.lastRead));last.setAttribute('data-sort',r.lastRead||'');tr.appendChild(last);
       body.appendChild(tr);
     });
-    byId('dxCount').textContent=list.length?vmPlural(list.length,'source'):'No sources yet.';
+    byId('dxCount').textContent=list.length?vmPlural(list.length,'source'):dxView?'No sources yet.':'Reading the saved sources…';
     var d=dxPaneEl();dpRows(body,d,function(key,byHand){dxShow(key,byHand);});
     var ids=shown.map(function(r){return r.id;}),want=dxPaneKey||place.pick.dx||'';if(ids.indexOf(want)<0){want=(shown.filter(function(r){return r.state==='failed'||r.bad>0;})[0]||shown[0]||{}).id||'';}
     dxShow(want,false);
@@ -18266,12 +18266,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     rbDialogRec=r;
     byId('rbDialogTitle').textContent='Roll back '+r.name;
     byId('rbDialogData').textContent=r.dataWarning;
-    var newOff=rbNewOff(r);
-    document.querySelector('#rbDialog .safety-head-title').textContent='Roll back to the original server \u2014 '+(newOff?'the migrated VM is already off':'migrated VM will be shut down');
-    document.querySelector('#rbDialog .safety-head-desc').textContent=newOff?'Checks that the new VM is still off and disconnected, then finishes what the last try left undone on the original server.':'Shuts down and disconnects the new VM first, then restores the original server\'s name and adapters only after the new VM is confirmed off.';
     byId('rbDialogDCText').textContent=r.dcWarning||'';byId('rbDialogDC').classList.toggle('hidden',!r.dc);byId('rbDCTick').checked=false;
     byId('rbDialogWindow').textContent=r.window;
-    byId('rbTurnOff').parentNode.classList.toggle('hidden',rbNewOff(r));byId('rbTurnOff').checked=true;byId('rbReconnect').checked=true;byId('rbStart').checked=true;
+    byId('rbTurnOff').checked=true;byId('rbReconnect').checked=true;byId('rbStart').checked=true;
     byId('rbReconnectRow').classList.toggle('hidden',r.source.kind!=='vmware');
     byId('rbStartLabel').textContent=r.source.kind==='agent'?'Ask the agent on '+r.source.name+' to start its stopped services and pause the job':(r.source.kind==='other'?'Show the steps to start the original by hand':'Start '+r.source.name+' when the new VM is off');
     var style=cfmStyle();
@@ -18285,6 +18282,11 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   }
   function rbSyncDialog(){
     var r=rbDialogRec;if(!r){return;}var o=rbOptions();
+    // The new VM can turn out to be off while the window is open.
+    var newOff=rbNewOff(r);
+    document.querySelector('#rbDialog .safety-head-title').textContent='Roll back to the original server \u2014 '+(newOff?'the migrated VM is already off':'migrated VM will be shut down');
+    document.querySelector('#rbDialog .safety-head-desc').textContent=newOff?'Checks that the new VM is still off and disconnected, then finishes what the last try left undone on the original server.':'Shuts down and disconnects the new VM first, then restores the original server\'s name and adapters only after the new VM is confirmed off.';
+    byId('rbTurnOff').parentNode.classList.toggle('hidden',newOff);
     // The line says what the ticks above it do (rule 602).
     byId('rbConfirmTickLabel').textContent='I understand the new '+r.name+(rbNewOff(r)?' stays off':' is turned off')+' and the original '+(!o.start||r.source.kind==='other'?'stays off until I start it myself':'starts again')+'; changes made on the new one since the cutover stay on it';
     var ol=byId('rbDialogSteps'),sig=JSON.stringify(rbPlannedSteps(r,o));if(ol.getAttribute('data-sig')!==sig){ol.setAttribute('data-sig',sig);ol.textContent='';rbPlannedSteps(r,o).forEach(function(t){ol.appendChild(el('li','',t));});}
@@ -23126,7 +23128,25 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // What Review of New migration says about the IP settings (rule 590).
   function nwFixText(o){var held=vmwareState()&&vmwareState().guestAuto;return o.fixUpOffline!==false||(held&&held.hasPassword)?', IP settings put back automatically':', IP settings not put back until you enter a guest administrator account';}
   // What the cutover box says about the chosen VMs besides what it does.
-  function vmCutNotes(ids){return [vmOffNetworkText(ids),vmNoFixText(ids),vmWholeText(ids),vmTPMText(ids.map(vmFind).filter(Boolean),true)].filter(Boolean);}
+  function vmCutNotes(ids){return [vmOffNetworkText(ids),vmNoFixText(ids),vmWholeText(ids),vmTPMText(ids.map(vmFind).filter(Boolean),true),cutSpaceText(ids)].filter(Boolean);}
+  // The free space on the new host, read while a cutover's window is open
+  // (rule 653), so a cutover that would be refused says so before the press.
+  var cutSpaces={key:'',at:0,notes:{},run:0};
+  function cutSpaceText(ids){
+    var key=ids.slice().sort().join('|'),now=Date.now(),plans={};if(!key){return '';}
+    vmArr((mpState||{}).plans).forEach(function(p){vmArr(p.vms).forEach(function(v){if(ids.indexOf(v.id)>=0){(plans[p.id]=plans[p.id]||{})[v.id]=1;}});});
+    vmArr((asState||{}).rows).forEach(function(r){if(r.kind==='plan'&&ids.indexOf(r.vm)>=0){(plans[r.plan]=plans[r.plan]||{})[r.vm]=1;}});
+    if(cutSpaces.key!==key){cutSpaces={key:key,at:0,notes:{},run:cutSpaces.run+1};}
+    if(now-cutSpaces.at>30000){
+      cutSpaces.at=now;var run=cutSpaces.run;
+      Object.keys(plans).forEach(function(id){
+        request('POST','/api/plans',{action:'cutoverSpace',id:id,vmIds:Object.keys(plans[id])},function(err,data){if(cutSpaces.run!==run){return;}cutSpaces.notes[id]=err?[]:vmArr(data&&data.space);cutSpaceShow();});});
+    }
+    var all=[];Object.keys(cutSpaces.notes).forEach(function(id){all=all.concat(cutSpaces.notes[id]);});
+    var stops=all.filter(function(n){return n.stops;}),first=all.filter(function(n){return !n.stops;});
+    return stops.slice(0,3).map(function(n){return 'The cutover of '+n.name+' would not start now: '+n.text;}).concat(stops.length>3?['And '+(stops.length-3)+' more would not start for the same reason.']:[]).concat(first.slice(0,3).map(function(n){return (ids.length>1?n.name+': ':'')+n.text;})).concat(first.length>3?['The same goes for '+(first.length-3)+' more.']:[]).join(' ');
+  }
+  function cutSpaceShow(){if(byId('mpCutForm').open){syncMpButtons();}if(asForm==='cutover'){asFormSync();}if(byId('nwActForm').open){nwSyncCut();}}
   // The new VM gets a new virtual TPM, so BitLocker inside asks for its recovery key once.
   // Said in Review and before the cutover (fault 256): the details of the VM alone are easy to miss.
   function vmTPMText(vms,cutting){
@@ -36938,7 +36958,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   }
   function asDetailMain(r){
     var st=el('div','dp-main');
-      var rtk=rowTrack(r);if(rtk){st.appendChild(rtk);}var ub=usableBadge(r.usableAt,r.earlierPoints||0,r.kind==='plan'?function(){ptOpen(r.plan,r.vm);}:null);if(ub){if(r.kind==='job'){ub.title='The newest whole copy of every disk (the last finished round). Start VMs from copies on the receiving Hyper-V host starts a test or production VM from it.';}st.appendChild(ub);}if(r.rolledBack&&r.kind==='plan'){st.appendChild(asRollbackBox(r));}asRollbackOf(st,r);if(r.state==='cutover'&&(r.kind==='plan'||r.kind==='move')&&fixupStage(r.name)!=='done'&&fixupStateOf(r.name)!=='running'&&fixupStateOf(r.name)!=='waiting'){var mk=fxMarkButton(r.name,'','');mk.className='link-button';st.appendChild(mk);}if(r.placement&&r.kind==='plan'){st.appendChild(placeBox(r.placement,r.name,{key:'as:'+r.key,run:r.rebalance||null,rebalance:function(rb){plRebalanceAsk(r.plan,r.planName||'',r.vm,r.name,rb,function(){asLoad();});},dynamicMem:function(dp){dmOpen(r.plan,r.planName||'',r.vm,r.name,dp,function(){asLoad();});},startOn:function(n){plStartAsk(r.plan,r.planName||'',r.vm,r.name,n,function(){asLoad();});},startSmaller:function(mb,node,warn,dyn){szStartAsk(r.plan,r.planName||'',r.vm,r.name,mb,node,warn,function(){asLoad();},dyn);},choose:function(){var go=function(){plOpen(r.plan,r.vm);};if(mpState&&vmArr(mpState.plans).length){go();}else{request('GET','/api/plans',null,function(e,d){if(!e){mpState=d||{};}go();});}}}));}if(r.down&&r.kind==='plan'){st.appendChild(mpDownBox(r.down,{id:r.plan,name:r.planName||''},r.vm,r.name,!r.leftover&&r.seeded,function(){asLoad();}));}if(r.leftover&&r.kind==='plan'){st.appendChild(loBox(r.leftover,r.name,{key:'as:'+r.key,adopt:function(){mpLoAdopt(r.plan,r.vm,r.name,r.leftover,function(){asLoad();});},clean:function(){mpLoAsk(r.plan,r.vm,r.name,r.leftover,function(){asLoad();});},check:function(){mpLoCheck(r.plan,r.vm,null,function(){asLoad();});}}));}if(r.reason&&!r.leftover&&!(r.down&&r.down.interrupted)&&!r.placement&&!(r.rolledBack&&r.kind==='plan')){var ah=r.state==='failed'||r.state==='unreachable'?errorHelp(r.reason,{fixes:r.kind==='plan'?{leftover:function(){mpLoAsk(r.plan,r.vm,r.name,null,function(){asLoad();});},retry:function(){asRetryRow(r);},signin:function(){siOpen(r.server||asPlanServer(r));},readagain:function(){siOpen(r.server||asPlanServer(r),{again:true});},netmap:function(){showTool('plan');}}:{}}):null;if(ah){st.appendChild(ah);}st.appendChild(errLine(r.reason,'as-reason'+(ah?' explained':''),'as:'+r.key));}if(vmArr(r.actions).indexOf('resumecutover')>=0){var rcWrap=el('div','dp-actions');rcWrap.appendChild(asResumeCutButton(r));st.appendChild(rcWrap);}
+      var rtk=rowTrack(r);if(rtk){st.appendChild(rtk);}var ub=usableBadge(r.usableAt,r.earlierPoints||0,r.kind==='plan'?function(){ptOpen(r.plan,r.vm);}:null);if(ub){if(r.kind==='job'){ub.title='The newest whole copy of every disk (the last finished round). Start VMs from copies on the receiving Hyper-V host starts a test or production VM from it.';}st.appendChild(ub);}else if(r.noWholeCopy){var nwc=el('span','usable-badge none','No complete copy at the moment');nwc.setAttribute('data-no-whole-copy','');nwc.title='The last sync stopped after it had written into the copy. The next sync that finishes makes the copy complete again.';st.appendChild(nwc);}if(r.rolledBack&&r.kind==='plan'){st.appendChild(asRollbackBox(r));}asRollbackOf(st,r);if(r.state==='cutover'&&(r.kind==='plan'||r.kind==='move')&&fixupStage(r.name)!=='done'&&fixupStateOf(r.name)!=='running'&&fixupStateOf(r.name)!=='waiting'){var mk=fxMarkButton(r.name,'','');mk.className='link-button';st.appendChild(mk);}if(r.placement&&r.kind==='plan'){st.appendChild(placeBox(r.placement,r.name,{key:'as:'+r.key,run:r.rebalance||null,rebalance:function(rb){plRebalanceAsk(r.plan,r.planName||'',r.vm,r.name,rb,function(){asLoad();});},dynamicMem:function(dp){dmOpen(r.plan,r.planName||'',r.vm,r.name,dp,function(){asLoad();});},startOn:function(n){plStartAsk(r.plan,r.planName||'',r.vm,r.name,n,function(){asLoad();});},startSmaller:function(mb,node,warn,dyn){szStartAsk(r.plan,r.planName||'',r.vm,r.name,mb,node,warn,function(){asLoad();},dyn);},choose:function(){var go=function(){plOpen(r.plan,r.vm);};if(mpState&&vmArr(mpState.plans).length){go();}else{request('GET','/api/plans',null,function(e,d){if(!e){mpState=d||{};}go();});}}}));}if(r.down&&r.kind==='plan'){st.appendChild(mpDownBox(r.down,{id:r.plan,name:r.planName||''},r.vm,r.name,!r.leftover&&r.seeded,function(){asLoad();}));}if(r.leftover&&r.kind==='plan'){st.appendChild(loBox(r.leftover,r.name,{key:'as:'+r.key,adopt:function(){mpLoAdopt(r.plan,r.vm,r.name,r.leftover,function(){asLoad();});},clean:function(){mpLoAsk(r.plan,r.vm,r.name,r.leftover,function(){asLoad();});},check:function(){mpLoCheck(r.plan,r.vm,null,function(){asLoad();});}}));}if(r.reason&&!r.leftover&&!(r.down&&r.down.interrupted)&&!r.placement&&!(r.rolledBack&&r.kind==='plan')){var ah=r.state==='failed'||r.state==='unreachable'?errorHelp(r.reason,{fixes:r.kind==='plan'?{leftover:function(){mpLoAsk(r.plan,r.vm,r.name,null,function(){asLoad();});},retry:function(){asRetryRow(r);},signin:function(){siOpen(r.server||asPlanServer(r));},readagain:function(){siOpen(r.server||asPlanServer(r),{again:true});},netmap:function(){showTool('plan');}}:{}}):null;if(ah){st.appendChild(ah);}st.appendChild(errLine(r.reason,'as-reason'+(ah?' explained':''),'as:'+r.key));}if(vmArr(r.actions).indexOf('resumecutover')>=0){var rcWrap=el('div','dp-actions');rcWrap.appendChild(asResumeCutButton(r));st.appendChild(rcWrap);}
     if(vmArr(r.consoles).length){var cbs=el('div','console-buttons dp-actions');vmArr(r.consoles).forEach(function(c){var cb=c.findPlan?testConsoleButton(c.findPlan,c.findVm,{name:c.target.name,error:c.error||''},c.target.host):consoleButton(c.target,c.label+' console');var vid={'Source':'console-source','New VM':'console-new','Test VM':'console-test'}[c.label];if(vid){cb.setAttribute('data-va',vid);}cbs.appendChild(cb);});st.appendChild(cbs);}
     if(r.state==='cutover'&&(r.kind==='plan'||r.kind==='move')){acAsCell(st,r);}
     return st;
@@ -37095,7 +37115,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
         // the facts beside it.
         var pg=el('div','as-progress');asProgressInto(pg,r,false);if(asHasProgress(r)){var trk=st.querySelector('.vm-track');if(trk&&trk.parentNode===st){st.insertBefore(pg,trk.nextSibling);}else{st.insertBefore(pg,st.firstChild);}}
         var last=el('div');if(rpTime(r.lastSync)){last.appendChild(el('span','',mpTime(r.lastSync)));}else{last.appendChild(el('span','','Never'));}if(r.lastRound){mpReadInfo(last,r.lastRound,'asw:'+r.key);}if(r.lagSeconds>=0){var late=r.limitMinutes&&r.lagSeconds>r.limitMinutes*60;last.appendChild(el('span','as-sub'+(late?' as-late':''),asAge(r.lagSeconds)+' old'+(r.limitMinutes?' (limit '+r.limitMinutes+' min)':'')));}
-        var facts=[['Wave',r.wave?String(r.wave):'No wave'],['Moved by',r.method||''],['Last copy',last],['Next sync',asNextText(r)||'None'],['Cutover',r.state==='cutover'?(rpTime(r.cutOver)?'Cut over '+mpTime(r.cutOver):'Cut over'):(r.state==='cuttingover'?'Running now':asScheduled(r)?'Scheduled '+mpTime(r.cutoverAt):'Not scheduled')],['Details',r.detail||'']];
+        var facts=[['Wave',r.wave?String(r.wave):'No wave'],['Moved by',r.method||''],['Last copy',last],['Next sync',asNextText(r)||'None'],['Cutover',r.state==='cutover'||r.state==='rolledback'&&!rpTime(r.cutoverAt)&&rpTime(r.cutOver)?(rpTime(r.cutOver)?'Cut over '+mpTime(r.cutOver):'Cut over'):(r.state==='cuttingover'?'Running now':asScheduled(r)?'Scheduled '+mpTime(r.cutoverAt):'Not scheduled')],['Details',r.detail||'']];
         split.appendChild(dpFacts(facts));f.appendChild(split);
         var qa2=el('div','dp-actions');
         if(!sel.length){asAppendSingleRowActions(qa2,r,false);}
@@ -37672,8 +37692,10 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // What the person must know before the tick, in the window itself: with tick
   // boxes no second question comes (rule 581).
   function asCutNotes(list,at){
-    var plan=list.filter(function(r){return r.kind==='plan';}),off=vmCutNotes(plan.map(function(r){return r.vm;})),held=at?plan.filter(function(r){return r.state==='paused';}).map(function(r){return r.name;}):[];
-    return off.concat(held.length?['Paused: '+held.slice(0,6).join(', ')+(held.length>6?' and '+(held.length-6)+' more':'')+'. A cutover at a set time does not start until you press Resume.']:[]);
+    var plan=list.filter(function(r){return r.kind==='plan';}),off=vmCutNotes(plan.map(function(r){return r.vm;})),held=plan.filter(function(r){return r.state==='paused';}),first=Math.min.apply(null,list.map(function(r){return r.wave||0;})),gap=Number(byId('asCutStagger').value)>0,
+      say=function(rows,text){var n=rows.map(function(r){return r.name;});return n.length?['Paused: '+n.slice(0,6).join(', ')+(n.length>6?' and '+(n.length-6)+' more':'')+'. '+text(n.length>1?'them':'it')]:[];},
+      later=held.filter(function(r){return at||gap&&(r.wave||0)>first;});
+    return off.concat(say(held.filter(function(r){return later.indexOf(r)<0;}),function(them){return 'Cut over now resumes '+them+' by itself.';}),say(later,function(){return 'A cutover at a set time does not start until you press Resume.';}));
   }
   function asFormSync(){
     var busy=asBusy||asBulkRunning();
@@ -42279,6 +42301,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(ph==='shutdown'){text='Cutting over: shutting the guest down';pct=0;busy=true;}
     // The old server still runs in these two (rule 608).
     else if(ph==='checks'){text='Cutting over: checking first';pct=0;busy=true;}
+    else if(ph==='sync'){text='Cutting over: copying the changes first '+pct+'%';bits.push('The old VM still runs');if(l.bytesPerSecond){bits.push(formatBytesShort(l.bytesPerSecond)+'/s');}if(l.secondsLeft){bits.push(mpDuration(l.secondsLeft)+' left');}}
     else if(ph==='script'){text='Cutting over: running your script before cutover';pct=0;busy=true;}
     else if(ph==='verify'){pct=l.verifyPercent||0;text='Cutting over: verifying the copy '+pct+'%';bits=verifyBits(l.verifyBytes,l.verifyTotalBytes,l.verifyBytesPerSecond,l.verifySecondsLeft);verify=true;}
     else if(ph==='create'){text='Cutting over: creating the new VM';pct=100;busy=true;bits.push('Final copy verified');}
@@ -42289,7 +42312,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(ph!=='copy'&&elapsed){bits.push(elapsed);}
     // short: the few words a one-line list row shows (the whole text is in
     // its tooltip and the details pane; row text is never cut off).
-    var short={checks:'Checking first',script:'Running script',shutdown:'Shutting down',verify:'Verifying',create:'Creating VM',snapshot:'Snapshot',cleanup:'Removing snapshot'}[ph]||(l.cutover?'Final copy':(seeded?'Syncing':'Seeding'));
+    var short={checks:'Checking first',sync:'Syncing first',script:'Running script',shutdown:'Shutting down',verify:'Verifying',create:'Creating VM',snapshot:'Snapshot',cleanup:'Removing snapshot'}[ph]||(l.cutover?'Final copy':(seeded?'Syncing':'Seeding'));
     // Pause (or Stop copies and install) stops the round; until it has
     // stopped the row says so rather than looking as if it still syncs.
     if(l.stopping&&!l.cutover){var why=l.stopping==='install'?'Stopping for the update':'Pausing';text=why+': stopping the copy safely. It carries on from where it stopped when resumed.';short=why+'\u2026';busy=true;}
@@ -44301,7 +44324,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function mpCutPausedText(){
     var plans=[],vms=[];mpGroups().forEach(function(g){if(g.p.paused){plans.push(g.p.name);return;}vmArr(g.p.vms).forEach(function(v){if(g.ids.indexOf(v.id)>=0&&v.paused){vms.push(v.name);}});});
     if(!plans.length&&!vms.length){return '';}var all=plans.map(function(n){return 'the plan '+n;}).concat(vms);
-    return 'Paused: '+all.join(', ')+'. A cutover at a set time does not start until you press Resume.';
+    return 'Paused: '+all.join(', ')+'. Cut over now resumes '+(all.length>1?'them':'it')+' by itself. A cutover at a set time does not start until you press Resume.';
   }
   function mpCutWhoFull(){var off=vmCutNotes(mpGroupVMs()).join(' '),held=mpCutPausedText();return mpCutWhoText()+(off?'. '+off:'')+(held?(off?' ':'. ')+held:'');}
   function mpCutOpenForm(){if(!mpChosenIds().length){return;}cfmClear(byId('mpConfirm'));cutAtFresh('mpCutAt',mpChosenIds().slice().sort().join('|'));vmSetStatus('mpCutStatus','',false);byId('mpCutWho').textContent=mpCutWhoFull();actShow(byId('mpCutForm'),true);syncMpButtons();if(typeof mpCutLoadEstimate==='function'){mpCutLoadEstimate();}var c=byId('mpConfirmTick')||byId('mpConfirm');if(c&&!c.disabled&&c.offsetParent){c.focus();}else{byId('mpCutNow').focus();}}
@@ -44605,7 +44628,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(p.paused||!p.cutovers){mpPost({action:p.paused?'resume':'pause',id:p.id},'mpStatus');return;}
     openMigrateDialog({title:'Pause the whole plan '+p.name,path:'/api/plans',field:'confirm',expected:p.name,label:"Type the plan's name to confirm",button:'Pause the whole plan',
       understand:'I understand '+p.cutovers+' scheduled cutover'+(p.cutovers===1?' is':'s are')+' held while the plan is paused',
-      paragraphs:['Every VM of '+p.name+' stops syncing. Its '+p.cutovers+' scheduled cutover'+(p.cutovers===1?' does':'s do')+' not start while the plan is paused, and one whose time passes starts as soon as the plan is resumed. To hold one VM only, use Pause on its row.'],
+      paragraphs:['Every VM of '+p.name+' stops syncing. Its '+p.cutovers+' scheduled cutover'+(p.cutovers===1?' does':'s do')+' not start while the plan is paused, and one whose time passes waits until you choose Cut over now. To hold one VM only, use Pause on its row.'],
       body:{action:'pause',id:p.id},after:function(){if(typeof mpLoad==='function'){mpLoad();}}});});
   byId('mpEdit').addEventListener('click',function(){var p=mpPlan();if(p){mpEditing={id:p.id,name:p.name,remoteHost:(p.settings||{}).remoteHost||'',node:(p.settings||{}).node||''};mpFillForm(p);renderMp();}});
   byId('mpDelete').addEventListener('click',function(){var p=mpPlan();if(!p){return;}

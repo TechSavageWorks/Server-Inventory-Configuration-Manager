@@ -2130,3 +2130,28 @@ func TestSQLShipNowThatFailsKeepsTheLastTime(t *testing.T) {
 		t.Fatalf("it does not go on: %+v", d)
 	}
 }
+
+// Resuming a plan carries on with the copies; a set cutover whose time passed
+// during the pause waits for a person (rule 654).
+func TestSQLResumeNeverStartsAnOverdueCutover(t *testing.T) {
+	e := newSQLTestEnv(t)
+	p := e.create(t, sqlDBInput{Name: "Sales", Method: sqlMethodLogShip})
+	e.tick(t)
+	if _, err := e.r.Cutover(p.ID, []string{"Sales"}, e.r.now().Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.r.SetPaused(p.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	e.advance(3 * time.Minute)
+	if err := e.r.SetPaused(p.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		e.tick(t)
+		e.advance(20 * time.Second)
+	}
+	if d := e.db(t, p.ID, "Sales"); d.State == sqlDone || d.CutoverMissed.IsZero() || !d.CutoverAt.IsZero() {
+		t.Fatalf("resuming the plan cut the database over: %+v", d)
+	}
+}

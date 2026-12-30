@@ -72,6 +72,12 @@ func mbCutoverOverdue(plan *mbPlan, vm *mbVM, now time.Time, ready string) strin
 // it stopped. A running cutover is never stopped. It returns the names of
 // the VMs it changed.
 func (r *mbRunner) SetVMPaused(id string, ids []string, paused bool) ([]string, error) {
+	return r.setVMPaused(id, ids, paused, false)
+}
+
+// setVMPaused is SetVMPaused; cutOver keeps a cutover whose time has passed,
+// so that it starts now (ResumeCutover).
+func (r *mbRunner) setVMPaused(id string, ids []string, paused, cutOver bool) ([]string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	plan, err := r.planLocked(id)
@@ -86,6 +92,9 @@ func (r *mbRunner) SetVMPaused(id string, ids []string, paused bool) ([]string, 
 		want[v] = true
 	}
 	all := len(want) == 0
+	if !paused && !cutOver {
+		r.holdDueLocked(plan, func(vm *mbVM) bool { return all || want[vm.ID] })
+	}
 	if !paused && plan.Paused && !all {
 		plan.Paused = false
 		for _, vm := range plan.VMs {
@@ -120,6 +129,33 @@ func (r *mbRunner) SetVMPaused(id string, ids []string, paused bool) ([]string, 
 		r.wake(plan)
 	}
 	return changed, nil
+}
+
+// resumeForCutoverLocked resumes the paused VMs somebody cuts over now, and
+// only them: before 3.6.152 "Cut over now" gave a paused VM a time that
+// nothing started. Caller holds r.mu.
+func (r *mbRunner) resumeForCutoverLocked(plan *mbPlan, chosen []*mbVM) (resumed bool) {
+	picked := map[string]bool{}
+	for _, vm := range chosen {
+		picked[vm.ID] = true
+	}
+	if plan.Paused {
+		plan.Paused, resumed = false, true
+		for _, vm := range plan.VMs {
+			if !picked[vm.ID] && vm.State != mbDone {
+				vm.Paused = true
+			}
+		}
+	}
+	for _, vm := range chosen {
+		if vm.Paused {
+			vm.Paused, vm.Waiting, resumed = false, "", true
+		}
+	}
+	if resumed {
+		r.log(fmt.Sprintf("%s: %d VM(s) resumed to cut over now.", plan.Name, len(chosen)))
+	}
+	return resumed
 }
 
 // ResumeCutover lets one VM's overdue cutover start now: it resumes that
@@ -162,7 +198,7 @@ func (r *mbRunner) ResumeCutover(id, vmID string) error {
 		vm.CutoverAt = r.now()
 	}
 	r.mu.Unlock()
-	_, err = r.SetVMPaused(id, []string{vmID}, false)
+	_, err = r.setVMPaused(id, []string{vmID}, false, true)
 	return err
 }
 
@@ -173,7 +209,7 @@ func mbPausePlanWarning(plan *mbPlan) string {
 	if cutovers == 0 {
 		return ""
 	}
-	return fmt.Sprintf("Pausing the whole plan %s also holds %d scheduled cutover%s: they do not start while it is paused, and one whose time passes starts as soon as the plan is resumed.", plan.Name, cutovers, map[bool]string{true: "", false: "s"}[cutovers == 1])
+	return fmt.Sprintf("Pausing the whole plan %s also holds %d scheduled cutover%s: they do not start while it is paused, and one whose time passes waits until you choose Cut over now.", plan.Name, cutovers, map[bool]string{true: "", false: "s"}[cutovers == 1])
 }
 
 // PauseWarning says what pausing the whole plan would hold, or "".
