@@ -35,7 +35,7 @@ func (a *application) mbRemoteReadyLocked(plan *mbPlan) string {
 	} else if _, signedIn := a.vmware.vsphereSignIn(plan.Server); !strings.EqualFold(inventory.ServerType, hypervServerType) && !signedIn {
 		return "Sign in to " + plan.Server + " in Discovery again: the password is kept only while the application runs." + a.vcRememberHint(plan.Server)
 	}
-	if a.hvRemote.info == nil || !strings.EqualFold(a.hvRemote.host, plan.Settings.RemoteHost) {
+	if a.hvConnLocked(plan.Settings.RemoteHost) == nil {
 		return a.hvRemoteWaitLocked(plan.Settings.RemoteHost)
 	}
 	if a.installing || a.closing {
@@ -49,11 +49,11 @@ func (t *mbHostTarget) remoteHV(plan *mbPlan) (hvRemoteRuntime, error) {
 	a := t.a
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	hv := a.hvRemote
-	if hv.info == nil || !strings.EqualFold(hv.host, plan.Settings.RemoteHost) {
+	hv := a.hvConnLocked(plan.Settings.RemoteHost)
+	if hv == nil {
 		return hvRemoteRuntime{}, errors.New("the connection to the Hyper-V host " + plan.Settings.RemoteHost + " is gone (it is kept only while the application runs); it connects again by itself, or connect on the plan's row")
 	}
-	return hv, nil
+	return *hv, nil
 }
 
 // remotePlace checks the node and folders for one VM.

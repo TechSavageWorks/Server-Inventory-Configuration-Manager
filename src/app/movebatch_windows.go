@@ -644,9 +644,9 @@ func (a *application) handlePlans(response http.ResponseWriter, request *http.Re
 		remote := strings.TrimSpace(input.Settings.RemoteHost) != ""
 		if remote {
 			a.mu.Lock()
-			hvHost, connected := a.hvRemote.host, a.hvRemote.info != nil
+			connected := a.hvConnLocked(input.Settings.RemoteHost) != nil
 			a.mu.Unlock()
-			if !connected || !strings.EqualFold(hvHost, strings.TrimSpace(input.Settings.RemoteHost)) {
+			if !connected {
 				fail(http.StatusBadRequest, "Connect to the Hyper-V host or cluster "+input.Settings.RemoteHost+" first.")
 				return
 			}

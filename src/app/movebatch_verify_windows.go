@@ -37,9 +37,12 @@ func (a *application) startPlanVerify(runner *mbRunner, id, vmID string) error {
 			}
 		}
 		a.mu.Lock()
-		hv := a.hvRemote
+		hv := hvRemoteRuntime{}
+		if c := a.hvConnLocked(host); c != nil {
+			hv = *c
+		}
 		a.mu.Unlock()
-		if hv.info == nil || !strings.EqualFold(hv.host, host) {
+		if hv.info == nil {
 			err = errors.New("connect to the Hyper-V host " + host + " first; the copies are read through its administrative share")
 		} else if node, err = hvRemoteNodeFor(hv.info, job.Node); err == nil {
 			user, password = hv.user, hv.password

@@ -29,9 +29,9 @@ func (a *application) vmOwnerNode(ctx context.Context, id, name, hint string, lo
 	local := vmOwnerUpNodes(a.localCluster().Nodes)
 	a.mu.Lock()
 	remote := []string{}
-	if info := a.hvRemote.info; info != nil {
-		remote = append(remote, a.hvRemote.host)
-		remote = append(remote, vmOwnerUpNodes(info.Nodes)...)
+	for _, c := range a.hvConnsLocked() {
+		remote = append(remote, c.host)
+		remote = append(remote, vmOwnerUpNodes(c.info.Nodes)...)
 	}
 	a.mu.Unlock()
 	first := []string{a.vmOwnerLocal(hint)}

@@ -37,15 +37,20 @@ func TestPlanCopyKeepsDiscoveryReadsAndCollectionsAvailable(t *testing.T) {
 		}
 	}
 	// A plan waiting for its Hyper-V host may connect it during another
-	// plan's copy (rule 96), but never replace a connection already held.
+	// plan's copy (rule 96), also while another host is connected: each host
+	// has its own connection (rule 656).
 	if code, text := a.startVMwareAction("hvconnect"); code != 0 {
 		t.Fatal("connecting a Hyper-V host no plan holds was refused during a plan copy:", text)
 	}
 	a.finishVMwareAction("connected", "")
 	a.hvRemote.info = &hvRemoteInfo{}
-	if code, text := a.startVMwareAction("hvconnect"); code == 0 || !strings.Contains(text, "Migration plan \"Wave 1\" is copying 4 VMs") {
-		t.Fatal("hvconnect replaced a held Hyper-V connection during a plan copy:", code, text)
+	if code, text := a.startVMwareAction("hvconnect"); code != 0 {
+		t.Fatal("connecting a second Hyper-V host was refused during a plan copy:", code, text)
 	}
+	if why := a.planCopyRefusalLocked(); why != "" {
+		t.Fatal("a plan copy waits for a Hyper-V host that is being connected:", why)
+	}
+	a.finishVMwareAction("connected", "")
 	a.hvRemote.info = nil
 	if a.vmwareBlocksCollectionLocked() {
 		t.Fatal("a plan copy blocks a collection")

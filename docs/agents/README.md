@@ -835,3 +835,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [653](rules/651-660.md#rule-653) | A cutover has the disk space before the old server is shut down |
 | [654](rules/651-660.md#rule-654) | Resume never starts a cutover whose time has passed |
 | [655](rules/651-660.md#rule-655) | Directory keeps its list in view, and an open Roll back window follows the new VM |
+| [656](rules/651-660.md#rule-656) | Every new Hyper-V host has its own connection |
