@@ -984,14 +984,19 @@ func (s *rbStore) RecoverInterrupted() []rbRecord {
 		return nil
 	}
 	var open []rbRecord
-	changed := false
+	changed, newer := false, map[string]bool{}
 	for i := range list {
+		// The list has the newest first. After another cutover the old VM is
+		// off on purpose, so only the last record of a VM is read again.
+		key := strings.ToLower(list[i].Source.Server + "|" + list[i].Source.VMID)
+		last := !newer[key]
+		newer[key] = true
 		if list[i].State == rbStateRunning {
 			list[i].State, list[i].Finished = rbStateFailed, time.Now().UTC()
 			list[i].Message = rbCutShortText
 			open = append(open, list[i])
 			changed = true
-		} else if rbAnswerOpen(list[i]) || rbUnsure(list[i]) || rbMayGoOff(list[i], time.Now()) {
+		} else if rbAnswerOpen(list[i]) || rbUnsure(list[i]) || rbMayGoOff(list[i], time.Now()) || last && rbAnswerBad(list[i]) && time.Since(list[i].Finished) < rbAnswerAgain {
 			open = append(open, list[i])
 		}
 	}

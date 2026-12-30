@@ -9762,6 +9762,10 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    const row=w=>f.page.waitForFunction(x=>{const n=document.querySelector(x[0]);return n&&n.textContent.includes(x[1]);},[rbr,w],{timeout:15000});const vb=f.plans.plans[0].vms[1];vb.rolledBack=Object.assign({},f.plans.plans[0].vms[0].rolledBack,{newId:'id-b',newName:'WEB01'});await row('old VM is starting');vb.rolledBack.message=vb.rolledBack.message.replace(/is starting.*/,'was started, but its system has not answered yet.');delete vb.rolledBack;
    await said('APP01 is rolled back: the new VM is off and disconnected, and the old one was started, but its system has not answered yet. Open its console on its host.');await box('The old VM was started, but its system has not answered yet.');
    assert((await f.page.locator('#asPane [data-mp-rb-box="vm-a"] .mp-cutblocked').first().textContent()).startsWith("Open the old VM's console"));
+   // Fault 309: it can be read again at any time.
+   {const at=new Date(Date.now()-3600000).toISOString();f.state.vmware.rollback={running:'',serial:9,records:[{id:'r9',name:'APP01',plan:'Wave 1',method:'move',cutoverAt:at,state:'done',finished:at,message:f.plans.plans[0].vms[0].rolledBack.message,steps:[],source:{kind:'hyperv',server:'HV01',vmId:'vm-a',name:'APP01'},new:{kind:'hyperv',id:'id-a',name:'APP01'}}]};
+    await f.page.locator('#asPane [data-mp-rb-box="vm-a"] [data-rb-check="r9"]').first().click({timeout:15000});for(let i=0;i<50&&!f.rollbackCalls.some(c=>c.action==='check');i++){await f.page.waitForTimeout(100);}
+    assert(f.rollbackCalls.some(c=>c.action==='check'&&c.body.id==='r9'),'Check now reads the old VM');f.state.vmware.rollback={running:'',serial:10,records:[]};}
    await said('APP01 is rolled back: the new VM is off and disconnected, and the old one is back: its system answers.');await box('The old VM runs again.');assert.equal(await f.page.locator('#asPane [data-mp-rb-box="vm-a"] .mp-cutblocked').count(),0);
    delete f.plans.plans[0].vms[0].rolledBack;await f.page.waitForSelector('[data-mp-verifystop="vm-a"]',{timeout:15000});}
   await f.page.locator('[data-mp-verifystop="vm-a"]').click();for(let i=0;i<50&&!f.planCalls.some(c=>c.body.action==='stopVerify');i++){await f.page.waitForTimeout(100);}
@@ -10023,7 +10027,11 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   f.plans.plans=[{id:'p1',name:'Wave 1',server:'hv01.example.com',paused:false,settings:{syncMinutes:60,concurrency:2},throttle:'no limit',summary:{total:1,waiting:0,copying:0,ready:0,testing:0,scheduled:0,done:0,failed:1},vms:[vm]}];
   const said=s=>f.page.waitForFunction(x=>(document.querySelector('#asPane .mp-down')||{textContent:''}).textContent.includes(x),s,{timeout:15000});
   const sent=async a=>{for(let i=0;i<50&&!f.planCalls.some(c=>c.body.action===a);i++){await f.page.waitForTimeout(100);}return f.planCalls.find(c=>c.body.action===a);};
-  await goPlanVms(f);await said('APPSRV2 may be off');await said('Read hv01 in Discovery');
+  // Fault 306: before the hosts were read nothing is offered but Check now.
+  const problem=vm.down.problem;delete vm.down.problem;
+  await goPlanVms(f);await said('the old VM has not been read since');
+  assert.equal(await f.page.locator('#asPane [data-mp-syncnow],#asPane [data-mp-resetcbt],#asPane [data-mp-rck],#asPane [data-mp-startold]').count(),0,'nothing that writes to the copies or starts the old VM');
+  vm.down.problem=problem;await said('Read hv01 in Discovery');
   assert.equal(await f.page.locator('#asPane [data-mp-startold]').count(),0,'an old VM that was not read is not started');
   await f.page.locator('#asPane [data-mp-checkdown]').click();assert(await sent('checkDown'),'Check now reads it');
   vm.down={stopped:vm.down.stopped,interrupted:true,state:'off'};await said('Nobody can use this server');
@@ -10053,6 +10061,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await boxed('the new VM runs on HV02');assert.equal(await f.page.locator('#asPane .mp-down').count(),0,'not red');
   assert.equal(await f.page.locator('#asPane [data-lo-adopt]').getAttribute('class'),'primary-button');assert.equal(await f.page.locator('#asPane [data-mp-startold],#asPane [data-mp-finishcut]').count(),0);
   assert.equal((await f.page.locator('#asPane [data-mp-checkdown],#asPane [data-lo-check]').allTextContents()).join(),'Check now','one check reads both');
+  vm.error='';vm.down.new='off';vm.leftover.state='Off';vm.leftover.canClean=true;await boxed('Finish the cutover with the new VM named below, or start the old VM');
  }finally{await f.close();}});
  await check('Migration plans: a VM whose copy round left a snapshot chain on vSphere needs attention, says why in its details and offers the fix',async()=>{const f=await fixture(browser);try{
   f.plans.plans=[{id:'p1',name:'Wave 1',server:'vc01.example.com',settings:{syncMinutes:60,concurrency:2},throttle:'no limit',summary:{total:2,waiting:0,copying:0,ready:2,testing:0,scheduled:0,done:0,failed:0},vms:[
@@ -11959,6 +11968,9 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   rec.message='The application closed while this roll back ran, so this server may be down. What the hosts show now is being read; choose Roll back again to finish it.';f.state.vmware.rollback.serial=2;
   await f.page.waitForFunction(()=>/The application closed while this roll back ran/.test(document.querySelector('#asPane').textContent),null,{timeout:15000});
   assert(await f.page.locator('#asPane [data-rb-check]').isVisible()&&/Server may be down/.test(await f.page.locator('#asRows tr').textContent()),'the row and the pane say it');
+  // Fault 305: its plan does not say that everything is cut over.
+  await goTool(f,'plans');await f.page.waitForFunction(()=>/Roll back not finished/.test((document.querySelector('#mpDetailState')||{textContent:''}).textContent),null,{timeout:15000});
+  assert(!/Every VM is cut over/.test(await f.page.locator('#tabPlans').textContent())&&(await f.page.locator('#mpProgress .mp-prog-big').textContent())==='0%');
   await goTool(f,'rollback');await f.page.waitForSelector('#tabRollback [data-rb-unsure="r7"], [data-rb-unsure="r7"]',{timeout:15000});
  }finally{await f.close();}});
  await check('A moved VM that is in no plan any more says how its roll back ended, with Roll back again (rule 652)',async()=>{const f=await fixture(browser);try{

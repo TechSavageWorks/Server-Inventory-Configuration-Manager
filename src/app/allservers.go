@@ -1086,7 +1086,7 @@ func asPlanRow(plan mbPlanView, vm mbVMView, now time.Time) asRow {
 	}
 	acts := []string{}
 	if row.State != asCutOver && row.State != asCuttingOver && row.State != asRolledBack {
-		if row.State != asTesting && row.State != asAtCutover {
+		if row.State != asTesting && row.State != asAtCutover && !mbDownNewMayRun(&vm.mbVM) {
 			acts = append(acts, asActSync)
 		}
 		if plan.Paused || vm.Paused {

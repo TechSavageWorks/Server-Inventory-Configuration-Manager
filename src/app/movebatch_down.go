@@ -166,7 +166,11 @@ func (r *mbRunner) noteDownNewLocked(vm *mbVM, lo *mbLeftover, host string, err 
 	if d.New == was.New && d.NewHost == was.NewHost && d.NewProblem == was.NewProblem && vm.Error == text {
 		return false
 	}
-	if d.New != was.New && (d.New == mbNewRuns || d.New == mbNewUnknown) {
+	if err != nil {
+		mbLeftoverLastSeen(vm.Leftover, d.NewHost)
+	}
+	// Before the old VM was read once, SetDown says both in one line.
+	if d.New != was.New && !mbDownUnread(d) && (d.New == mbNewRuns || d.New == mbNewUnknown) {
 		r.logFor(vm.Name, mbDownNewText(vm.Name, d))
 	}
 	return true
@@ -201,10 +205,22 @@ func mbDropRefusedPlacement(vm *mbVM) {
 	}
 }
 
+// mbDownUnread is true until the hosts were read once after a cutover that the
+// application did not see end.
+func mbDownUnread(d *mbDown) bool {
+	return d.State != mbDownOff && d.Problem == ""
+}
+
+// mbDownNewMayRun is true while the new VM may run on the copies: nothing
+// writes to them then, whoever asks (lab fault 306).
+func mbDownNewMayRun(vm *mbVM) bool {
+	return mbDownShown(vm) && (mbDownUnread(vm.Down) || vm.Down.New == mbNewRuns || vm.Down.New == mbNewUnknown)
+}
+
 // mbDownHolds keeps copies from starting by themselves while the server is
 // off, so a cutover that finishes the job never has to wait for one.
 func mbDownHolds(vm *mbVM) bool {
-	return vm.Down != nil && vm.Down.State == mbDownOff && !vm.SyncNow
+	return vm.Down != nil && (vm.Down.State == mbDownOff && !vm.SyncNow || mbDownNewMayRun(vm))
 }
 
 // DownsDue lists the VMs whose old VM should be read now.
@@ -251,6 +267,17 @@ func (r *mbRunner) downName(id, vmID string) string {
 	return ""
 }
 
+// NoteDownRead records a reading of the old VM. The new host is read before an
+// old VM is said to be off: for half a minute the row said "nobody can use
+// this server" and offered Start the old VM while the new one ran (lab fault
+// 306).
+func (r *mbRunner) NoteDownRead(ctx context.Context, id, vmID string, read vmOldVMRead, problem string, failed map[string]error) {
+	if problem != "" || read.PowerState != "poweredOn" {
+		r.ReadDownNew(ctx, id, vmID, failed)
+	}
+	r.SetDown(id, vmID, read, problem)
+}
+
 // SetDown records a reading of the old VM, or why it could not be read. An
 // old VM that runs ends it: nothing is down.
 func (r *mbRunner) SetDown(id, vmID string, read vmOldVMRead, problem string) {
@@ -265,10 +292,13 @@ func (r *mbRunner) SetDown(id, vmID string, read vmOldVMRead, problem string) {
 		return
 	}
 	d := vm.Down
-	changed := d.Problem != problem
+	changed, first := d.Problem != problem, mbDownUnread(d)
 	d.Checked, d.Problem = r.now().UTC(), problem
 	switch {
 	case problem != "":
+		if first && (d.New == mbNewRuns || d.New == mbNewUnknown) {
+			r.logFor(vm.Name, mbDownText(vm))
+		}
 	case read.Missing:
 		d.Problem = "The old VM is no longer on " + plan.Server + "."
 		changed = true

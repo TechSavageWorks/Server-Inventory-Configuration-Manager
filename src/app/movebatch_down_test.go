@@ -215,3 +215,38 @@ func TestStoppedCutoverLooksForTheNewVM(t *testing.T) {
 		t.Fatalf("gone: %+v %+v", vm.Down, vm.Leftover)
 	}
 }
+
+// Lab fault 306: after a restart the row said that nobody could use the server
+// and offered Start the old VM, while the new VM ran and was not read yet.
+func TestStoppedCutoverReadsTheNewHostFirst(t *testing.T) {
+	r, target, plan, now := downRunner(t)
+	vm := downVM(t, r, plan.ID)
+	if !mbDownNewMayRun(&vm) || mbSyncSkipReason(&vm) == "" {
+		t.Fatalf("a copy could start before the hosts were read: %+v", vm.Down)
+	}
+	*now = now.Add(24 * time.Hour)
+	r.Sweep()
+	mbWaitIdle(r)
+	if len(target.rounds) != 0 {
+		t.Fatalf("copied into disks that the new VM may use: %v", target.rounds)
+	}
+	var lines []string
+	r.log = func(text string) { lines = append(lines, text) }
+	target.info = mbLeftoverInfo{Found: true, Count: 1, ID: "new-1", Name: "APP", Host: "HV02", State: "Running", Notes: "Moved from hv01 by Server Inventory and Migration Manager", Disks: []mbLeftoverDisk{{Path: `C:\c.vhdx`, OnCopy: true}}}
+	off := vmOldVMRead{PowerState: "poweredOff"}
+	r.NoteDownRead(context.Background(), plan.ID, "vm-APP", off, "", map[string]error{})
+	vm = downVM(t, r, plan.ID)
+	if vm.Down.State != mbDownOff || vm.Down.New != mbNewRuns || len(lines) != 1 || !strings.Contains(lines[0], "the new VM runs on HV02. The old VM is off.") {
+		t.Fatalf("%+v %q", vm.Down, lines)
+	}
+	// The host goes away: nobody says that the VM is running (fault 308).
+	r.NoteDownRead(context.Background(), plan.ID, "vm-APP", off, "", map[string]error{plan.ID + "|" + vm.Node + "|" + vm.StartedOn: errors.New("no answer")})
+	if vm = downVM(t, r, plan.ID); vm.Down.New != mbNewUnknown || !strings.Contains(vm.Leftover.Why, "It was running when HV02 was last read.") || !mbDownNewMayRun(&vm) {
+		t.Fatalf("%+v %+v", vm.Down, vm.Leftover)
+	}
+	target.info = mbLeftoverInfo{Host: "HV02"}
+	r.NoteDownRead(context.Background(), plan.ID, "vm-APP", off, "", map[string]error{})
+	if vm = downVM(t, r, plan.ID); vm.Down.New != mbNewNone || mbDownNewMayRun(&vm) || mbSyncSkipReason(&vm) != "" {
+		t.Fatalf("%+v %q", vm.Down, mbSyncSkipReason(&vm))
+	}
+}

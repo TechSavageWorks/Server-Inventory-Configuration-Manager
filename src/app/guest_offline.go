@@ -412,10 +412,12 @@ try {
         }
         if ([string]$vm.Heartbeat -notmatch '^Ok') {
             $of.noWindows = $true
+            if ([string]$vm.State -ne 'Running') { throw ($ofName + ' is not running: it was ' + ([string]$vm.State).ToLowerInvariant() + ' before its Windows answered. Nothing was changed. Start it and look at its console, or, while it is off, run Fix up without an account again to read why Windows did not start.') }
+            $ofBeat = [string]$vm.Heartbeat; if ($ofBeat) { $ofBeat = ' (' + $ofBeat + ')' }
             $ofTemplate = ''
             try { $ofFw = Hyper-V\Get-VMFirmware -VM $vm -ErrorAction Stop; if ([string]$ofFw.SecureBoot -eq 'On') { $ofTemplate = [string]$ofFw.SecureBootTemplate } } catch { }
             if ($ofTemplate -eq 'MicrosoftUEFICertificateAuthority') { throw ('Windows does not start in ' + $ofName + ': its Secure Boot is set up for Linux, which refuses Windows. The copy is fine and nothing has to be copied again. Choose Diagnose start problem, then Correct Secure Boot and start it.') }
-            throw ('Windows is not running in ' + $ofName + ': Hyper-V got no heartbeat from it for five minutes (' + [string]$vm.Heartbeat + '), so it is most likely stuck on a startup repair screen. A fix-up cannot help until Windows starts, and nothing was changed. Roll it back, or turn it off and run Fix up without an account again to read why Windows did not start.')
+            throw ('Windows is not running in ' + $ofName + ': Hyper-V got no heartbeat from it for five minutes' + $ofBeat + ', so it is most likely stuck on a startup repair screen. A fix-up cannot help until Windows starts, and nothing was changed. Roll it back, or turn it off and run Fix up without an account again to read why Windows did not start.')
         }
         try { Hyper-V\Stop-VM -VM $vm -Confirm:$false -ErrorAction Stop }
         catch {
