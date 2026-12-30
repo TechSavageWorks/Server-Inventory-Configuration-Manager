@@ -19,7 +19,18 @@ release kept (the `signed-scripts-` Actions cache, one copy per source
 SHA-256); it is used only when its signature is Valid with a timestamp and its
 bytes are exactly the source followed by a signature block, otherwise the
 script is signed again. A release therefore signs the executable plus the
-scripts that changed, usually 1 to 3 files instead of 22.
+scripts that changed, usually 2 or 3 files instead of 35.
+
+`scripts/Restore-SignedScripts.ps1` holds the list of scripts and the reuse.
+Until 2026-12-30 the reuse never matched, because it expected `# SIG # ` on
+every line of a signature block and only the first and last lines have it, so
+every build used 35 signatures. The release now stops before it signs anything
+when a kept copy of the same source is refused, or when more than 8 scripts
+need a signature. If they really do, start the workflow by hand with
+`resign_scripts`. CI checks the reuse on every pull request that touches it
+(`scripts/Test-SignedScriptReuse.ps1`), with a test certificate and with the
+copies that releases really signed; neither uses a signature. The disk size
+calculator is kept in the same way (`signed-calculator-`).
 
 Configuration in `.github/workflows/release.yml` (not secret):
 

@@ -22,6 +22,11 @@ on:
         required: false
         type: boolean
         default: false
+      resign_scripts:
+        description: Allow more than 8 new script signatures (each uses one of the monthly signatures)
+        required: false
+        type: boolean
+        default: false
       full_tests:
         description: Run the whole Windows suite and the published-upgrade check instead of the quick release set
         required: false
@@ -192,45 +197,18 @@ jobs:
         if: steps.signing.outputs.enabled == 'true'
         shell: powershell
         run: |
-          # Every script the application writes to disk and runs, except the
-          # baseline-protected collector and its wrapper, whose exact bytes are
-          # pinned (docs/verification). Signing appends a signature block.
           # A script whose source is unchanged since an earlier release reuses
           # that release's signed copy (kept by its source SHA-256), so each
           # release signs only the scripts that changed: every signature costs
-          # one of the account's monthly signatures.
-          $names='Restore-ServerConfiguration.ps1','Migrate-FileShares.ps1','Invoke-ShareMigrationRemote.ps1','Invoke-FileFailover.ps1','Migrate-VmGuest.ps1','Build-ReceiverMedia.ps1','Move-HyperVVM.ps1','Read-HyperVHost.ps1','Repair-ConvertedDisk.ps1','Connect-HyperVTarget.ps1','Invoke-GuestRemote.ps1','Build-HyperVHost.ps1','Test-RolePreflight.ps1','Invoke-DcMigration.ps1','Update-CutoverDns.ps1','Connect-HyperVConsole.ps1','Read-ScreenText.ps1','Export-MigrationBundle.ps1','Invoke-ServerMoveRemote.ps1','Invoke-SqlMigration.ps1','Watch-HyperVPerformance.ps1','Invoke-RemoteDiscovery.ps1','Install-ReplicationAgent.ps1','Read-Directory.ps1','Set-Directory.ps1','Switch-ToCopy.ps1','MigrationManager.psm1','MigrationManager.psd1'
-          $names+='Expand-WindowsDrive.ps1'
-          $names+='Invoke-NativeReplication.ps1'
-          $names+='Complete-DcMove.ps1'
-          $names+='Complete-Move.ps1'
+          # one of the account's monthly signatures. When the reuse finds
+          # nothing or far too little, this stops before anything is signed.
+          . .\scripts\Restore-SignedScripts.ps1
+          $names=@(Get-ReleaseScriptNames)
           $keep=Join-Path (Get-Location) 'build\signed-scripts'
-          New-Item -ItemType Directory $keep -Force|Out-Null
-          $tail='^(\r\n)?(# SIG # [^\r\n]*\r\n)+$'
-          $files=@();$reused=0;$wanted=@{};$hashes=@{}
-          foreach($name in $names){
-            $path=(Resolve-Path (Join-Path .\src\app $name)).Path
-            $source=[IO.File]::ReadAllBytes($path)
-            $hash=(Get-FileHash -Algorithm SHA256 -LiteralPath $path).Hash
-            $copy=Join-Path $keep "$name.$hash"
-            $wanted["$name.$hash"]=$true;$hashes[$path]="$name.$hash"
-            $ok=$false
-            if(Test-Path -LiteralPath $copy){
-              $signed=[IO.File]::ReadAllBytes($copy)
-              $same=$signed.Length -gt $source.Length
-              for($i=0;$same -and $i -lt $source.Length;$i++){if($signed[$i] -ne $source[$i]){$same=$false}}
-              if($same){
-                $rest=[Text.Encoding]::ASCII.GetString($signed,$source.Length,$signed.Length-$source.Length)
-                if($rest -match $tail){
-                  [IO.File]::WriteAllBytes($path,$signed)
-                  $signature=Get-AuthenticodeSignature -FilePath $path
-                  if($signature.Status -eq 'Valid' -and $signature.TimeStamperCertificate){$ok=$true}else{[IO.File]::WriteAllBytes($path,$source)}
-                }
-              }
-            }
-            if($ok){$reused++}else{$files+=$path}
-          }
-          Write-Output "Scripts unchanged since an earlier signed release: $reused. To sign now: $($files.Count)."
+          $result=Restore-SignedScripts -SourceFolder .\src\app -Keep $keep
+          Assert-SignatureUse $result -AllowAll:('${{ inputs.resign_scripts }}' -eq 'true')
+          $files=@($result.Files);$hashes=$result.Keys
+          $wanted=@{};foreach($kept in $hashes.Values){$wanted[$kept]=$true}
           if($files.Count){
             # One more try in a new process: after one bad answer of the signing
             # service the tool's own tries fail on its locked copy (rule 604).
@@ -363,7 +341,9 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: build/signed-calculator
-          key: signed-calculator-${{ hashFiles('src/disksize/**', 'go.mod', 'go.sum', 'scripts/build_resources.py') }}
+          # The key of the restore step: the build adds a resource file to the
+          # hashed folder, so hashing it again here gives another key.
+          key: ${{ steps.calccache.outputs.cache-primary-key }}
       - name: Sign out of Azure
         if: always() && steps.signing.outputs.enabled == 'true'
         shell: powershell
