@@ -130,3 +130,9 @@ func TestLogLinesHaveOneTime(t *testing.T) {
 		t.Errorf("a plan's line: %q and %q", all, own)
 	}
 }
+
+func TestLogLinesHaveNoEmptyLinesBetween(t *testing.T) {
+	if got := vmLogBare("'APP1' failed to start.\r\n\r\n  Not enough memory.\r\n\r\n"); got != "'APP1' failed to start.\n  Not enough memory." {
+		t.Fatalf("%q", got)
+	}
+}

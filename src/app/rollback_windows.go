@@ -218,9 +218,7 @@ func (a *application) handleRollback(response http.ResponseWriter, request *http
 		a.mu.Lock()
 		a.rollback.running, a.rollback.cancel = rec.ID, cancel
 		a.mu.Unlock()
-		started := *rec
-		started.State, started.Started, started.LogPath, started.Message = rbStateRunning, time.Now().UTC(), logPath, "Rolling back."
-		started.Steps = rbPlanSteps(started, input.rbOptions)
+		started := rbStarting(*rec, input.rbOptions, logPath, time.Now())
 		store.Update(rec.ID, func(r *rbRecord) error { *r = started; return nil })
 		a.rbRefresh()
 		options := input.rbOptions

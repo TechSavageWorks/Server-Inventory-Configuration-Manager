@@ -395,6 +395,15 @@ func rbCheck(rec rbRecord, options rbOptions) string {
 	return ""
 }
 
+// rbStarting is the record while its roll back runs. What an earlier try left
+// to do by hand goes: starting the old VM by hand in the middle of this one
+// would undo its order (migration lab, 2026-12-30).
+func rbStarting(rec rbRecord, options rbOptions, logPath string, now time.Time) rbRecord {
+	rec.State, rec.Started, rec.Finished, rec.LogPath, rec.Message, rec.Manual = rbStateRunning, now.UTC(), time.Time{}, logPath, "Rolling back.", nil
+	rec.Steps = rbPlanSteps(rec, options)
+	return rec
+}
+
 // rbRun rolls one record back. It never starts the old machine unless the
 // new one was read back as off. It returns the record as it ended.
 func rbRun(ctx context.Context, rec rbRecord, options rbOptions, ops rbOps, log func(string)) rbRecord {
