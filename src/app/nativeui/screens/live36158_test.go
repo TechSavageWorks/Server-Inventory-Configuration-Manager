@@ -27,10 +27,10 @@ func TestConfirmSaysThatItChecksTheHost(t *testing.T) {
 			run.tick.Checked = true
 			run.run.OnClick()
 		}
-		if run.run.Label != checkingHost {
-			t.Error(s, run.run.Label)
+		if run.run.Text != checkingHost {
+			t.Error(s, run.run.Text)
 		}
-		q.drain(func() bool { return run.run.Label == "Migrate again" })
+		q.drain(func() bool { return run.run.Text == "Migrate again" })
 		all := ""
 		for _, o := range u.Overlays() {
 			all += hbTexts(o.Widget)
@@ -82,7 +82,7 @@ func TestUnfinishedNewVMInItsRow(t *testing.T) {
 		j.askAdopt(r)
 		j.planConfirmLast.tick.Checked = true
 		j.planConfirmLast.run.OnClick()
-		if got := j.planConfirmLast.run.Label; got != want {
+		if got := j.planConfirmLast.run.Text; got != want {
 			t.Error(state, got)
 		}
 	}

@@ -579,13 +579,22 @@ func paintNow(x *ui.Ctx, c ui.Canvas, r JobRow, cell ui.Rect, fix string) (ui.Re
 		f := t.SansFont(fs, ui.WeightNormal)
 		room := cell.Right() - xx
 		withFix := fix != "" && (n.Tone == "bad" || n.Tone == "warn")
-		if withFix {
-			room -= fixW(x, fix) + 8
-		}
 		s := ui.TextFits(c, f, n.Hint, math.Max(0, room))
 		ui.TextCentered(c, f, t.Themed(col, ui.TwinText), xx, cell, s)
 		if withFix {
-			return paintFix(x, c, fix, xx+c.MeasureText(f, s).W+8, cell), true
+			// The status keeps its width and the button is cut off at the
+			// cell's edge, as the page draws them (fault 312).
+			at := xx + c.MeasureText(f, s).W + 8
+			if cell.Right()-at < 24 {
+				return ui.Rect{}, false
+			}
+			wide := cell
+			wide.W = math.Max(cell.W, at+fixW(x, fix)-cell.X)
+			c.PushClip(cell)
+			b := paintFix(x, c, fix, at, wide)
+			c.PopClip()
+			b.W = math.Min(b.W, cell.Right()-b.X)
+			return b, true
 		}
 	}
 	return ui.Rect{}, false

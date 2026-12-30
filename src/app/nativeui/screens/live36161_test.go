@@ -4,6 +4,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	ui "serverinventory/src/app/nativeui"
+	"serverinventory/src/app/nativeui/nativeuitest"
 )
 
 // A plan with a roll back that did not finish is not done (fault 305).
@@ -91,5 +94,18 @@ func TestNotEnoughSpaceAdvice(t *testing.T) {
 	e := ErrorExplain("There is not enough free space in C:\\Hyper-V.\nFree some, then cut over again.")
 	if e == nil || e.Title != "Not enough free space" {
 		t.Errorf("%+v", e)
+	}
+}
+
+// A long fix button is cut off; the status beside it is not (fault 312).
+func TestStatusStaysBesideALongFix(t *testing.T) {
+	r := JobRow{Kind: "plan", State: "failed", Name: "APP01", PlanHint: "Server is off", PlanTone: "bad"}
+	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), ui.VBox(0))
+	u.Resize(ui.Size{W: 400, H: 60})
+	cell := ui.Rect{X: 10, Y: 10, W: 220, H: 32}
+	c := &nativeuitest.SVGCanvas{}
+	at, shown := paintNow(&u.Ctx, c, r, cell, "Use this VM and finish the cutover")
+	if !shown || at.Right() > cell.Right() || !strings.Contains(c.String(), "Server is off") {
+		t.Error(at, shown)
 	}
 }

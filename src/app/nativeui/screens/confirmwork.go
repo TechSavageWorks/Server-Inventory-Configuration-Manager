@@ -38,6 +38,9 @@ func confirmSending(d *ui.Drawer, tick *ui.ConfirmTick, run, cancel *ui.Button) 
 	}
 }
 
+// nameButton gives b another text, seen and read aloud.
+func nameButton(b *ui.Button, text string) { b.Text, b.Label = text, text }
+
 // refusalFix is userFix (usermsg.go): the button the engine offers.
 type refusalFix struct {
 	Label  string `json:"label"`

@@ -430,7 +430,7 @@ func (w *RBWindow) run() {
 	w.busy = true
 	w.err.Clear()
 	// The host of the new VM is connected here when it isn't yet.
-	w.go_.Label = "Checking the hosts…"
+	nameButton(w.go_, "Checking the hosts…")
 	w.sync()
 	body := map[string]any{"id": w.r.ID, "turnOff": w.o.TurnOff, "reconnect": w.o.Reconnect, "start": w.o.Start, "dcConfirmed": w.o.DCConfirmed, "confirm": w.r.Name}
 	api, name := w.j.api, w.r.Name
@@ -439,7 +439,8 @@ func (w *RBWindow) run() {
 		defer c()
 		err := api.Post(ctx, "/api/rollback/run", body, nil)
 		w.j.onUI(func() {
-			w.busy, w.go_.Label = false, "Roll back"
+			w.busy = false
+			nameButton(w.go_, "Roll back")
 			if err != nil {
 				w.err.Show(err)
 				w.sync()

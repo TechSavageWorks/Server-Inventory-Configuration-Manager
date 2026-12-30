@@ -296,7 +296,8 @@ func (j *Jobs) confirmTo(path, title, button string, paras []string, understand 
 		}
 		ready := confirmSending(d, tick, run, cancel)
 		if wait != "" {
-			run.Label = wait
+			nameButton(run, wait)
+			j.relayout()
 		}
 		status.Clear()
 		api := j.api
@@ -307,7 +308,7 @@ func (j *Jobs) confirmTo(path, title, button string, paras []string, understand 
 			err := api.Post(ctx, path, body, nil)
 			j.onUI(func() {
 				ready()
-				run.Label = button
+				nameButton(run, button)
 				if err != nil {
 					status.Show(err)
 					failed()

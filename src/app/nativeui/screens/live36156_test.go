@@ -39,12 +39,12 @@ func TestRollBackAsksForTheHost(t *testing.T) {
 	u.Resize(ui.Size{W: 1366, H: 768})
 	w := openRBWindow(rbHost{ctx: &u.Ctx, api: &hvAskAPI{}, after: func() *AfterCutover { return nil }, confirmStyle: "none", onUI: q.post, relayout: u.Layout, reload: func() {}, done: func(string) {}}, r)
 	w.run()
-	if w.go_.Label != "Checking the hosts…" || !w.go_.Disabled {
-		t.Error(w.go_.Label, w.go_.Disabled)
+	if w.go_.Text != "Checking the hosts…" || !w.go_.Disabled {
+		t.Error(w.go_.Text, w.go_.Disabled)
 	}
 	q.drain(func() bool { return !w.busy })
-	if got := hbTexts(w.err); w.err.Hidden || !strings.Contains(got, "APP01 runs on HV02") || w.go_.Label != "Roll back" {
-		t.Fatal(got, w.go_.Label)
+	if got := hbTexts(w.err); w.err.Hidden || !strings.Contains(got, "APP01 runs on HV02") || w.go_.Text != "Roll back" {
+		t.Fatal(got, w.go_.Text)
 	}
 	w.err.Children[0].(*ui.MsgLine).OnFix(func(string) {})
 	if asked != "HV02" {
