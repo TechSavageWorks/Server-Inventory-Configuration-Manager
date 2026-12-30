@@ -49,9 +49,8 @@ func (a *application) recheckDownVMs() {
 				problem = "Read " + check.Server + " in Discovery, so this row can say whether the old VM runs."
 			}
 		}
-		runner.SetDown(check.Plan, check.VMID, read, problem)
 		ctx, cancel = context.WithTimeout(context.Background(), 2*time.Minute)
-		runner.ReadDownNew(ctx, check.Plan, check.VMID, failed)
+		runner.NoteDownRead(ctx, check.Plan, check.VMID, read, problem, failed)
 		cancel()
 	}
 }

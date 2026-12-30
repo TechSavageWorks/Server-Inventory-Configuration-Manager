@@ -199,7 +199,8 @@ func (a *application) handleRollback(response http.ResponseWriter, request *http
 		a.mu.Unlock()
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
 	case "/check":
-		// Reads the new VM of a roll back that could not (rule 648).
+		// Reads the new VM of a roll back that could not (rule 648), or an old
+		// VM that did not answer or was off (rule 661).
 		var input struct {
 			ID string `json:"id"`
 		}
@@ -207,16 +208,27 @@ func (a *application) handleRollback(response http.ResponseWriter, request *http
 			return
 		}
 		a.mu.Lock()
-		a.rbStoreLocked()
+		store := a.rbStoreLocked()
 		var rec *rbRecord
 		for index := range a.rollback.list {
-			if a.rollback.list[index].ID == input.ID && rbUnsure(a.rollback.list[index]) {
+			if a.rollback.list[index].ID == input.ID && (rbUnsure(a.rollback.list[index]) || rbAnswerBad(a.rollback.list[index])) {
 				copied := a.rollback.list[index]
 				rec = &copied
 			}
 		}
 		a.mu.Unlock()
-		if rec != nil {
+		if rec != nil && rbAnswerBad(*rec) {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			answer, err := a.rbReadAnswer(ctx, rec)
+			cancel()
+			if err != nil {
+				fail(http.StatusBadGateway, "The old VM still can't be read: "+rbReason(err)+".")
+				return
+			}
+			if answer != rbAnswerUnknown {
+				a.rbSayAnswer(store, rec, answer)
+			}
+		} else if rec != nil {
 			if _, err := a.rbSettle(rec); err != nil {
 				fail(http.StatusBadGateway, "This still can't be read: "+rbReason(err)+".")
 				return
@@ -665,17 +677,32 @@ func (a *application) rbWatchAnswer(rec rbRecord) {
 		defer cancel()
 		return a.rbReadAnswer(ctx, &rec)
 	}, time.Sleep, time.Now, func(answer string) bool {
-		saved, err := store.Update(rec.ID, func(r *rbRecord) error { return rbSetAnswer(r, &rec, answer) })
-		if err != nil {
-			return false
+		if answer == rbAnswerUnknown && rbAnswerBad(rec) {
+			return true // What was found before stands until something else is known.
 		}
-		a.rbLogLater(saved, rbOldVMNow(saved.Message)+".")
-		if runner, _ := a.mbRunner(); runner != nil && saved.Plan != "" {
-			runner.SetRollbackMessage(saved.Plan, saved.New.ID, saved.Message)
-		}
-		a.rbRefresh()
-		return true
+		return a.rbSayAnswer(store, &rec, answer)
 	})
+}
+
+// rbSayAnswer puts an answer on the roll back and in its plan. It returns
+// false when this roll back is not the latest any more.
+func (a *application) rbSayAnswer(store *rbStore, rec *rbRecord, answer string) bool {
+	was := ""
+	saved, err := store.Update(rec.ID, func(r *rbRecord) error {
+		was = r.Message
+		return rbSetAnswer(r, rec, answer)
+	})
+	if err != nil {
+		return false
+	}
+	if saved.Message != was {
+		a.rbLogLater(saved, rbOldVMNow(saved.Message)+".")
+	}
+	if runner, _ := a.mbRunner(); runner != nil && saved.Plan != "" {
+		runner.SetRollbackMessage(saved.Plan, saved.New.ID, saved.Message)
+	}
+	a.rbRefresh()
+	return true
 }
 
 // rbSettle reads the new VM of a roll back that could not, and puts what its

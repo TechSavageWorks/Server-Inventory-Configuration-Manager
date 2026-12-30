@@ -87,8 +87,31 @@ func TestRollBackSaysWhetherTheOldVMAnswers(t *testing.T) {
 	if _, err := store.Update("r1", func(r *rbRecord) error { return rbSetAnswer(r, &rec, rbAnswerNo) }); err != nil {
 		t.Fatal(err)
 	}
-	if open := store.RecoverInterrupted(); len(open) != 0 {
-		t.Errorf("a check that ended starts again: %+v", open)
+	// An old VM that did not answer is read again after a start, for two weeks
+	// and only for the last cutover of that VM (rule 661).
+	open := func(now time.Time, records ...rbRecord) int {
+		t.Helper()
+		for i := range records {
+			records[i].Finished = now
+		}
+		if err := store.save(records); err != nil {
+			t.Fatal(err)
+		}
+		return len(store.RecoverInterrupted())
+	}
+	silent, good := rec, rec
+	silent.Message, good.Message = rbAnswerMessage(rec.Message, rbAnswerNo), rbAnswerMessage(rec.Message, rbAnswerYes)
+	off := rec
+	off.Message = rbAnswerMessage(rec.Message, rbAnswerOff)
+	again := rbRecord{ID: "r2", State: rbStateReady, Source: rec.Source}
+	if n := open(time.Now(), silent); n != 1 {
+		t.Error("an old VM that did not answer is not read again")
+	}
+	if n := open(time.Now(), off); n != 1 {
+		t.Error("an old VM that was off is not read again")
+	}
+	if open(time.Now(), good) != 0 || open(time.Now().Add(-rbAnswerAgain-time.Hour), silent) != 0 || open(time.Now(), again, silent) != 0 {
+		t.Error("read again without need")
 	}
 }
 
