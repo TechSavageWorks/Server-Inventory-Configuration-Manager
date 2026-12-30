@@ -11909,6 +11909,23 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       to.focus({preventScroll:true});
     };
   }
+  // scrollKeep remembers where a box, what is around it and the lists in it are
+  // scrolled to, for a list that is emptied and built again: while it is empty
+  // the browser moves everything to the top.
+  function scrollKeep(box){
+    var at=[],inner=function(){return box.querySelectorAll('.vm-table-wrap');};
+    for(var n=box;n;n=n.parentElement){if(n.scrollTop||n.scrollLeft){at.push([n,n.scrollTop,n.scrollLeft]);}}
+    var was=Array.prototype.map.call(inner(),function(w){return [w.scrollTop,w.scrollLeft];});
+    return function(){
+      var now=inner();if(now.length===was.length){was.forEach(function(p,i){now[i].scrollTop=p[0];now[i].scrollLeft=p[1];});}
+      at.forEach(function(p){p[0].scrollTop=p[1];p[0].scrollLeft=p[2];});
+    };
+  }
+  // nwListKeep is both for the Status step of New migration.
+  function nwListKeep(body){
+    var pos=scrollKeep(body),key=function(r){var c=r.querySelector('[data-nw-row],[data-nw-srvrow]');return c?c.getAttribute('data-nw-row')||c.getAttribute('data-nw-srvrow'):'';},foc=focusKeep(body,'tr',key);
+    return function(){foc();pos();};
+  }
   function noticeAutoHide(on){clearTimeout(noticeTimer);noticeTimer=null;if(!on){return;}var nb=byId('appNotice'),wait=function(){noticeTimer=setTimeout(function(){if(nb.matches(':hover')||nb.contains(document.activeElement)){wait();return;}if(!nb.classList.contains('error')){nb.classList.add('hidden');}},9000);};wait();}
   function choices(){var inv=getCheckedValues('input[data-inventory]'),days=Number(byId('eventDays').value);if(inv.indexOf('EventLogs')<0&&(!Number.isInteger(days)||days<1||days>365)){days=30;}return {outputRoot:byId('outputPath').value.trim(),inventoryCategories:inv,exportCategories:getCheckedValues('input[data-export]'),eventLogDays:days,aclExportTimeoutSeconds:Number(byId('aclExportTimeout').value),includeSensitive:byId('includeSensitive').checked,migrationBundle:byId('migrationBundle').checked,bundleWebContent:byId('bundleWebContent').checked,bundleContentLimitGB:Number(byId('bundleContentLimit').value)};}
   function markChoicesDirty(){var invalid=document.querySelectorAll('#configBody [aria-invalid]');for(var i=0;i<invalid.length;i++){invalid[i].removeAttribute('aria-invalid');}preferencesDirty=true;byId('preferencesStatus').textContent='Unsaved choices';updateRevertButton();}
@@ -41700,6 +41717,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var body=byId('nwStatusBody'),head=byId('nwStatusHead');if(!body){return;}
     var rows=nwSrvStatusRows(),bulk=(nwAs&&nwAs.bulk)||{},sig=tfSig()+JSON.stringify(rows)+'|'+JSON.stringify(bulk)+'|'+nw.statusFilter+'|'+JSON.stringify(nwSrvChosen)+'|'+(nw.srv.planLabel||'');
     if(sig===nwSrvStatusSig){nwSrvSyncRun();return;}nwSrvStatusSig=sig;
+    var keep=nwListKeep(body);
     head.textContent='';body.textContent='';
     var title=el('div','nw-status-title'),l=nwSrvLocal(),planTitle=nw.srv.planLabel?(nw.srv.planLabel+' · '):'';
     title.appendChild(el('strong','',planTitle+'Replicating '+vmPlural(vmArr(nw.srv.agents).length,'server')));
@@ -41736,7 +41754,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       tb.appendChild(tr);});
     table.appendChild(tb);var wrap=el('div','vm-table-wrap');wrap.appendChild(table);body.appendChild(wrap);
     if(!shown.length){var none=el('div','vm-note','No servers in this view. ');var clr=el('button','link-button','Show all');clr.type='button';clr.setAttribute('data-nw-filter','total');none.appendChild(clr);body.appendChild(none);}
-    nwSrvSyncRun();
+    nwSrvSyncRun();keep();
   }
   // Unfinished New migrations (wizard_drafts.go, AGENTS rule 270). The
   // wizard as it was left is kept in the "last" slot on the console, and Save
@@ -41903,6 +41921,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var body=byId('nwStatusBody'),head=byId('nwStatusHead');if(!body){return;}
     var p=nwPlan(),fixes=vmArr((vmwareState()||{}).fixups),after=vmArr(p&&p.vms).filter(function(v){return v.state==='done';}).map(function(v){return [fixes.filter(function(x){return String(x.vm).toLowerCase()===String(v.name).toLowerCase();})[0]||null,rcStatusOf(v.name),rbFor(v.name),cxOf(v.name),tcSigFor(v.name)];}),sig=tfSig()+JSON.stringify([p,after])+'|'+nw.statusFilter+'|'+JSON.stringify(nwRowsChosen)+'|'+(mpState&&mpState.blocked);
     if(sig===nwStatusSig){return;}nwStatusSig=sig;
+    var keep=nwListKeep(body);
     head.textContent='';body.textContent='';
     if(!p){body.appendChild(el('div','vm-note',mpState?'This migration is no longer listed. It may have been deleted in Migration plans.':'Loading…'));return;}
     var psum=mpSum(p);
@@ -41932,7 +41951,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       table.appendChild(tb);var wrap=el('div','vm-table-wrap');wrap.appendChild(table);sec.appendChild(wrap);body.appendChild(sec);
     });
     if(!body.childNodes.length){var none=el('div','vm-note','No VMs in this view. ');var clr=el('button','link-button','Show all');clr.type='button';clr.setAttribute('data-nw-filter','total');none.appendChild(clr);body.appendChild(none);}
-    nwSyncCut();
+    nwSyncCut();keep();
   }
   function mpCanCutOverView(v){if(v.state==='done'){return 'already cut over';}if(v.state==='testing'){return 'a test VM is running';}if(v.state==='cutting'){return 'being cut over';}if(!v.seeded&&v.method!=='offline'){return 'its first copy has not finished';}return '';}
   function nwChosen(){var p=nwPlan();return p?vmArr(p.vms).filter(function(v){return nwRowsChosen[v.id];}):[];}

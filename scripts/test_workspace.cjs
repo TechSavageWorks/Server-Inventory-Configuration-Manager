@@ -8103,6 +8103,17 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(await f.page.locator('#nwCutOpen').isDisabled());
   f.plans.plans[0].vms[0]=Object.assign(f.plans.plans[0].vms[0],{state:'ready',seeded:true,wave:1});f.plans.plans[0].vms[1]=Object.assign(f.plans.plans[0].vms[1],{state:'copying',wave:2,live:{percent:40,bytesRead:42949672960,bytesPerSecond:104857600,secondsLeft:600,elapsed:400}});f.plans.plans[0].summary=Object.assign(f.plans.plans[0].summary,{waiting:0,copying:1,ready:1});
   await f.page.waitForFunction(()=>document.querySelector('#nwStatusBody').textContent.includes('40%'),null,{timeout:15000});
+  // Progress of a copy never moves the list under the mouse (fault 262).
+  {const view=f.page.viewportSize();await f.page.setViewportSize({width:1024,height:480});
+   const at=()=>f.page.locator('#nwStatusBody [data-nw-row]').last().evaluate(e=>Math.round(e.getBoundingClientRect().top));
+   await f.page.locator('#nwStatusBody [data-nw-row]').last().focus();await f.page.locator('#nwStatusBody [data-nw-row]').last().evaluate(e=>e.scrollIntoView({block:'start'}));
+   const sum=()=>f.page.evaluate(()=>{let n=0;for(let e=document.querySelector('#nwStatusBody');e;e=e.parentElement){n+=e.scrollTop;}return n;});
+   const before=await at(),scrolled=await sum();assert(scrolled>0,'the step is scrolled');
+   f.plans.plans[0].vms[1].live={percent:41,bytesRead:42949672960,bytesPerSecond:104857600,secondsLeft:600,elapsed:400};
+   await f.page.waitForFunction(()=>document.querySelector('#nwStatusBody').textContent.includes('41%'),null,{timeout:15000});
+   assert.equal(await sum(),scrolled,'the step stays where it was scrolled to');assert.equal(await at(),before,'the row stays under the mouse');
+   assert(await f.page.evaluate(()=>document.activeElement.hasAttribute('data-nw-row')),'the keyboard stays on the row');
+   await f.page.setViewportSize(view);}
   // Sync now in this step did nothing (fault 245).
   {const id=f.plans.plans[0].vms[0].id,n=f.planCalls.filter(c=>c.body.action==='sync').length;await f.page.locator('#nwStatusBody [data-mp-syncnow="'+id+'"]').first().click();
    for(let i=0;i<100&&f.planCalls.filter(c=>c.body.action==='sync').length===n;i++){await f.page.waitForTimeout(50);}
