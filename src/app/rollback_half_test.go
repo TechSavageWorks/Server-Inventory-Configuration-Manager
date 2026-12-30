@@ -69,3 +69,20 @@ func TestARollbackWithoutItsOldVMIsNotRolledBack(t *testing.T) {
 		t.Fatalf("back on the old VM: %+v", left)
 	}
 }
+
+// The log ends with what the row shows: never "rolled back" while both VMs
+// are off (tools lab, 2026-12-29).
+func TestThePlanLogLineSaysPartlyRolledBack(t *testing.T) {
+	rec := rbRecord{Name: "app01", Plan: "Wave 1", State: rbStatePartial, Message: "The new VM is off, but the old VM did not start. Follow the steps below."}
+	if line := rbPlanLogLine(rec); !strings.HasPrefix(line, "Partly rolled back.") || !strings.Contains(line, "Roll back again") || strings.Contains(line, "Migrate again") {
+		t.Error(line)
+	}
+	rec.Message = "app01" + rbBackBut + "the DNS records were not put back."
+	if line := rbPlanLogLine(rec); !strings.Contains(line, "as rolled back in part; Migrate again") {
+		t.Error(line)
+	}
+	rec.State = rbStateDone
+	if line := rbPlanLogLine(rec); !strings.Contains(line, "shows app01 as rolled back; Migrate again") {
+		t.Error(line)
+	}
+}

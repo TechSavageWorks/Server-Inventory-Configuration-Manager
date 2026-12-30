@@ -103,6 +103,8 @@ type mbLeftover struct {
 	Step    string `json:"step,omitempty"`
 	Percent int    `json:"percent,omitempty"`
 	Error   string `json:"error,omitempty"`
+	// Unread stands for a VM that may exist on a host that did not answer.
+	Unread bool `json:"unread,omitempty"`
 }
 
 const (
@@ -277,6 +279,29 @@ func mbLeftoverFromThisCutover(lo *mbLeftover, createErr error) {
 		"To go back instead, start the source VM again."
 }
 
+// mbLeftoverOfStopped rewrites a VM of ours found after a cutover that
+// stopped with the old VM off: no cutover starts while such a VM is there, so
+// the stopped one made it, from verified copies (rule 644). What went wrong
+// then stays said while the VM is off.
+func mbLeftoverOfStopped(vm *mbVM, lo *mbLeftover) {
+	if lo == nil || !lo.Ours || !mbDownShown(vm) {
+		return
+	}
+	if old := vm.Leftover; old != nil && old.CreateError != "" && strings.EqualFold(lo.State, "off") && (old.ID == "" || strings.EqualFold(old.ID, lo.ID)) {
+		mbLeftoverFromThisCutover(lo, errors.New(old.CreateError))
+		return
+	}
+	lo.FromCutover = true
+	host := vmNonEmpty(lo.Host, "the Hyper-V host")
+	if strings.EqualFold(lo.State, "off") {
+		lo.Why = "The stopped cutover made the new VM " + lo.Name + " on " + host + ". It is off."
+		lo.Detail = "Its disks are the copies, with the last changes in them. Use this VM and finish the cutover runs the steps that come after a cutover. Clean up and cut over again removes this VM and makes it again."
+		return
+	}
+	lo.Why = "The stopped cutover made the new VM " + lo.Name + " on " + host + ", and it is " + strings.ToLower(vmNonEmpty(lo.State, "not off")) + "."
+	lo.Detail = "Its disks are the copies, with the last changes in them. Use this VM and finish the cutover runs the steps that come after a cutover; the VM keeps running. To go back to the old VM instead, shut this one down first."
+}
+
 // mbStartFailedForMemory is a creation that stopped at Start-VM for lack
 // of memory on the host.
 func mbStartFailedForMemory(text string) bool {
@@ -343,9 +368,11 @@ func (r *mbRunner) CheckLeftover(ctx context.Context, id, vmID string) (*mbLefto
 	if vm = mbFindVM(plan, vmID); vm == nil || mbLeftoverBusy(vm) {
 		return lo, nil
 	}
+	mbLeftoverOfStopped(vm, lo)
+	had := vm.Leftover != nil || mbNameTakenError(vm.Error)
 	vm.Leftover = lo
 	mbMarkAdoptable(vm, lo)
-	if lo == nil {
+	if lo == nil && had {
 		r.logFor(vm.Name, "No VM named "+vm.Name+" is on the Hyper-V host any more; it can be cut over.")
 		if vm.State == mbFailed && mbNameTakenError(vm.Error) {
 			vm.State, vm.Error = mbReadyOrWaiting(vm), ""
@@ -604,6 +631,7 @@ func mbUncheckedLeftover(plan *mbPlan, vm *mbVM, now time.Time) *mbLeftover {
 		Found:  now.UTC(),
 		Name:   vm.Name,
 		Host:   host,
+		Unread: true,
 		Why:    "The new VM may have been made before the cutover failed, and the Hyper-V host could not be checked, so " + vm.Name + " does not sync until Check again reads the host.",
 		Detail: "A sync writes to the copies the new VM would run on, and Hyper-V then refuses the VM's disks. Check again only reads the host; when no VM of this name is there, syncs carry on.",
 	}

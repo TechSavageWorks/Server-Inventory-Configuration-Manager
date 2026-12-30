@@ -282,7 +282,7 @@ func (a *application) handleRollback(response http.ResponseWriter, request *http
 			store.Update(ended.ID, func(r *rbRecord) error { *r = ended; return nil })
 			if mbRollbackMarks(ended) {
 				if runner, _ := a.mbRunner(); runner != nil && runner.MarkRolledBack(ended.Plan, ended.New.ID, ended.New.Name, ended.New.Host, ended.Message, ended.State != rbStateDone, time.Now()) {
-					log("The migration plan " + ended.Plan + " shows " + ended.Name + " as rolled back; Migrate again on its row syncs it again.")
+					log(rbPlanLogLine(ended))
 					if ended.State == rbStateDone {
 						go runner.CheckSourceAfterRollback(ended.Plan, ended.New.ID, func(d time.Duration) bool { time.Sleep(d); return true })
 					}
