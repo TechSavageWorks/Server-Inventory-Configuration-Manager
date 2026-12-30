@@ -830,3 +830,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [648](rules/641-650.md#rule-648) | A roll back never says what it could not read |
 | [649](rules/641-650.md#rule-649) | A roll back keeps the new VM as it is, checkpoint included |
 | [650](rules/641-650.md#rule-650) | A roll back that ended early is read again, not guessed |
+| [651](rules/651-660.md#rule-651) | The checkpoint of a rolled back VM is left alone by hand too |

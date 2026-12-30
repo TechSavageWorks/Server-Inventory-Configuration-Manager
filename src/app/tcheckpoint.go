@@ -203,7 +203,7 @@ func (s *tcStore) decorateLocked(r *tcRecord, now time.Time) {
 	if p, ok := s.percent[r.ID]; ok && r.Busy != "" {
 		r.Percent = p
 	}
-	r.Old = tcKeptState(r.State) && r.Hold != tcHoldRolledBack && !r.Created.IsZero() && now.Sub(r.Created) >= time.Duration(s.warnHours())*time.Hour
+	r.Old = tcKeptState(r.State) && !tcHeldByRollback(r.Hold) && !r.Created.IsZero() && now.Sub(r.Created) >= time.Duration(s.warnHours())*time.Hour
 }
 
 func (s *tcStore) warnHours() int {
