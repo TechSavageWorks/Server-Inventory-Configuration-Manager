@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 )
 
 //go:embed Move-HyperVVM.ps1
@@ -60,7 +61,8 @@ func (h *hypervScriptHost) run(ctx context.Context, mode, vmID string, extra []s
 	arguments = append(arguments, extra...)
 	command := exec.CommandContext(ctx, h.app.powerShellPath, arguments...)
 	waitErr := h.app.runEngineProcess(command, func(line string) {
-		if h.log != nil {
+		// Hyper-V's reasons come with empty lines in them.
+		if h.log != nil && strings.TrimSpace(line) != "" {
 			h.log(line)
 		}
 	}, func(*exec.Cmd) {})

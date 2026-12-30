@@ -21,6 +21,13 @@ const (
 	mbDownOff     = "off"
 	mbDownStart   = "start"
 
+	// What the new host showed of the new VM while the old one is off
+	// (rule 644). "" when it was not looked at, or has a VM that is not ours.
+	mbNewNone    = "none"
+	mbNewOff     = "off"
+	mbNewRuns    = "runs"
+	mbNewUnknown = "unknown"
+
 	// mbDownCheckEvery is how often the old VM is read while its server may
 	// be off.
 	mbDownCheckEvery = 50 * time.Second
@@ -38,6 +45,11 @@ type mbDown struct {
 	Checked     time.Time `json:"checked,omitempty"`
 	// Problem is why the old VM could not be read last time.
 	Problem string `json:"problem,omitempty"`
+	// New is what the new host shows of the new VM, NewHost that host and
+	// NewProblem why it could not be read.
+	New        string `json:"new,omitempty"`
+	NewHost    string `json:"newHost,omitempty"`
+	NewProblem string `json:"newProblem,omitempty"`
 	// Step is "start" while Start the old VM runs, Error its last failure.
 	Step  string `json:"step,omitempty"`
 	Error string `json:"error,omitempty"`
@@ -70,10 +82,94 @@ func mbDownText(vm *mbVM) string {
 			text += " " + d.Problem
 		}
 	}
+	if d.Step == "" && (d.New == mbNewRuns || d.New == mbNewUnknown) {
+		text = mbDownNewText(vm.Name, d)
+	}
 	if d.Error != "" {
 		text += " The old VM was not started: " + strings.TrimSuffix(d.Error, ".") + "."
 	}
 	return text
+}
+
+// mbDownNewText is the line while the new VM runs, or may run: then nobody
+// can say that the server is off (lab fault 270). mpDownText in index.html
+// says the same.
+func mbDownNewText(name string, d *mbDown) string {
+	old, host := "The old VM is off.", vmNonEmpty(d.NewHost, "the new Hyper-V host")
+	if d.State != mbDownOff {
+		old = strings.TrimSpace("Whether the old VM is off is not known. " + d.Problem)
+	}
+	if d.New == mbNewRuns {
+		return "The cutover of " + name + " stopped before it was finished, but the new VM runs on " + host + ". " + old + " Finish the cutover with that VM."
+	}
+	text := "The cutover of " + name + " stopped on " + uiWhen(d.Stopped) + ". " + old + " The new VM may be running on " + host + ", which could not be read, so it is not known whether this server can be used."
+	if d.NewProblem != "" {
+		text += " " + strings.TrimSuffix(d.NewProblem, ".") + "."
+	}
+	return text + " It is read again every minute. If " + host + " stays away, make sure that it is off before you start the old VM on its own host."
+}
+
+// ReadDownNew looks on the new host for the VM a stopped cutover may have
+// made. failed carries the hosts that did not answer in this pass, so ten VMs
+// of one lost host wait for it once.
+func (r *mbRunner) ReadDownNew(ctx context.Context, id, vmID string, failed map[string]error) {
+	if _, ok := r.target.(mbLeftoverTarget); !ok {
+		return
+	}
+	r.mu.Lock()
+	plan, err := r.planLocked(id)
+	var vm *mbVM
+	if err == nil {
+		vm = mbFindVM(plan, vmID)
+	}
+	if vm == nil || !mbDownShown(vm) || vm.Down.Step != "" || mbLeftoverBusy(vm) {
+		r.mu.Unlock()
+		return
+	}
+	host := mbUncheckedLeftover(plan, vm, r.now()).Host
+	key := id + "|" + vm.Node + "|" + vm.StartedOn
+	r.mu.Unlock()
+	lo, err := (*mbLeftover)(nil), failed[key]
+	if err == nil {
+		if lo, err = r.CheckLeftover(ctx, id, vmID); err != nil && failed != nil {
+			failed[key] = err
+		}
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if plan, perr := r.planLocked(id); perr != nil {
+		return
+	} else if vm = mbFindVM(plan, vmID); vm == nil || !mbDownShown(vm) || vm.Down.Step != "" {
+		return
+	}
+	d, was := vm.Down, *vm.Down
+	d.New, d.NewHost, d.NewProblem = mbNewOf(lo), host, ""
+	if lo != nil {
+		d.NewHost = vmNonEmpty(lo.Host, host)
+	}
+	if err != nil {
+		d.New, d.NewProblem = mbNewUnknown, err.Error()
+	}
+	if d.New == was.New && d.NewHost == was.NewHost && d.NewProblem == was.NewProblem {
+		return
+	}
+	if d.New != was.New && (d.New == mbNewRuns || d.New == mbNewUnknown) {
+		r.logFor(vm.Name, mbDownNewText(vm.Name, d))
+	}
+	_ = r.saveLocked()
+}
+
+// mbNewOf is what a found VM means for a stopped cutover.
+func mbNewOf(lo *mbLeftover) string {
+	switch {
+	case lo == nil:
+		return mbNewNone
+	case !lo.Ours:
+		return ""
+	case strings.EqualFold(lo.State, "off"):
+		return mbNewOff
+	}
+	return mbNewRuns
 }
 
 // mbDownInterrupted marks a VM whose cutover ran when the application

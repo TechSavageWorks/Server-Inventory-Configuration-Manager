@@ -8132,7 +8132,10 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('[data-nw-row="'+f.plans.plans[0].vms[0].id+'"]').check();assert(!await f.page.locator('#nwCutOpen').isDisabled());assert.equal(await f.page.locator('#nwStatusMsg').textContent(),'');
   // A VM ticked before its cutover does not hold back the next one (rule 643).
   {const vm=f.plans.plans[0].vms[1],was=vm.state,box='[data-nw-row="'+vm.id+'"]';await f.page.locator(box).check();vm.state='done';await f.page.waitForFunction(s=>{const c=document.querySelector(s);return c&&c.disabled&&!c.checked;},box,{timeout:15000});
-   assert(!await f.page.locator('#nwCutOpen').isDisabled());vm.state=was;await f.page.waitForFunction(s=>{const c=document.querySelector(s);return c&&!c.disabled&&!c.checked;},box,{timeout:15000});}
+   assert(!await f.page.locator('#nwCutOpen').isDisabled());
+   vm.rolledBack={at:new Date().toISOString(),newId:'x',newName:vm.name,message:vm.name+' is rolled back.'};
+   await f.page.waitForFunction(s=>{const c=document.querySelector(s);return c&&/rolled back, choose Migrate again first/.test(c.title)&&/Rolled back /.test(c.closest('tr').textContent);},box,{timeout:15000});delete vm.rolledBack;
+   vm.state=was;await f.page.waitForFunction(s=>{const c=document.querySelector(s);return c&&!c.disabled&&!c.checked;},box,{timeout:15000});}
   for(const width of [1904,2560]){await f.page.setViewportSize({width,height:1000});await f.page.waitForTimeout(100);await f.page.locator('#nwCutOpen').scrollIntoViewIfNeeded();await f.page.screenshot({path:out+'/new-migration-status-'+width+'.png'});const apart=await apartControls(f.page);assert.deepEqual(apart,[],'Status at '+width+': '+apart.join('; '));assert.deepEqual(await inlineActionForms(f.page),[],'the cutover options are not in the status list');}
   await f.page.setViewportSize({width:1440,height:1000});
   await f.page.locator('#nwCutOpen').click();await f.page.waitForFunction(()=>document.querySelector('#nwActForm').open);
@@ -9923,6 +9926,17 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   vm.down.step='start';await f.page.waitForSelector('#asPane .mp-down [role=progressbar]');assert.equal(await f.page.locator('#asPane [data-mp-startold]').count(),0,'not started twice');
   delete vm.down.step;delete vm.down.interrupted;vm.error='The switch was not found.';await said('after the old VM was shut down');
   await f.page.waitForFunction(()=>document.querySelector('#asPane').textContent.includes('The switch was not found'),null,{timeout:15000});
+  // Rule 644: while the new VM may run nobody says that the server is off, and one that runs is what the cutover is finished with.
+  const boxed=async s=>{await f.page.waitForFunction(x=>(document.querySelector('#asPane [data-mp-down]')||{textContent:''}).textContent.includes(x),s,{timeout:15000});};
+  Object.assign(vm.down,{state:'off',new:'unknown',newHost:'HV02',newProblem:'the connection timed out'});vm.leftover={found:new Date().toISOString(),name:'APPSRV2',host:'HV02',ours:false,canClean:false,unread:true,why:'The new VM may have been made.'};
+  await boxed('The new VM may be running on HV02');await boxed('HV02 could not be read: the connection timed out');
+  const words=await f.page.locator('#asPane').innerText();assert(!words.includes('This server is off')&&!words.includes('Nobody can use this server')&&!words.includes('is already on the Hyper-V host'),words);
+  assert.equal(await f.page.locator('#asPane [data-mp-startold],#asPane [data-mp-finishcut],#asPane [data-lo-check]').count(),0,'one way on: Check now');
+  assert.equal(await f.page.locator('#asPane [data-mp-checkdown]').getAttribute('class'),'primary-button');
+  Object.assign(vm.down,{new:'runs'});delete vm.down.newProblem;vm.leftover={found:new Date().toISOString(),id:'aaaaaaaa-1111-2222-3333-444444444444',name:'APPSRV2',host:'HV02',state:'Running',ours:true,canClean:false,fromCutover:true,adoptable:true,why:'The stopped cutover made the new VM APPSRV2 on HV02, and it is running.'};
+  await boxed('the new VM runs on HV02');assert.equal(await f.page.locator('#asPane .mp-down').count(),0,'not red');
+  assert.equal(await f.page.locator('#asPane [data-lo-adopt]').getAttribute('class'),'primary-button');assert.equal(await f.page.locator('#asPane [data-mp-startold],#asPane [data-mp-finishcut]').count(),0);
+  assert.equal((await f.page.locator('#asPane [data-mp-checkdown],#asPane [data-lo-check]').allTextContents()).join(),'Check now','one check reads both');
  }finally{await f.close();}});
  await check('Migration plans: a VM whose copy round left a snapshot chain on vSphere needs attention, says why in its details and offers the fix',async()=>{const f=await fixture(browser);try{
   f.plans.plans=[{id:'p1',name:'Wave 1',server:'vc01.example.com',settings:{syncMinutes:60,concurrency:2},throttle:'no limit',summary:{total:2,waiting:0,copying:0,ready:2,testing:0,scheduled:0,done:0,failed:0},vms:[

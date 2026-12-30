@@ -13,6 +13,7 @@ func (a *application) recheckDownVMs() {
 	if runner == nil {
 		return
 	}
+	failed := map[string]error{}
 	for _, check := range runner.DownsDue() {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		read, err := a.readSourceVM(ctx, check)
@@ -25,6 +26,9 @@ func (a *application) recheckDownVMs() {
 			}
 		}
 		runner.SetDown(check.Plan, check.VMID, read, problem)
+		ctx, cancel = context.WithTimeout(context.Background(), 2*time.Minute)
+		runner.ReadDownNew(ctx, check.Plan, check.VMID, failed)
+		cancel()
 	}
 }
 
