@@ -220,10 +220,9 @@ func (m *NewMigration) hvConnect(reread bool) {
 	}
 	msg := m.hvMsg
 	m.hvPost("/api/hvremote/connect", body, func() {
-		if reread && m.filled != "" {
-			m.refill = m.filled
+		if !reread {
+			m.filled = ""
 		}
-		m.filled = ""
 		m.hvMsg = msg
 	})
 }

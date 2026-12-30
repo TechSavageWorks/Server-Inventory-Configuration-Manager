@@ -224,6 +224,17 @@ func cfgNeedOf(picked []NwVM) float64 {
 // cfgBeside is nwCfgBeside: the drive of the disks takes the VMs' own files
 // too when the host's default drive has no room for them.
 func (m *NewMigration) cfgBeside(root string) string {
+	// The default disk folder counts as a volume on this host: the VMs go
+	// beside it, not into it.
+	if len(root) >= 2 {
+		sub := m.freeFor(root + `\`)
+		for _, d := range m.storage().Drives {
+			if strings.EqualFold(d.Path, root[:2]+`\`) && sub != nil && !sub.CSV && sub.SizeBytes == d.SizeBytes {
+				root = root[:2]
+				break
+			}
+		}
+	}
 	def := m.storage().VMPath
 	at, here, picked := m.freeFor(def), m.freeFor(root+`\`), m.pickedVMs()
 	if def == "" || at == nil || here == nil || sameVol(at, here) || len(picked) == 0 || at.FreeBytes >= cfgNeedOf(picked) || here.FreeBytes <= at.FreeBytes {

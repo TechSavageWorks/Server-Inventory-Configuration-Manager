@@ -2,6 +2,7 @@ package screens
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"regexp"
 	"sort"
@@ -158,11 +159,13 @@ func (m *NewMigration) storage() NwStorage {
 	return m.st.VMware.HostStorage
 }
 
-// fillKey is what fillDefaults fills once for.
+// fillKey is what fillDefaults fills once for. It holds the number of the
+// host's read, so a new read is looked at once it is there, never the old one
+// again.
 func (m *NewMigration) fillKey() string {
 	key := m.source + "|" + m.target + "|" + m.invKey
 	if h := m.hvr(); h != nil && m.remote() {
-		key += "|" + strings.ToLower(h.Host)
+		key += fmt.Sprint("|", strings.ToLower(h.Host), "|", h.Serial)
 	}
 	return key
 }
@@ -211,7 +214,7 @@ func (m *NewMigration) fillDefaults() {
 		host = hvr.Host
 	}
 	draft := m.refill == nwDraftFill(m.target, host, m.remote())
-	again, had, now := draft || reread || m.refill == key, m.fill, nwFill{m.node, m.copyRoot, m.vmFolder, m.cluster}
+	again, had, now := draft || reread, m.fill, nwFill{m.node, m.copyRoot, m.vmFolder, m.cluster}
 	m.refill = ""
 	if !again {
 		m.net = map[string]*nwNet{}
@@ -252,10 +255,12 @@ func (m *NewMigration) fillDefaults() {
 		}
 	}
 	m.fill = nwFill{m.node, m.copyRoot, m.vmFolder, m.cluster}
-	// An empty VM configuration folder is the host's default: a read that
-	// finds no room there fills it in beside the disks.
+	// The folder worked out above is beside the host's own disk folder. The
+	// person may have another drive for the disks, and an empty folder is the
+	// host's default, so it is worked out again for the drive shown now.
+	mine := again && (draft || now.vmFolder != had.vmFolder) && strings.TrimSpace(now.vmFolder) != ""
 	defer func() {
-		if m.cluster || strings.TrimSpace(m.vmFolder) != "" {
+		if m.cluster || mine {
 			return
 		}
 		if v := m.freeFor(m.copyRoot); v != nil && !v.CSV {

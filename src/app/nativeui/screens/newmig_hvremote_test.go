@@ -107,16 +107,42 @@ func TestNewMigrationRemoteHost(t *testing.T) {
 	if got := m.cfgBeside(`D:`); got != `D:\Hyper-V\VMs` {
 		t.Error("beside", got)
 	}
-	// Read again fills an empty configuration folder in beside the disks.
-	wasFill, wasFilled, wasRefill := m.fill, m.filled, m.refill
-	wasCluster, wasRoot, wasFolder := m.cluster, m.copyRoot, m.vmFolder
-	m.cluster, m.copyRoot, m.vmFolder, m.fill = false, `D:\Hyper-V`, "", nwFill{node: m.node, copyRoot: `D:\Hyper-V`}
-	m.refill, m.filled = m.fillKey(), ""
+	// Read again fills the configuration folder in beside the disks as they
+	// are now, once the new read is there (tools lab, 3.6.157).
+	wasFill, wasFilled, wasSerial := m.fill, m.filled, m.hvr().Serial
+	wasNode, wasCluster, wasRoot, wasFolder := m.node, m.cluster, m.copyRoot, m.vmFolder
+	alone.VHDPath, alone.VMPath = `E:\Hyper-V\Virtual Hard Disks`, `C:\HV-Config`
+	alone.Volumes = []NwVolume{{Path: `C:\`, FreeBytes: 2 << 40}, {Path: `E:\`, FreeBytes: 1 << 40}, {Path: `T:\`, FreeBytes: 1 << 40}}
+	m.filled = ""
 	m.fillDefaults()
-	if m.vmFolder != `D:\Hyper-V\VMs` || m.fill.vmFolder != m.vmFolder {
-		t.Error("read again", m.vmFolder, m.fill)
+	m.copyRoot, m.vmFolder = `T:\Hyper-V\Migrations`, m.cfgBeside("T:")
+	step := func(what string, cFree float64, newRead bool, want string) {
+		alone.Volumes[0].FreeBytes = cFree
+		if newRead {
+			m.hvr().Serial++
+		}
+		m.fillDefaults()
+		if m.vmFolder != want || m.copyRoot != `T:\Hyper-V\Migrations` {
+			t.Errorf("%s: %q %q", what, m.vmFolder, m.copyRoot)
+		}
 	}
-	m.cluster, m.copyRoot, m.vmFolder, m.fill, m.filled, m.refill = wasCluster, wasRoot, wasFolder, wasFill, wasFilled, wasRefill
+	step("before the new read", 0, false, "")
+	step("no room on C:", 0, true, `T:\Hyper-V\VMs`)
+	step("room on C: again", 2<<40, true, "")
+	m.vmFolder = `E:\My VMs`
+	step("typed by hand", 0, true, `E:\My VMs`)
+	// On this Hyper-V host the default disk folder is a volume of its own.
+	hs := NwStorage{VHDPath: `E:\Hyper-V\Virtual Hard Disks`, VMPath: `C:\HV-Config`, Volumes: []NwVolume{{Path: `E:\Hyper-V\Virtual Hard Disks`, FreeBytes: 1 << 40, SizeBytes: 4 << 40}},
+		Drives: []NwVolume{{Path: `C:\`, SizeBytes: 1 << 40}, {Path: `E:\`, FreeBytes: 1 << 40, SizeBytes: 4 << 40}}}
+	target, here := m.target, m.st.VMware.HostStorage
+	m.target, m.st.VMware.HostStorage = "here", hs
+	if got := m.cfgBeside(hs.VHDPath); got != `E:\Hyper-V\VMs` {
+		t.Error("this host", got)
+	}
+	m.target, m.st.VMware.HostStorage = target, here
+	alone.VHDPath, alone.VMPath = `D:\Hyper-V`, `C:\ProgramData\Microsoft\Windows\Hyper-V`
+	alone.Volumes = []NwVolume{{Path: `D:\`, FreeBytes: 2 << 40}, {Path: `C:\`, FreeBytes: 0}}
+	m.node, m.cluster, m.copyRoot, m.vmFolder, m.fill, m.filled, m.hvr().Serial = wasNode, wasCluster, wasRoot, wasFolder, wasFill, wasFilled, wasSerial
 	keep, folder := m.copyRoot, m.vmFolder
 	m.copyRoot, m.vmFolder = `D:\Hyper-V\Migrations`, `D:\Hyper-V\VMs`
 	const full = "Hyper-V needs about 1 GB there to create a VM, whatever drive the VM is on. Free some space there, then choose Read again in Where."
