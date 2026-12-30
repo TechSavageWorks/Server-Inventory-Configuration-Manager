@@ -1086,7 +1086,7 @@ func asPlanRow(plan mbPlanView, vm mbVMView, now time.Time) asRow {
 	}
 	acts := []string{}
 	if row.State != asCutOver && row.State != asCuttingOver && row.State != asRolledBack {
-		if row.State != asTesting && row.State != asAtCutover && !mbDownNewMayRun(&vm.mbVM) {
+		if row.State != asTesting && row.State != asAtCutover && mbCopiesInUse(&vm.mbVM) == "" {
 			acts = append(acts, asActSync)
 		}
 		if plan.Paused || vm.Paused {
@@ -1094,7 +1094,7 @@ func asPlanRow(plan mbPlanView, vm mbVMView, now time.Time) asRow {
 		} else {
 			acts = append(acts, asActPause)
 		}
-		if vm.Test == nil && vm.State == mbReady {
+		if vm.Test == nil && vm.State == mbReady && mbCopiesInUse(&vm.mbVM) == "" {
 			acts = append(acts, asActTest)
 		}
 		if vm.Test != nil && !vm.Test.Ending {
@@ -1868,6 +1868,9 @@ func (r *asRunner) Run(ctx context.Context, req asBulkRequest, rows []asRow, rep
 					text = asSyncText(answer)
 					if err == nil && answer.Waiting != "" && !answer.Paused && answer.Queued > 0 {
 						err = errors.New(text) // nothing is copied yet, so it isn't done
+					}
+					if err == nil && answer.Queued == 0 && len(answer.Skipped) > 0 && !strings.HasSuffix(answer.Skipped[0], " is copying now") {
+						err = errors.New(text) // it was left out, so it isn't started
 					}
 				} else {
 					// This VM only; the rest of its plan is left as it is.

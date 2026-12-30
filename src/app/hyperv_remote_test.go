@@ -206,3 +206,18 @@ func TestHVRemoteWithoutVM(t *testing.T) {
 		t.Fatal("a name that is not there must leave the read as it is")
 	}
 }
+
+// Another account is asked for only when Windows refused the account
+// (rule 662, Hyper-V lab, 2026-12-30).
+func TestAHostThatDoesNotAnswerIsNotBlamedOnTheAccount(t *testing.T) {
+	for failed, account := range map[string]bool{
+		"Connecting to remote server hv02 failed with the following error message : Access is denied.":                     true,
+		"The user name or password is incorrect.":                                                                          true,
+		"WinRM cannot complete the operation. Verify that the specified computer name is valid and that it is accessible.": false,
+		"": false,
+	} {
+		if do := hvReachDo("hv02", failed); strings.Contains(do, "account") != account || !strings.Contains(do, "hv02") {
+			t.Errorf("%q: %s", failed, do)
+		}
+	}
+}

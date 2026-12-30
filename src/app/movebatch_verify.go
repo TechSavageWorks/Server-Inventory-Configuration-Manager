@@ -61,6 +61,8 @@ func (r *mbRunner) BeginVerify(id, vmID string) (mbVerifyJob, error) {
 		return mbVerifyJob{}, errors.New(vm.Name + " is being copied now; verify it once the round ends")
 	case vm.State == mbDone:
 		return mbVerifyJob{}, errors.New(vm.Name + " is cut over: its copies are now the new VM's disks, which change as it runs")
+	case mbCopiesInUse(vm) != "":
+		return mbVerifyJob{}, errors.New(vm.Name + "'s copy is not verified " + mbCopiesInUse(vm))
 	case !vm.Seeded || vm.CopyFolder == "" || len(vm.Disks) == 0:
 		return mbVerifyJob{}, errors.New(vm.Name + " has no finished copy yet")
 	}

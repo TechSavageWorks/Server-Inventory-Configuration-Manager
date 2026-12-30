@@ -412,7 +412,7 @@ func (a *application) guestFixReach(name, node string) error {
 		}
 		if !running {
 			a.askPlanHostAccount(target)
-			return &userMsg{Say: name + " is on " + node + ", and this computer could not connect to it", Do: "Connect to " + target + " with an account that is an administrator there, then try again", Fix: connect, Details: failed}
+			return &userMsg{Say: name + " is on " + node + ", and this computer could not connect to it", Do: hvReachDo(target, failed), Fix: connect, Details: failed}
 		}
 	}
 	return &userMsg{Say: name + " is on " + node + ", and connecting to it is taking a while", Do: "Try again in a minute", Fix: connect}
