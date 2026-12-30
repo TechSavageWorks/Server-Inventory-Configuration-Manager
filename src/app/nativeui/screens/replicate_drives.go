@@ -270,7 +270,7 @@ func rpFileHold(j RpJob) (label, message string) {
 				return "Pausing", "Stopping file copies on the target."
 			}
 		}
-		return "Paused", "File copies are paused. Choose Resume to continue."
+		return "Paused", strings.TrimSpace("File copies are paused. Choose Resume to continue. " + d.half())
 	}
 	if d.plan != nil && state != "cut-over" && state != "cutting-over" && state != "held" {
 		if d.plan.JobUnavailable {
@@ -312,6 +312,9 @@ func filesStateText(j RpJob) string {
 		case "waiting":
 			return "Waiting"
 		}
+		if d.half() != "" {
+			return halfWord
+		}
 		if rpBehind(j) {
 			return "Behind"
 		}
@@ -334,6 +337,9 @@ func filesStateText(j RpJob) string {
 			return "Copying"
 		case "waiting":
 			return "Waiting"
+		}
+		if d.half() != "" {
+			return halfWord
 		}
 		if !rpBehind(j) {
 			return pending(d)
@@ -415,7 +421,7 @@ func filesProgress(j RpJob) (p rpProgress, ok bool) {
 	}
 	b := func(v int64) string { return BytesShort(float64(v)) }
 	run, bad, hard := d.running > 0 || d.state == "syncing", d.state == "error", d.state == "error" && d.failed > 0
-	comparison := ""
+	half, comparison := d.half(), ""
 	if d.comparing != nil {
 		comparison = "Comparison pending"
 		if d.comparing.State == "running" {
@@ -433,7 +439,7 @@ func filesProgress(j RpJob) (p rpProgress, ok bool) {
 		p.Tone = "warning"
 	case run:
 		p.Tone = "active"
-	case rpJobBucket(j) == "behind":
+	case half != "" || rpJobBucket(j) == "behind":
 		p.Tone = "warning"
 	default:
 		p.Tone = "good"
@@ -472,6 +478,8 @@ func filesProgress(j RpJob) (p rpProgress, ok bool) {
 		if eta != "" {
 			p.Line += ", " + eta + " left"
 		}
+	case half != "":
+		p.Line = half
 	case d.seeded:
 		p.Line = "All " + plural(d.count(), "drive") + " copied. Ready to cut over."
 	default:
@@ -492,6 +500,8 @@ func filesProgress(j RpJob) (p rpProgress, ok bool) {
 		p.Word = "Syncing changes"
 	case run:
 		p.Word = "Checking changes"
+	case half != "":
+		p.Word = halfWord
 	case d.seeded:
 		p.Word = "Ready to cut over"
 	default:

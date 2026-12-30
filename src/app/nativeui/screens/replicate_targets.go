@@ -241,6 +241,8 @@ func rpTargetDriveOf(plan *VSPlan, p VSPair) (rpTargetDrive, bool) {
 		d.Tone, d.State = "bad", strconv.FormatInt(fails, 10)+" skipped"
 	case p.State == "waiting" && p.Full:
 		d.Tone, d.State = "bad", "Drive full"
+	case halfText(p, time.Time{}) != "":
+		d.Tone, d.State = "bad", "Not finished"
 	case p.State == "waiting":
 		d.Tone, d.State = "run", "Queued"
 	case p.FinalOK:

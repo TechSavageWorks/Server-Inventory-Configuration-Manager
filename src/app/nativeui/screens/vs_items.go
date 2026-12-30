@@ -111,6 +111,7 @@ type VSPair struct {
 	PassCount     int            `json:"passCount"`
 	Compare       *VSCompare     `json:"compare"`
 	WatchStatus   *VSWatch       `json:"watchStatus"`
+	Half          *VSHalf        `json:"half"`
 }
 
 // VSCompare is vsSeedCompare: a restored copy compared with the old drive.
@@ -400,6 +401,13 @@ func liveState(p VSPair, pl *VSPlan, now time.Time) *vsText {
 
 // stateText is vsStateText.
 func stateText(p VSPair, pl *VSPlan, dest string, now time.Time) vsText {
+	if half := halfText(p, now); half != "" && p.State != "failed" && !p.Full && !pairIsLive(p, pl, now) {
+		t := vsText{cls: "warn", text: halfWord, title: half}
+		if pl != nil && pl.Paused {
+			t.text = "Paused, not finished"
+		}
+		return t
+	}
 	if pl != nil && pl.Paused && p.State == "waiting" && !p.Full {
 		return vsText{text: "Paused"}
 	}
@@ -967,8 +975,17 @@ func PairItem(p VSPair, agentErr string, pl *VSPlan, dest string, now time.Time)
 	if tone == "good" && !p.FinalOK && pl != nil && pl.JobUnavailable {
 		tone, badge = "muted", "Last known: in sync"
 	}
+	half := halfText(p, now)
+	if p.State == "failed" || p.Full {
+		half = "" // its own reason comes first
+	}
 	if paused && p.State == "running" {
 		badge = "Stopping"
+	} else if half != "" {
+		tone, badge = "warning", halfWord
+		if paused {
+			badge = "Paused · not finished"
+		}
 	} else if paused && p.State == "waiting" && !p.Full {
 		tone, badge = "muted", "Paused"
 	}
@@ -1065,6 +1082,9 @@ func PairItem(p VSPair, agentErr string, pl *VSPlan, dest string, now time.Time)
 		if expected > 0 {
 			it.Amount = b(expected) + " to copy"
 		}
+	}
+	if half != "" {
+		it.Half, it.Amount, it.Eta = half, p.Half.amount(), ""
 	}
 	it.Name = p.Letter + ":"
 	if p.Label != "" {
@@ -1254,6 +1274,12 @@ func PairDiag(it DriveItem, srv string) (tone, title, text string) {
 	switch {
 	case p.SnapMissed:
 		return "warning", "Shadow copy unavailable on " + srv, "Windows links or open files could not be read from a shadow copy yet. They copy once the old server's agent answers, or at Cut over."
+	case it.Half != "":
+		x := it.Half
+		if it.Plan != nil && it.Plan.Paused {
+			x += " Choose Resume on the job to finish it."
+		}
+		return "warning", "The last copy of " + it.Name + " is not finished", x
 	case it.Badge == "Paused":
 		return "", "File copy paused", "Choose Resume on the job to continue this copy."
 	case it.Badge == "Stopping":

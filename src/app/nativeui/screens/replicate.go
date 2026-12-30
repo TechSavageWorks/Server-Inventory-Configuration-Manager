@@ -262,7 +262,11 @@ func NewReplicate(api API) *Replicate {
 		if r.progressFor(a.ID, j, nil).Side != "" {
 			return 10
 		}
-		if _, hint, _ := rpRecoveryCell(j); hint != "" {
+		_, hint, _ := rpRecoveryCell(j)
+		switch half := j.Recovery.halfHint(); {
+		case hint != "" && half != "":
+			return 8.5 + halfLine
+		case hint != "" || half != "":
 			return 8.5
 		}
 		return 0
@@ -1406,6 +1410,10 @@ func (r *Replicate) jobColumns() []*ui.ListColumn {
 			return
 		}
 		t, hint, warn := rpRecoveryCell(j)
+		half := j.Recovery.halfHint()
+		if hint == "" {
+			hint, half, warn = half, "", half != ""
+		}
 		f := x.Theme.SansFont(x.FzSize(12.5, 10.5), ui.WeightNormal)
 		if hint == "" {
 			ui.TextCentered(c, f, x.Theme.Themed(ui.Hex("#23334b"), ui.TwinText), cell.X, cell, ui.TextFits(c, f, t, cell.W))
@@ -1416,11 +1424,18 @@ func (r *Replicate) jobColumns() []*ui.ListColumn {
 		if warn {
 			col = hintWarn
 		}
-		// Two lines set close, centered in the row, so neither is cut off.
+		// The lines set close, centered in the row, so none is cut off.
 		h1 := c.MeasureText(f, t).H - 2
-		top := cell.Y + (cell.H-h1-c.MeasureText(hf, hint).H)/2
+		extra := 0.0
+		if half != "" {
+			extra = halfLine
+		}
+		top := cell.Y + (cell.H-h1-extra-c.MeasureText(hf, hint).H)/2
 		c.Text(f, x.Theme.Themed(ui.Hex("#23334b"), ui.TwinText), cell.X, top, ui.TextFits(c, f, t, cell.W))
-		c.Text(hf, x.Theme.Themed(col, ui.TwinText), cell.X, top+h1, ui.TextFits(c, hf, hint, cell.W))
+		if half != "" {
+			c.Text(hf, x.Theme.Themed(hintWarn, ui.TwinText), cell.X, top+h1, ui.TextFits(c, hf, half, cell.W))
+		}
+		c.Text(hf, x.Theme.Themed(col, ui.TwinText), cell.X, top+h1+extra, ui.TextFits(c, hf, hint, cell.W))
 	}
 	rec.Tip = func(k string, _ ui.Point, _ ui.Rect) string {
 		if _, j, ok := r.rowJob(k); ok && j.Recovery != nil {

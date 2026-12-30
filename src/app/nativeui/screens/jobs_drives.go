@@ -76,8 +76,10 @@ type DriveItem struct {
 	Rate, Eta, Ctx, CtxTip         string
 	RateMuted, Running             bool
 	TechError                      string
-	Live                           *DriveLive
-	Disk                           *DiskStatus
+	// Half is halfText: the drive's last copy is not finished.
+	Half string
+	Live *DriveLive
+	Disk *DiskStatus
 
 	// A drive copied as files (drivePairMetrics).
 	Pair    *VSPair

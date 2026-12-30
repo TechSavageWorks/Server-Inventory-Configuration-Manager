@@ -297,6 +297,8 @@ type RpRecovery struct {
 	ObservedAt         string `json:"observedAt"`
 	QueueBytes         *int64 `json:"queueBytes"`
 	Rate               *int64 `json:"rate"`
+	// Half: a later copy began and is not finished (live 3.6.167).
+	Half bool `json:"half"`
 }
 
 // RpTargetInfo is what a Target Service says about itself.
@@ -587,6 +589,7 @@ func rpJobTrack(j RpJob, stale bool) (states []string, next string) {
 	ds := j.drives()
 	err := st.State == "error" || ds != nil && ds.state == "error"
 	copying := st.State == "syncing" || ds != nil && ds.state == "syncing"
+	half := ds.half() != ""
 	// Files in use only wait for the final copy: a warning, not a failure.
 	bad, badNext := trkFailed, "Drive copy failed"
 	if st.State != "error" && ds != nil && ds.failed == 0 {
@@ -607,7 +610,7 @@ func rpJobTrack(j RpJob, stale bool) (states []string, next string) {
 		s1 = bad
 	case copying:
 		s1 = trkCurrent
-	case rpJobBucket(j) == "behind":
+	case half || rpJobBucket(j) == "behind":
 		s1 = trkWarn
 	default:
 		s1 = trkDone
@@ -632,6 +635,8 @@ func rpJobTrack(j RpJob, stale bool) (states []string, next string) {
 		next = "Preparing the cutover"
 	case err:
 		next = badNext
+	case half:
+		next = "Finish the copy"
 	case copying && seeded:
 		next = "Copying changes"
 	case copying:
@@ -849,6 +854,8 @@ func rpProgressOf(j RpJob, meter *RateMeter, now time.Time) rpProgress {
 		p.Word = "Cut over"
 	case j.away:
 		p.Word = "Not copying"
+	case j.mixed.half() != "":
+		p.Word = halfWord
 	case rpSeeded(j):
 		p.Word = "Ready to cut over"
 	case st.Rounds > 0:

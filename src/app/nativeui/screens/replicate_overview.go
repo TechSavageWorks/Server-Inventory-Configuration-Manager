@@ -171,6 +171,7 @@ type rpTransfers struct {
 	Waiting string
 	Rows    [][2]string
 	Live    string
+	Half    string
 }
 
 func rpPlural(n int64, word string) string {
@@ -241,7 +242,7 @@ func rpTransferSnapshot(j RpJob, plan *VSPlan, offline bool, now time.Time) rpTr
 		}
 	}
 	watch := plan != nil && plan.Agent != "" && plan.Job != "" && (plan.Watch || !plan.WatchOff)
-	var times []string
+	var times, halves []string
 	deferred, copying := false, false
 	var pending int
 	var bytes int64
@@ -380,6 +381,9 @@ func rpTransferSnapshot(j RpJob, plan *VSPlan, offline bool, now time.Time) rpTr
 			} else {
 				info = append(info, "No successful copy yet")
 			}
+			if h := halfText(p, now); h != "" {
+				info, halves = append(info, h), append(halves, h)
+			}
 			out.Rows = append(out.Rows, [2]string{p.Letter + ":", strings.Join(info, " · ")})
 		}
 	}
@@ -411,6 +415,9 @@ func rpTransferSnapshot(j RpJob, plan *VSPlan, offline bool, now time.Time) rpTr
 		v := "Unknown"
 		if out.At != "" {
 			v = rpAge(float64(out.Age)) + " old · " + when(out.At)
+			if len(halves) > 0 {
+				v += " · partly overwritten since"
+			}
 		} else if rpTime(rec.CopyAt) != "" {
 			v += " · reported " + when(rec.CopyAt)
 		}
@@ -460,7 +467,11 @@ func rpTransferSnapshot(j RpJob, plan *VSPlan, offline bool, now time.Time) rpTr
 		}
 		out.Rows = append(out.Rows, [2]string{"Recovery age", v})
 	}
-	if !offline && watch && len(pairs) > 0 && (j.Recovery == nil || !j.Recovery.ClockError && !j.Recovery.Stale) {
+	if len(halves) > 0 {
+		out.Half = strings.Join(halves, " ")
+		out.Rows = append([][2]string{{"Not finished", out.Half}}, out.Rows...)
+	}
+	if len(halves) == 0 && !offline && watch && len(pairs) > 0 && (j.Recovery == nil || !j.Recovery.ClockError && !j.Recovery.Stale) {
 		var caught []string
 		allCaught := true
 		for _, p := range pairs {
@@ -638,12 +649,15 @@ func (r *Replicate) rpHeroTiles(a RpAgentRow, j RpJob, tr rpTransfers, offline b
 	if hasRP {
 		val = rpAge(float64(tr.Age)) + " old"
 		tone = "good"
-		if late || offline || j.Recovery != nil && j.Recovery.Stale {
+		if late || offline || tr.Half != "" || j.Recovery != nil && j.Recovery.Stale {
 			tone = "warning"
 		}
 		pre := ""
+		if tr.Half != "" {
+			pre = "Partly overwritten by a later copy that is not finished. "
+		}
 		if plan != nil {
-			pre = "Oldest successful copy "
+			pre += "Oldest successful copy "
 		}
 		title = pre + FmtWhen(tr.At, now, false) + ", alert after " + itoa(rpo) + " minutes"
 	}

@@ -660,6 +660,14 @@ func lastHint(r JobRow) (text string, warn bool) {
 	return "Last verified " + rpAge(float64(rc.VerifiedAgeSeconds)) + " ago", false
 }
 
+// lastHalf is the warning above lastHint: a later copy is not finished.
+func lastHalf(r JobRow) string {
+	if r.State == "cutover" {
+		return ""
+	}
+	return r.Recovery.halfHint()
+}
+
 // lastW is the width the whole Last copy cell takes.
 func lastW(x *ui.Ctx, r JobRow, text string) float64 {
 	f := x.Theme.MonoFont(12.5, ui.WeightNormal)
@@ -676,6 +684,9 @@ func lastW(x *ui.Ctx, r JobRow, text string) float64 {
 	if hint, _ := lastHint(r); hint != "" {
 		w = math.Max(w, x.Measure(hf, hint).W)
 	}
+	if half := lastHalf(r); half != "" {
+		w = math.Max(w, x.Measure(hf, half).W)
+	}
 	// A hair of room: at 150% the parts' widths round up one by one.
 	return w + 3
 }
@@ -689,11 +700,18 @@ func paintLast(x *ui.Ctx, c ui.Canvas, r JobRow, text string, cell ui.Rect) {
 	hf := t.SansFont(10.5, ui.WeightNormal)
 	if hint, warn := lastHint(r); hint != "" {
 		h1, h2 := c.MeasureText(f, "Ag").H-2, c.MeasureText(hf, hint).H
-		top, ink := cell.Y+(cell.H-h1-h2)/2, hintInk
+		half, extra := lastHalf(r), 0.0
+		if half != "" {
+			extra = halfLine
+		}
+		top, ink := cell.Y+(cell.H-h1-extra-h2)/2, hintInk
 		if warn {
 			ink = hintWarn
 		}
-		c.Text(hf, t.Themed(ink, ui.TwinText), cell.X, top+h1, ui.TextFits(c, hf, hint, cell.W))
+		if half != "" {
+			c.Text(hf, t.Themed(hintWarn, ui.TwinText), cell.X, top+h1, ui.TextFits(c, hf, half, cell.W))
+		}
+		c.Text(hf, t.Themed(ink, ui.TwinText), cell.X, top+h1+extra, ui.TextFits(c, hf, hint, cell.W))
 		cell.Y, cell.H = top, h1
 	}
 	ui.TextCentered(c, f, t.Ink, cell.X, cell, ui.TextFits(c, f, text, cell.W))

@@ -424,6 +424,9 @@ func (j *Jobs) row(k string) JobRow { return j.byKey[k] }
 func (j *Jobs) rowMore(k string) float64 {
 	r := j.row(k)
 	if hint, _ := lastHint(r); hint != "" {
+		if lastHalf(r) != "" {
+			return 11.2 + halfLine
+		}
 		return 11.2
 	}
 	n := Now(r)
