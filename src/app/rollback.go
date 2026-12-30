@@ -483,7 +483,7 @@ func rbRun(ctx context.Context, rec rbRecord, options rbOptions, ops rbOps, log 
 			return finish(rbStatePartial, "The new VM is off, but the old VM was not started, because the new one could not be disconnected. Choose Roll back again to finish.")
 		default:
 			mark("stop", rbStepFailed, "The new VM was not turned off: "+rbReason(err)+".")
-			return finish(rbStateFailed, "Nothing was rolled back: the old VM was not started because the new one is not off. "+rbStopHint(rec, options))
+			return finish(rbStateFailed, rbNothingDone+": the old VM was not started because the new one is not off. "+rbStopHint(rec, options))
 		}
 	}
 	text := "The new VM is shut down."
@@ -974,7 +974,7 @@ func rbShownList(list []rbRecord, running string) []rbRecord {
 }
 
 // RecoverInterrupted marks rollbacks a previous run left running as failed.
-// It returns those whose old VM was still being checked and those whose new
+// It returns them (rule 650), those whose old VM was still being checked and those whose new
 // VM could not be read: the check goes on (rules 645 and 648).
 func (s *rbStore) RecoverInterrupted() []rbRecord {
 	s.mu.Lock()
@@ -988,9 +988,10 @@ func (s *rbStore) RecoverInterrupted() []rbRecord {
 	for i := range list {
 		if list[i].State == rbStateRunning {
 			list[i].State, list[i].Finished = rbStateFailed, time.Now().UTC()
-			list[i].Message = "The application closed while this rollback ran. Check the new VM is off, then roll back again."
+			list[i].Message = rbCutShortText
+			open = append(open, list[i])
 			changed = true
-		} else if rbAnswerOpen(list[i]) || rbUnsure(list[i]) {
+		} else if rbAnswerOpen(list[i]) || rbUnsure(list[i]) || rbMayGoOff(list[i], time.Now()) {
 			open = append(open, list[i])
 		}
 	}

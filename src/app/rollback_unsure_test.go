@@ -127,3 +127,65 @@ func TestDataWarningCountsFromTheNewVMsFirstStart(t *testing.T) {
 		t.Error(text)
 	}
 }
+
+// The application was closed in the middle of a roll back: Jobs said "Cut over"
+// with no word of it, whatever the hosts showed.
+func TestARollBackCutShortEndsWithWhatTheHostsShow(t *testing.T) {
+	store := &rbStore{path: filepath.Join(t.TempDir(), "rollbacks.json")}
+	rec := rbSample()
+	rec.Plan, rec.CutoverAt = "Wave 1", time.Now()
+	if err := store.Add(rbStarting(rec, rbOptions{TurnOff: true, Reconnect: true, Start: true}, "", time.Now())); err != nil {
+		t.Fatal(err)
+	}
+	open := store.RecoverInterrupted()
+	if len(open) != 1 || !rbUnsure(open[0]) || !rbCutShort(open[0]) || !strings.Contains(open[0].Message, "may be down") || mbRollbackMarks(open[0]) {
+		t.Fatalf("%+v", open)
+	}
+	if again := store.RecoverInterrupted(); len(again) != 1 {
+		t.Fatalf("the check goes on after another restart: %+v", again)
+	}
+	settle := func(state, old string, asked bool) rbRecord {
+		saved := open[0]
+		saved.Steps = append([]rbStep{}, open[0].Steps...)
+		if err := rbSettleCutShort(&saved, &open[0], state, old, asked); err != nil || rbUnsure(saved) {
+			t.Fatalf("%v %+v", err, saved)
+		}
+		return saved
+	}
+	if done := settle("off", rbAnswerNo, true); done.State != rbStateDone || !rbAnswerWatched(done) || !mbRollbackMarks(done) {
+		t.Errorf("the old VM runs: %+v", done)
+	}
+	if half := settle("off", rbAnswerOff, true); !mbHalf(half) {
+		t.Errorf("both are off: %+v", half)
+	}
+	if half := settle("off", "", false); !mbHalf(half) {
+		t.Errorf("an old machine that can't be asked: %+v", half)
+	}
+	if on := settle("running", "", false); on.State != rbStateFailed || !strings.Contains(on.Message, "The new VM runs") {
+		t.Errorf("the new VM still runs: %+v", on)
+	}
+	// What the old host doesn't tell is not taken for "off".
+	newer := open[0]
+	newer.Finished = newer.Finished.Add(time.Minute)
+	if rbSettleCutShort(&newer, &open[0], "off", rbAnswerOff, true) == nil {
+		t.Error("a newer end was changed")
+	}
+}
+
+// "Not off" can turn into "off" minutes later: the system in the new VM takes
+// its time to shut down, also when the connection that gave the order is gone.
+func TestANewVMThatGoesOffLaterIsNotLeftUnsaid(t *testing.T) {
+	ops := &rbCutOps{stops: []error{errors.New("lost")}, states: []string{"running"}}
+	ended := rbRun(context.Background(), rbSample(), rbOptions{TurnOff: true, Reconnect: true, Start: true}, ops, nil)
+	if !rbMayGoOff(ended, time.Now()) || rbUnsure(ended) || rbMayGoOff(ended, time.Now().Add(rbShutdownWait+3*time.Minute)) {
+		t.Fatalf("%+v", ended)
+	}
+	off := ended
+	off.Steps = append([]rbStep{}, ended.Steps...)
+	if err := rbSettleWentOff(&off, &ended); err != nil || !mbHalf(off) || rbMayGoOff(off, time.Now()) {
+		t.Fatalf("%v %+v", err, off)
+	}
+	if rbSettleWentOff(&off, &ended) == nil {
+		t.Error("a newer end was changed")
+	}
+}

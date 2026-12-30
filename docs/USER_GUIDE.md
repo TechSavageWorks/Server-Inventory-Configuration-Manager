@@ -1225,6 +1225,8 @@ For every other way of moving (P2V, V2P, disk conversions, file shares, restores
 
 **Partly rolled back** (red, in Jobs and in the plan) means that the new VM is off but the old VM was not started, so nobody can use the server. Read the reason in the row's details, then choose **Roll back again…**. If you already started the old VM by hand, choose it too: the app notices that and finishes the roll back.
 
+**Server may be down** (red) means that a roll back stopped before the app knew what it left, because the new host went away or the app was closed. The app keeps reading the hosts and then shows how it ended. Choose **Check now** to read them at once.
+
 ## Alerts by e-mail, Teams, Slack or webhook
 
 Select the **Alerts** bell on the top bar. Keep SIMM open on the computer running the jobs and plans so it can send notifications.
