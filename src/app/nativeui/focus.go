@@ -262,15 +262,19 @@ func putRing(c Canvas, x *Ctx, m focusMark) {
 // paintLayer draws a layer, then its focus ring; only what scrolls cuts
 // the ring off.
 func (u *UI) paintLayer(x *Ctx, c Canvas, layer Widget) {
-	u.painting, u.ring = true, nil
+	u.painting, u.ring, u.ringAsked = true, nil, false
 	hearLayer(c, layer)
 	layer.Paint(x, c)
 	hearLayer(c, nil)
-	m := u.ring
+	m, asked := u.ring, u.ringAsked
 	u.painting, u.ring = false, nil
 	if u.focus != nil && x.FocusVisible(u.focus) && contains(layer, u.focus) {
 		if parts := keyParts(u.focus); len(parts) > 0 {
 			m = &focusMark{parts[u.partAt(parts)].Inset(Uniform(-2)), 7, x.Theme.Accent}
+		} else if m == nil && !asked {
+			// One that draws no focus of its own gets the usual ring, as
+			// every control of the page has (:focus-visible).
+			m = &focusMark{u.focus.Base().Bounds.Inset(Uniform(-3)), 9, x.Theme.Accent}
 		}
 	}
 	if m == nil {

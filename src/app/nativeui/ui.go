@@ -39,7 +39,13 @@ func (x *Ctx) Invalidate() {
 }
 
 // Focused reports whether w has keyboard focus.
-func (x *Ctx) Focused(w Widget) bool { return x.UI != nil && x.UI.focus == w }
+func (x *Ctx) Focused(w Widget) bool {
+	if x.UI == nil || x.UI.focus != w {
+		return false
+	}
+	x.UI.ringAsked = true
+	return true
+}
 
 // FocusVisible reports whether w has focus that came from the keyboard
 // (:focus-visible): true after Tab or another key press, false after a
@@ -174,6 +180,7 @@ type UI struct {
 	part int // the focused part of a KeyParter
 	// ring is the focus ring the layer being painted left for its end.
 	ring       *focusMark
+	ringAsked  bool // the focused control looked for its focus as it was drawn
 	painting   bool
 	focusIdx   int // focus's place in the Tab order when it got there
 	focus      Widget

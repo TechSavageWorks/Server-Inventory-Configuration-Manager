@@ -68,6 +68,14 @@ func TestStatusBarItems(t *testing.T) {
 		}
 	}
 	_ = last
+	// At the largest zoom the words end before the theme (tools lab, 3.6.138).
+	st.NotAdmin = false
+	u.Resize(ui.Size{W: 330, H: 260})
+	for _, w := range f.status.texts {
+		if th := f.status.find("theme"); w.w > 0 && w.x+w.w > th.Bounds.X {
+			t.Errorf("%q runs into the theme", w.text)
+		}
+	}
 }
 
 // The strip over the migration tools moves the screen down, there only.

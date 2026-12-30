@@ -800,6 +800,11 @@ func (s *statusBar) Layout(x *ui.Ctx, r ui.Rect) {
 		n.Layout(x, ui.Rect{X: right - w, Y: r.Y + 2, W: w, H: r.H - 3})
 		s.Children = append(s.Children, n)
 	}
+	// A full bar cuts its words before what stands at the right.
+	for i := range s.texts {
+		t := &s.texts[i]
+		t.w = math.Max(0, math.Min(t.w, theme.Bounds.X-8-t.x))
+	}
 	leftToRight(s.Children)
 }
 
@@ -857,7 +862,7 @@ func (s *statusBar) Paint(x *ui.Ctx, c ui.Canvas) {
 		if t.warn {
 			col = x.Theme.Themed(ui.Hex("#9a6700"), ui.TwinText)
 		}
-		c.Text(t.font, col, t.x, textY(c, t.font, s.Bounds), t.text)
+		c.Text(t.font, col, t.x, textY(c, t.font, s.Bounds), ui.TextFits(c, t.font, t.text, t.w))
 	}
 	if st.Bell > 0 {
 		if bell := ui.Find(s, "alerts"); bell != nil {

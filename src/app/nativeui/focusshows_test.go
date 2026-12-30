@@ -50,3 +50,23 @@ func TestNetworkPanelLeavesTheShortcuts(t *testing.T) {
 		t.Fatal(n.IsOpen(), got)
 	}
 }
+
+type strokes struct {
+	noInk
+	at []Rect
+}
+
+func (s *strokes) StrokeRoundRect(r Rect, _, _ float64, _ Color) { s.at = append(s.at, r) }
+
+// A control that draws no focus of its own gets the window's ring.
+func TestEveryControlShowsItsFocus(t *testing.T) {
+	w := &Fixed{Node: Node{FixedW: 80, FixedH: 20, Focusable: true}}
+	u := NewUI(Light, nil, VBox(0, w))
+	u.Resize(Size{W: 300, H: 200})
+	u.Dispatch(&Event{Kind: KeyDown, Key: KeyTab})
+	s := &strokes{noInk: noInk{&u.Ctx}}
+	u.Paint(s)
+	if u.Focus() != Widget(w) || len(s.at) != 1 || s.at[0] != w.Bounds.Inset(Uniform(-3)) {
+		t.Fatal(u.Focus(), s.at)
+	}
+}
