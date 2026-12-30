@@ -73,6 +73,7 @@ type NwDisk struct {
 	RDM       string  `json:"rdm"`
 	Encrypted bool    `json:"encrypted"`
 	Bytes     float64 `json:"capacityBytes"`
+	Datastore string  `json:"datastore"`
 }
 
 // NwVM is a VM of the inventory with what New migration reads.
@@ -80,6 +81,7 @@ type NwVM struct {
 	PickVM
 	Host           string   `json:"host"`
 	Cluster        string   `json:"cluster"`
+	Datacenter     string   `json:"datacenter"`
 	Folder         string   `json:"folder"`
 	EncryptionRead bool     `json:"encryptionRead"`
 	Disks          []NwDisk `json:"disks"`
@@ -113,6 +115,14 @@ type NwVM struct {
 	Preflight           *PfResult         `json:"preflight"`
 }
 
+// NwStore is a datastore or volume of the old side.
+type NwStore struct {
+	Name          string  `json:"name"`
+	Datacenter    string  `json:"datacenter"`
+	CapacityBytes float64 `json:"capacityBytes"`
+	FreeBytes     float64 `json:"freeBytes"`
+}
+
 // NwInventory is GET /api/vmware/inventory as New migration reads it.
 type NwInventory struct {
 	Inventory *struct {
@@ -121,7 +131,9 @@ type NwInventory struct {
 		// CollectedAt is when it was read (vmMovedOnRecord).
 		CollectedAt string `json:"collectedAt"`
 		VMs         []NwVM `json:"vms"`
-		Networks    []struct {
+		// Datastores are the old side's volumes with their space (nwOldSpace).
+		Datastores []NwStore `json:"datastores"`
+		Networks   []struct {
 			Name string `json:"name"`
 			VLAN string `json:"vlan"`
 		} `json:"networks"`
@@ -275,6 +287,8 @@ type NewMigration struct {
 	OpenFact func(id string, admin bool)
 	// OpenSettings opens Settings at a tab (production).
 	OpenSettings func(tab string)
+	// GuestFor opens Prepare and fix up on a VM (vmGuestTargetFor).
+	GuestFor func(vm, computer string)
 	// OpenMoveVM opens a VM's Move panel in Move VMs.
 	OpenMoveVM func(vmID string)
 	// OpenConsole opens a VM's console window and OpenVMLog its own log.

@@ -275,6 +275,78 @@ func (m *NewMigration) rerender() {
 
 var nwOnCSV = regexp.MustCompile(`(?i)^[A-Za-z]:\\ClusterStorage\\[^\\]+`)
 
+// nwOldStore is a volume of the old side whose first copies wait for space.
+type nwOldStore struct {
+	NwStore
+	keep, grow float64
+	vms        []string
+}
+
+// oldSpace is nwOldSpace: what the first copy of a running VM waits for on its
+// old side, worked out from the last read as pgGuard.Admit does (prodguard.go):
+// the space kept free there plus what the snapshot may grow by (rule 642).
+func (m *NewMigration) oldSpace(picked []NwVM) []*nwOldStore {
+	set := m.st.Production.settings()
+	if set == nil || m.inv.Inventory == nil {
+		return nil
+	}
+	const gb = 1 << 30
+	stores := map[string]NwStore{}
+	for _, d := range m.inv.Inventory.Datastores {
+		stores[d.Datacenter+"|"+d.Name] = d
+		if _, ok := stores["|"+d.Name]; !ok {
+			stores["|"+d.Name] = d
+		}
+	}
+	by := map[string]*nwOldStore{}
+	var out []*nwOldStore
+	for _, vm := range picked {
+		if vm.PowerState == "poweredOff" || m.methods[vm.ID] == "offline" {
+			continue
+		}
+		all, at := 0.0, map[string]float64{}
+		var names []string
+		for _, d := range vm.Disks {
+			if d.Datastore == "" {
+				continue
+			}
+			if _, ok := at[d.Datastore]; !ok {
+				names = append(names, d.Datastore)
+			}
+			all += d.Bytes
+			at[d.Datastore] += d.Bytes
+		}
+		for _, name := range names {
+			d, ok := stores[vm.Datacenter+"|"+name]
+			if !ok {
+				d = stores["|"+name]
+			}
+			if d.CapacityBytes <= 0 {
+				continue
+			}
+			bytes, grow := at[name], 0.0
+			if vm.Source == "hyperv" && vm.UsedBytes > 0 && all > 0 {
+				bytes = math.Min(bytes, vm.UsedBytes*bytes/all)
+			}
+			if bytes > 0 {
+				grow = math.Max(bytes/100*float64(set.GrowthPercent), math.Min(float64(set.GrowthMinGB)*gb, d.CapacityBytes/4))
+			}
+			keep := math.Min(math.Max(d.CapacityBytes/100*float64(set.ReservePercent), float64(set.ReserveGB)*gb), d.CapacityBytes/2)
+			if d.FreeBytes-grow >= keep {
+				continue
+			}
+			b := by[name]
+			if b == nil {
+				b = &nwOldStore{NwStore: d, keep: keep}
+				by[name], out = b, append(out, b)
+			}
+			b.grow = math.Max(b.grow, grow)
+			b.vms = append(b.vms, vm.Name)
+		}
+	}
+	return out
+}
+
 // checks is nwChecks for VMs moved to this Hyper-V host.
 func (m *NewMigration) checks() []nwChk {
 	v := m.st.VMware
@@ -475,6 +547,19 @@ func (m *NewMigration) checks() []nwChk {
 		add("block", "Not enough space: the chosen VMs hold about "+BytesShort(usedB)+" and "+vol.Path+" has "+BytesShort(vol.FreeBytes)+" free.", "", nil)
 	} else {
 		add("ok", "Space: the chosen VMs hold about "+BytesShort(usedB)+" and "+vol.Path+" has "+BytesShort(vol.FreeBytes)+" free.", "", nil)
+	}
+	for _, b := range m.oldSpace(picked) {
+		w := " wait"
+		if len(b.vms) == 1 {
+			w = " waits"
+		}
+		add("warn", sixNames(b.vms)+w+" for space on the old side: "+b.Name+" has "+BytesShort(b.FreeBytes)+" of "+BytesShort(b.CapacityBytes)+" free. "+BytesShort(b.keep)+" is kept free for production, and the snapshot of a running VM may grow by "+BytesShort(b.grow)+". The copy starts once there is room. Free some space there, or lower the space kept free in Settings.", "space", nil)
+	}
+	// An older host gives no virtual TPM at all, and its note above says so.
+	if h := m.hvr(); !m.remote() || h == nil || h.Info.Build <= 0 || h.Info.Build >= 14393 {
+		if t := tpmText(picked, false); t != "" {
+			add("warn", t, "bitlocker", nil)
+		}
 	}
 	var dup, snaps, enc, unknown, home []NwVM
 	for _, vm := range picked {
@@ -1224,6 +1309,28 @@ func (m *NewMigration) fixFor(c nwChk) ui.Widget {
 		return btn("Check again", m.recheck)
 	case "retry":
 		return btn("Recheck", m.recheck)
+	case "space":
+		return btn("Production protection settings", func() {
+			if m.OpenSettings != nil {
+				m.OpenSettings("production")
+			}
+		})
+	case "bitlocker":
+		return btn("Save BitLocker keys", func() {
+			for _, vm := range m.pickedVMs() {
+				if hasTPM(vm) && m.GuestFor != nil {
+					computer := vm.GuestHostName
+					if computer == "" {
+						computer = vm.IPAddress
+					}
+					if computer == "" {
+						computer = vm.Name
+					}
+					m.GuestFor(vm.Name, computer)
+					return
+				}
+			}
+		})
 	case "snapshots":
 		b := btn("Remove snapshots on these VMs…", m.removeSnapshots)
 		b.Disabled = m.locked()

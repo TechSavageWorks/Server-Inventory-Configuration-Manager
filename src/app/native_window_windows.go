@@ -529,6 +529,7 @@ func (app *application) openNativeWindow(address string) bool {
 			conv.OpenDisk(path)
 		}
 	}
+	wizard.GuestFor = disc.Vm.GuestFor
 	jobs.OpenMove, jobs.MigrateVMs, jobs.OpenTool, jobs.Elevate = disc.MoveVMs, disc.MigrateVMs, mv.OpenTool, restartAsAdmin
 	// Jobs' VM tasks: Open in Roll back and Open in Discovery (vaFor).
 	jobs.OpenRollback = func(id string) {

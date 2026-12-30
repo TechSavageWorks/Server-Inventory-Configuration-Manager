@@ -3,6 +3,7 @@ package screens
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -197,6 +198,63 @@ func wholeText(plans []offPlan, ids []string) string {
 	return strings.Join(names, ", ") + more + ": the final copy reads the whole disks while the VM is off, because Hyper-V keeps no change tracking for " + it + ". Allow at least as long as the last sync took."
 }
 
+var tpmLinux = regexp.MustCompile(`(?i)linux|ubuntu|debian|centos|rhel|suse|sles|oracle`)
+
+// hasTPM: the new VM gets a new virtual TPM, so BitLocker inside asks for its
+// recovery key once.
+func hasTPM(vm NwVM) bool {
+	f := strings.ToLower(vm.Firmware)
+	return vm.VTPM && (f == "efi" || f == "uefi") && !tpmLinux.MatchString(vm.GuestID+" "+vm.GuestOS)
+}
+
+// tpmText is vmTPMText, said in Review and before the cutover: the details of
+// the VM alone are easy to miss (rule 642).
+func tpmText(vms []NwVM, cutting bool) string {
+	var names []string
+	for _, vm := range vms {
+		if hasTPM(vm) {
+			names = append(names, vm.Name)
+		}
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	t := "have a virtual TPM, and the new VMs get new ones"
+	if len(names) == 1 {
+		t = "has a virtual TPM, and the new VM gets a new one"
+	}
+	t = sixNames(names) + " " + t + ". If BitLocker is on inside, Windows asks for its recovery key at the first start"
+	if cutting {
+		return t + ": have it at hand."
+	}
+	return t + ". Save the keys and suspend BitLocker first (Prepare and fix up), or have them at hand."
+}
+
+// sixNames lists at most six names and how many more there are.
+func sixNames(names []string) string {
+	if len(names) > 6 {
+		return strings.Join(names[:6], ", ") + fmt.Sprintf(" and %d more", len(names)-6)
+	}
+	return strings.Join(names, ", ")
+}
+
+// tpmText is the cutover question's sentence about ids.
+func (v *NwInventory) tpmText(ids []string) string {
+	if v.Inventory == nil {
+		return ""
+	}
+	var vms []NwVM
+	for _, id := range ids {
+		for _, vm := range v.Inventory.VMs {
+			if vm.ID == id {
+				vms = append(vms, vm)
+				break
+			}
+		}
+	}
+	return tpmText(vms, true)
+}
+
 // readCutNotes is vmCutNotes: it reads the plans, the inventory and the guest
 // account as they are now and gives say the sentences about the chosen VMs, on
 // the window's own thread; nothing when there is none.
@@ -224,7 +282,7 @@ func readCutNotes(api API, onUI func(func()), ids []string, say func([]string)) 
 				fix = ""
 			}
 		}
-		if t := cutParas(inv.offNetworkText(st.Plans, ids), fix, wholeText(st.Plans, ids)); len(t) > 0 {
+		if t := cutParas(inv.offNetworkText(st.Plans, ids), fix, wholeText(st.Plans, ids), inv.tpmText(ids)); len(t) > 0 {
 			onUI(func() { say(t) })
 		}
 	}()

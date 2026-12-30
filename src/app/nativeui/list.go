@@ -1068,6 +1068,16 @@ func (l *List) showRow(i int) {
 	}
 }
 
+// ShowKey scrolls a row just into view, where it stands in the list.
+func (l *List) ShowKey(key string) {
+	for i, k := range l.Order() {
+		if k == key && key != "" {
+			l.showRow(i)
+			return
+		}
+	}
+}
+
 // nearest scrolls row i just into view (scrollIntoView block:'nearest').
 func (l *List) nearest(i int) {
 	top, h, b := l.rowTop(i), l.rowHOf(l.order[i]), l.body()

@@ -265,7 +265,12 @@ func NewJobs(api API) *Jobs {
 	j.fbarText = ui.Text("", 12.5, ui.WeightNormal, ui.ToneText)
 	j.fbarText.Shrink = true
 	j.fbarLabel = ui.Text("", 12.5, ui.WeightBold, ui.ToneText)
-	showAll := ui.NewLinkButton("Show all", func() { j.clearFilters() })
+	showAll := ui.NewLinkButton("Show all", func() {
+		j.clearFilters()
+		// The row the details are about can be anywhere in the longer list
+		// (asShowRow).
+		j.list.ShowKey(j.list.Selected)
+	})
 	j.fbarText.FzMin, j.fbarLabel.FzMin = 10.5, 10.5
 	j.fbar = &NoteBox{Fill: ui.Hex("#f5f8fd"), Line: ui.Hex("#c9d6ea")}
 	j.fbarMoved = ui.Text("", 11.5, ui.WeightNormal, ui.ToneMuted)
