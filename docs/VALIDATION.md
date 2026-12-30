@@ -2,6 +2,14 @@
 
 This repository starts with 3.6.105. Links here and in the other notes to earlier releases, runs, commits, issues and pull requests lead to the repository before it and no longer open. Their numbers are kept as a record, and a number may now belong to something else.
 
+## 3.6.148 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.148](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.148) | [52713605704](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/52713605704) | `9f66368c5d52a17e5e8b67992cb88144f0d1635f8f0ac03e0576bbd8905f7893` |
+
+3.6.148 was published 2026-12-30 at 08:49 UTC from commit `b32122b` (54,789,928 bytes). The update feed gave the version and the downloaded file had the checksum above. Its changes were covered by Go and browser tests; the lab's runs on real hosts had not ended when this was written.
+
 ## 3.6.147 published verification
 
 | Version | Release run | SHA-256 |
