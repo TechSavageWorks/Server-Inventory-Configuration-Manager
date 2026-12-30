@@ -8158,6 +8158,9 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.setViewportSize({width:1440,height:1000});
   await f.page.locator('#nwCutOpen').click();await f.page.waitForFunction(()=>document.querySelector('#nwActForm').open);
   assert((await f.page.locator('#nwActText').textContent()).includes("APP01 won't be on a network after the cutover"),'the cutover box names a VM without a network');
+  assert(!/Paused:/.test(await f.page.locator('#nwActText').textContent()));f.plans.plans[0].paused=true;
+  await f.page.waitForFunction(()=>/Paused: APP01\. Cut over now resumes it by itself\.$/.test(document.querySelector('#nwActText').textContent),null,{timeout:15000});f.plans.plans[0].paused=false;
+  await f.page.waitForFunction(()=>!/Paused:/.test(document.querySelector('#nwActText').textContent),null,{timeout:15000});
   assert(await f.page.locator('#nwCutNow').isDisabled());assert((await f.page.locator('#nwActWhy').textContent()).startsWith('Tick "I understand"'));assert(!await f.page.locator('#nwSrvActConfirmTick').isVisible(),'only the cutover\'s own confirmation shows');
   await f.page.locator('#nwCutConfirmTick').check();await f.page.locator('#nwCutNow').click();
   for(let i=0;i<100&&f.planCalls.filter(c=>c.body.action==='cutover').length<2;i++){await new Promise(r=>setTimeout(r,50));}const now=f.planCalls.filter(c=>c.body.action==='cutover').pop();assert.equal(now.body.at,'now');assert.equal(now.body.confirm,name);
@@ -8600,6 +8603,14 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   f.state.vmware=Object.assign(vmwareIdle(),{status:'connected',server:'vc01.example.com',account:'administrator@vsphere.local',summary:vmwareSummaryFixture(),inventorySerial:1,canPrepare:true,hyperVHere:false,hvRemote:{connected:true,host:'hv01.example.com',user:'EXAMPLE\\admin',info,receiver:'',message:'',failed:false,serial:1}});
   await goTool(f,'wizard');await f.page.locator('[data-nw-source="vms"]').click();await f.page.waitForSelector('#nwVmList [data-nw-pick]');await f.page.locator('[data-nw-pick="vm-app01"]').check();await f.page.locator('#nwNext').click();
   await f.page.locator('[data-nw-target="hvremote"]').click();await f.page.locator('[data-nw-vlan="VM-Servers"]').waitFor();
+  // C: is full, so the VMs' own files go beside the disks by themselves, also after a drive is picked.
+  assert.equal(await f.page.locator('#nwVMFolder').inputValue(),'D:\\Hyper-V\\VMs');
+  await f.page.locator('#nwVMFolder').fill('');await f.page.locator('[data-nw-volume="D:\\\\"]').click();assert.equal(await f.page.locator('#nwVMFolder').inputValue(),'D:\\Hyper-V\\VMs');
+  await f.page.locator('#nwNext').click();await f.page.locator('#nwNext').click();await f.page.locator('#nwNext').click();
+  await f.page.waitForFunction(()=>{const t=document.querySelector('#nwStep').textContent;return /Not enough space on the system drive of .*C:\\ has/.test(t)&&!/VM configuration: C:/.test(t);},null,{timeout:15000});
+  await f.page.locator('#nwBack').click();await f.page.locator('#nwBack').click();await f.page.locator('#nwBack').click();
+  // The host's default can still be chosen; Review stops it.
+  await f.page.locator('#nwVMFolder').fill('');
   await f.page.locator('#nwNext').click();await f.page.locator('#nwNext').click();await f.page.locator('#nwNext').click();
   await f.page.waitForFunction(()=>/Not enough space for the VM configuration: C:\\ has .* free, .*ProgramData/.test(document.querySelector('#nwStep').textContent),null,{timeout:15000});
   assert.deepEqual(f.errors,[]);
@@ -9982,7 +9993,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#migrateConfirmInput').fill('APPSRV2');await f.page.locator('#migrateConfirmButton').click();
   const start=await sent('startOld');assert(start&&start.body.vmIds[0]==='vm-a'&&start.body.confirm==='APPSRV2',JSON.stringify(start&&start.body));await dialog.waitFor({state:'hidden'});
   vm.down.step='start';await f.page.waitForSelector('#asPane .mp-down [role=progressbar]');assert.equal(await f.page.locator('#asPane [data-mp-startold]').count(),0,'not started twice');
-  delete vm.down.step;delete vm.down.interrupted;vm.error='The switch was not found.';await said('after the old VM was shut down');
+  delete vm.down.step;delete vm.down.interrupted;vm.error='the switch was not found. Choose another one.';await said('after the old VM was shut down');await said('Why it stopped: The switch was not found.');
   await f.page.waitForFunction(()=>document.querySelector('#asPane').textContent.includes('The switch was not found'),null,{timeout:15000});
   // Rule 644: while the new VM may run nobody says that the server is off, and one that runs is what the cutover is finished with.
   const boxed=async s=>{await f.page.waitForFunction(x=>(document.querySelector('#asPane [data-mp-down]')||{textContent:''}).textContent.includes(x),s,{timeout:15000});};

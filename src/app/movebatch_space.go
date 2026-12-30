@@ -21,6 +21,10 @@ const (
 	// mbSpaceNeedBytes is what the new VM's files, its first checkpoint and
 	// the last changes need besides the VM's memory.
 	mbSpaceNeedBytes = 2 << 30
+	// mbSpaceSystemBytes is needed on the new host's system drive wherever
+	// the VM's folders are: Hyper-V can't create any VM while it is full
+	// (Hyper-V lab, fault 298).
+	mbSpaceSystemBytes = 1 << 30
 	// mbSpaceRoomyBytes on top of the need is enough to go straight to the
 	// shutdown without a sync first.
 	mbSpaceRoomyBytes = 20 << 30
@@ -40,6 +44,8 @@ type mbSpace struct {
 	MemoryMB int64
 	// Unread: the free space couldn't be read, so nothing is judged by it.
 	Unread bool
+	// System: the host's system drive, with none of the VM's folders on it.
+	System bool
 }
 
 // mbSpaceTarget reads the volumes a cutover of the VM writes to. It only
@@ -49,6 +55,9 @@ type mbSpaceTarget interface {
 }
 
 func (s mbSpace) need() uint64 {
+	if s.System {
+		return mbSpaceSystemBytes
+	}
 	return uint64(mbSpaceNeedBytes) + uint64(s.MemoryMB)<<20
 }
 
@@ -65,6 +74,9 @@ func mbSpaceShort(name string, spaces []mbSpace) string {
 	for _, s := range spaces {
 		if s.Unread || s.Free >= s.need() {
 			continue
+		}
+		if s.System {
+			return fmt.Sprintf("there is not enough free space in %s: %s is free, and Hyper-V needs about %s on its system drive to create a VM, whatever drive the VM is on. Free some space there, then cut over again", s.Where, mbFreeText(s.Free), vmFormatBytes(int64(s.need())))
 		}
 		return fmt.Sprintf("there is not enough free space in %s: %s is free and the new VM of %s needs about %s there for its files, its first checkpoint and the last changes. Free some space there, then cut over again", s.Where, mbFreeText(s.Free), name, vmFormatBytes(int64(s.need())))
 	}
@@ -165,16 +177,20 @@ func (r *mbRunner) readSpace(plan *mbPlan, vm *mbVM, log func(string)) ([]mbSpac
 func (r *mbRunner) sayDiskFull(plan *mbPlan, vm *mbVM, cutover bool, result *vmMoveResult, err error, log func(string)) error {
 	where, free := "the folder of the copies", ""
 	if spaces, ok := r.readSpace(plan, vm, log); ok {
-		// The drive that is short, which may be the one of the new VM's own
-		// files, else the one of the copies.
+		// Every drive that is short: Hyper-V's own error names none.
+		short := []string{}
 		for _, s := range spaces {
-			short := !s.Unread && s.Free < s.need()
-			if s.Copies || short {
+			if s.Copies {
 				where, free = s.Where, " ("+mbFreeText(s.Free)+" is free)"
 			}
-			if short {
-				break
+			if !s.Unread && s.Free < s.need() {
+				short = append(short, s.Where+" ("+mbFreeText(s.Free)+" is free)")
 			}
+		}
+		if len(short) > 0 {
+			where, free = strings.Join(short, " and in "), ""
+		} else if strings.Contains(strings.ToLower(err.Error()), "configuration store") {
+			where, free = "a drive of the new host, perhaps its system drive", ""
 		}
 	}
 	next := "Free some space there; the next sync copies what is missing"
@@ -211,7 +227,9 @@ func (r *mbRunner) makeSureOfSpace(plan *mbPlan, vm *mbVM, log func(string), syn
 		return errors.New("the cutover did not start and nothing was changed: " + why)
 	}
 	for _, s := range spaces {
-		if s.Unread {
+		if s.Unread && s.System {
+			log("The free space of " + s.Where + " could not be read; Hyper-V needs some there to create a VM.")
+		} else if s.Unread {
 			log("The free space of " + s.Where + " could not be read; the new VM's own files go there.")
 		}
 	}
@@ -222,7 +240,7 @@ func (r *mbRunner) makeSureOfSpace(plan *mbPlan, vm *mbVM, log func(string), syn
 	if !vm.Seeded || (short == "" && !mbSpaceTight(vm, spaces, r.now())) {
 		return nil
 	}
-	log("The new host has little free space, so the changes are copied once more while the old VM still runs.")
+	log("The new host has little free space, so the changes are copied once more before the cutover goes on.")
 	if err := syncFirst(); pgHeld(err) {
 		// The old host has too little room for the sync's checkpoint. The
 		// cutover itself makes none while the server runs, so the numbers
@@ -238,7 +256,7 @@ func (r *mbRunner) makeSureOfSpace(plan *mbPlan, vm *mbVM, log func(string), syn
 		if mbDiskFull(err) {
 			err = r.sayDiskFull(plan, vm, true, nil, err, log)
 		}
-		return fmt.Errorf("the cutover did not start and the old VM was not shut down: the sync before it failed: %w", err)
+		return fmt.Errorf("the cutover did not start and nothing was changed: the sync before it failed: %w", err)
 	}
 	if spaces, ok = r.readSpace(plan, vm, log); ok {
 		if short = mbSpaceShort(vm.Name, spaces); short != "" {
