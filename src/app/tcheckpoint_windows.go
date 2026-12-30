@@ -133,7 +133,7 @@ func (a *application) tcRolledBack() (out, half map[string]bool) {
 				switch {
 				case r.State == rbStateDone:
 					out[strings.ToLower(r.New.ID)] = true
-				case r.State == rbStatePartial && rbNewIsOff(r) && rbHalfDone(true, r.Message):
+				case rbUnsure(r), r.State == rbStatePartial && rbNewIsOff(r) && rbHalfDone(true, r.Message):
 					half[strings.ToLower(r.New.ID)] = true
 				}
 			}
@@ -154,6 +154,12 @@ func (a *application) tcRolledBack() (out, half map[string]bool) {
 		}
 	}
 	return out, half
+}
+
+// tcRollbackHolds refuses to touch the checkpoint of a rolled back VM.
+func (a *application) tcRollbackHolds(r tcRecord) error {
+	done, half := a.tcRolledBack()
+	return tcRefuseRolledBack(r.VM, done[strings.ToLower(r.HyperVID)], half[strings.ToLower(r.HyperVID)])
 }
 
 // tcTried keeps when each record's removal was last tried, so a removal
@@ -315,6 +321,17 @@ func (a *application) tcAfterRollback(hyperVID string, log func(string)) {
 		if tcKeptState(r.State) {
 			store.SetHold(r.ID, tcHoldRolledBack)
 			log("The new VM keeps its checkpoint " + tcLabel(r.Name) + " and everything written on it. Migrate again or Delete the new VM removes both.")
+		}
+	}
+}
+
+// tcAfterHalfRollback says at once that the checkpoints of a VM whose roll
+// back is not finished stay; the next sweep would only say it minutes later.
+func (a *application) tcAfterHalfRollback(hyperVID string) {
+	store := a.tcStoreNow()
+	for _, r := range store.ForVM(hyperVID) {
+		if tcKeptState(r.State) {
+			store.SetHold(r.ID, tcHoldHalfBack)
 		}
 	}
 }
@@ -605,9 +622,7 @@ func (a *application) handleTargetCheckpoints(response http.ResponseWriter, requ
 			err = errors.New("confirm with the VM's name, " + record.VM)
 			break
 		}
-		if done, half := a.tcRolledBack(); done[strings.ToLower(record.HyperVID)] || half[strings.ToLower(record.HyperVID)] {
-			// It would start the new VM beside the old one.
-			err = errors.New("the cutover of " + record.VM + " was rolled back, so its new VM stays as it is")
+		if err = a.tcRollbackHolds(record); err != nil {
 			break
 		}
 		err = a.tcRestore(record.ID)
@@ -618,6 +633,9 @@ func (a *application) handleTargetCheckpoints(response http.ResponseWriter, requ
 		}
 		if !tcKeptState(record.State) {
 			err = errors.New("the checkpoint " + tcLabel(record.Name) + " of " + record.VM + " is no longer kept")
+			break
+		}
+		if err = a.tcRollbackHolds(record); err != nil {
 			break
 		}
 		go a.tcRemove(record.ID, "removed by hand", "", true)

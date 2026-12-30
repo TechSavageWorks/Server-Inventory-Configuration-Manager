@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -187,5 +188,35 @@ func TestANewVMThatGoesOffLaterIsNotLeftUnsaid(t *testing.T) {
 	}
 	if rbSettleWentOff(&off, &ended) == nil {
 		t.Error("a newer end was changed")
+	}
+}
+
+// What is found after a roll back ended stands in its own log too, and an old
+// VM that was turned off again is said after a minute, not after ten.
+func TestWhatIsFoundLaterIsInTheLogAtOnce(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "r1.log")
+	rbAppendLog(path, "later", time.Now())
+	if _, err := os.Stat(path); err == nil {
+		t.Error("a removed log was started again")
+	}
+	if err := os.WriteFile(path, []byte("first\r\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	rbAppendLog(path, "later", time.Now())
+	if data, _ := os.ReadFile(path); !strings.HasPrefix(string(data), "first\r\n") || !strings.HasSuffix(string(data), " later\r\n") {
+		t.Errorf("%q", data)
+	}
+	now := time.Now()
+	var said []string
+	answers := []string{rbAnswerNo, rbAnswerOff, rbAnswerOff, rbAnswerOff, rbAnswerOff, rbAnswerOff, rbAnswerYes}
+	rbWatch(now, func() (string, error) {
+		answer := answers[0]
+		if len(answers) > 1 {
+			answers = answers[1:]
+		}
+		return answer, nil
+	}, func(d time.Duration) { now = now.Add(d) }, func() time.Time { return now }, func(answer string) bool { said = append(said, answer); return true })
+	if strings.Join(said, " ") != "off yes" {
+		t.Error(said)
 	}
 }
