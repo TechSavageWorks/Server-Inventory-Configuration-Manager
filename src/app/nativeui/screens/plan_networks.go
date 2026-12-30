@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"math"
+	"regexp"
 	"strings"
 	"time"
 
@@ -74,10 +75,21 @@ func planNetText(n NetMap) string {
 	return vlanName(t, n.SourceVLAN)
 }
 
+// A VMware network that carries several VLANs: "Trunk (all)", "Trunk 10-20".
+var (
+	vlanTrunk = regexp.MustCompile(`(?i)^Trunk\s+(.+)$`)
+	vlanAll   = regexp.MustCompile(`^(\(all\)|[01]-409[45])$`)
+)
+
 // vlanName is the page's: the name of a Hyper-V network already has its VLAN
 // in it.
 func vlanName(name, vlan string) string {
 	t := " (VLAN " + vlan + ")"
+	if tr := vlanTrunk.FindStringSubmatch(vlan); tr != nil {
+		if t = " (VLANs " + tr[1] + ")"; vlanAll.MatchString(tr[1]) {
+			t = " (all VLANs)"
+		}
+	}
 	if vlan == "" || vlan == "0" || strings.EqualFold(vlan, "none") || strings.HasSuffix(name, t) {
 		return name
 	}

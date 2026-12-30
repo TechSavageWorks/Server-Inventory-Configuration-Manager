@@ -86,6 +86,13 @@ func (a *application) recheckOldVMs(force bool) {
 		return
 	}
 	defer mbOldVMReading.Unlock()
+	runner.NameSources(func(server string) string {
+		kind := a.downRecord(server, "", "").Source.Kind
+		if kind == vmSourceHyperV || kvmPlatformSource(kind) {
+			return kind
+		}
+		return ""
+	})
 	byServer := map[string][]mbOldVMCheck{}
 	order := []string{}
 	for _, check := range runner.OldVMsDue("", force) {

@@ -157,7 +157,44 @@ func (t *cnTab) Measure(x *ui.Ctx, _ ui.Size) ui.Size {
 	return ui.Size{W: math.Ceil(16*x.Sp() + 8 + 6 + nw + 6 + cw + 6 + 14 + 2), H: math.Ceil(x.Measure(f, "Ag").H + 8*x.Sp() + 2)}
 }
 
-func (t *cnTab) Layout(_ *ui.Ctx, r ui.Rect) { t.Bounds = r }
+func (t *cnTab) Layout(x *ui.Ctx, r ui.Rect) {
+	t.Bounds = r
+	for _, w := range t.Children {
+		w.Layout(x, t.closeRect())
+	}
+}
+
+// cnTabClose is .cn-tab-close, a Tab stop of its own. The tab draws it and
+// takes the mouse.
+type cnTabClose struct {
+	ui.Node
+	t *cnTab
+}
+
+func newCnTabClose(t *cnTab) *cnTabClose {
+	b := &cnTabClose{t: t}
+	b.ID, b.Focusable, b.Cursor = t.ID+"-close", true, ui.CursorHand
+	b.Label = "Close the console of " + t.title()
+	return b
+}
+
+func (b *cnTabClose) Measure(*ui.Ctx, ui.Size) ui.Size { return ui.Size{W: 16, H: 16} }
+func (b *cnTabClose) Layout(_ *ui.Ctx, r ui.Rect)      { b.Bounds = r }
+
+func (b *cnTabClose) Paint(x *ui.Ctx, c ui.Canvas) {
+	if x.FocusVisible(b) {
+		c.FillRoundRect(b.Bounds, 4, ui.Hex("#ffffff").WithAlpha(0.15))
+		c.StrokeRoundRect(b.Bounds.Inset(ui.Uniform(-1)), 5, 2, cnOnLine)
+	}
+}
+
+func (b *cnTabClose) Event(_ *ui.Ctx, e *ui.Event) bool {
+	if e.Kind == ui.KeyDown && (e.Key == ui.KeyEnter || e.Key == ui.KeySpace) {
+		b.t.c.closeSession(b.t.s)
+		return true
+	}
+	return false
+}
 
 func (t *cnTab) closeRect() ui.Rect {
 	return ui.Rect{X: t.Bounds.Right() - 8 - 16, Y: t.Bounds.Y + (t.Bounds.H-16)/2, W: 16, H: 16}
@@ -196,6 +233,7 @@ func (t *cnTab) Paint(x *ui.Ctx, c ui.Canvas) {
 	if x.FocusVisible(t) {
 		c.StrokeRoundRect(t.Bounds.Inset(ui.Uniform(-2)), 10, 2, cnOnLine)
 	}
+	ui.PaintChildren(x, c, &t.Node)
 	t.c.mover().Paint(x, c, t.at, t.Bounds, cnHeadBg)
 }
 
@@ -453,6 +491,7 @@ func (w *cnWindow) render() {
 		t.ID = "cn-tab-" + have.key
 		t.Focusable, t.Cursor = true, ui.CursorHand
 		t.Tooltip = "Close the console of " + t.title() + " with its ×"
+		t.Children = []ui.Widget{newCnTabClose(t)}
 		w.tabs.Children = append(w.tabs.Children, t)
 	}
 	w.renderSide()

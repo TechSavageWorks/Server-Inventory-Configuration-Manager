@@ -380,7 +380,7 @@ func (p *CmdPalette) Event(x *ui.Ctx, e *ui.Event) bool {
 		case e.Ctrl() && !e.Alt() && e.Key == ui.Key('K'):
 			p.Close()
 		default:
-			return true
+			return false // Ctrl+Plus zooms the window
 		}
 		x.Invalidate()
 		return true

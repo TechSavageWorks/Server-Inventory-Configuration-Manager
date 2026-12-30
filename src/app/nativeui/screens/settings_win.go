@@ -131,15 +131,15 @@ func (n *setNav) Paint(x *ui.Ctx, c ui.Canvas) {
 	c.FillRect(ui.Rect{X: r.Right() - 1, Y: r.Y, W: 1, H: r.H}, t.Themed(ui.Hex("#e4e8ef"), ui.TwinFill))
 	hovered := x.Hovered(n)
 	for i, it := range n.items {
-		n.paintItem(x, c, n.rects[i], it.label, it.icon, it.id == n.s.tab, hovered && n.hover == i, x.Focused(n) && it.id == n.s.tab)
+		n.paintItem(x, c, n.rects[i], it.label, it.icon, it.id == n.s.tab, hovered && n.hover == i)
 	}
 	if n.s.o.OpenAlerts != nil {
 		c.FillRect(ui.Rect{X: r.X + 8, Y: n.alert.Y - 9, W: r.W - 17, H: 1}, t.Themed(ui.Hex("#e4e8ef"), ui.TwinFill))
-		n.paintItem(x, c, n.alert, "Open Alerts…", "bell", false, hovered && n.hover == len(n.items), false)
+		n.paintItem(x, c, n.alert, "Open Alerts…", "bell", false, hovered && n.hover == len(n.items))
 	}
 }
 
-func (n *setNav) paintItem(x *ui.Ctx, c ui.Canvas, b ui.Rect, label, icon string, on, hover, focus bool) {
+func (n *setNav) paintItem(x *ui.Ctx, c ui.Canvas, b ui.Rect, label, icon string, on, hover bool) {
 	t := x.Theme
 	text, ico := t.Themed(ui.Hex("#344054"), ui.TwinText), t.Themed(ui.Hex("#667085"), ui.TwinText)
 	weight := 500
@@ -151,9 +151,6 @@ func (n *setNav) paintItem(x *ui.Ctx, c ui.Canvas, b ui.Rect, label, icon string
 	case hover:
 		c.FillRoundRect(b, 8, t.Themed(ui.Hex("#eef2f7"), ui.TwinFill))
 	}
-	if focus {
-		c.StrokeRoundRect(b.Inset(ui.Insets{Top: -2, Right: -2, Bottom: -2, Left: -2}), 9, 2, t.Primary)
-	}
 	ui.Icon(c, icon, ui.Rect{X: b.X + 11, Y: b.Y + (b.H-19)/2, W: 16, H: 16}, ico)
 	f := t.SansFont(11, weight)
 	lines := ui.WrapText(x, f, label, b.W-setNavItemTextX-10)
@@ -162,6 +159,21 @@ func (n *setNav) paintItem(x *ui.Ctx, c ui.Canvas, b ui.Rect, label, icon string
 		c.Text(f, text, b.X+setNavItemTextX, y+1, l)
 		y += 15.5
 	}
+}
+
+// KeyParts are the Tab stops: the open category, whose neighbors the arrow
+// keys reach, and Open Alerts….
+func (n *setNav) KeyParts() []ui.Rect {
+	var parts []ui.Rect
+	for i, r := range n.rects {
+		if n.items[i].id == n.s.tab {
+			parts = append(parts, r)
+		}
+	}
+	if n.s.o.OpenAlerts != nil {
+		parts = append(parts, n.alert)
+	}
+	return parts
 }
 
 func (n *setNav) at(p ui.Point) int {
@@ -210,6 +222,9 @@ func (n *setNav) Event(x *ui.Ctx, e *ui.Event) bool {
 		}
 		return true
 	case ui.KeyDown:
+		if x.FocusedPart(n) > 0 {
+			return false // Open Alerts… is no category
+		}
 		cur := 0
 		for i, it := range n.items {
 			if it.id == n.s.tab {
@@ -217,9 +232,9 @@ func (n *setNav) Event(x *ui.Ctx, e *ui.Event) bool {
 			}
 		}
 		switch e.Key {
-		case ui.KeyArrowDown:
+		case ui.KeyArrowDown, ui.KeyArrowRight:
 			cur = (cur + 1) % len(n.items)
-		case ui.KeyArrowUp:
+		case ui.KeyArrowUp, ui.KeyArrowLeft:
 			cur = (cur + len(n.items) - 1) % len(n.items)
 		case ui.KeyHome:
 			cur = 0

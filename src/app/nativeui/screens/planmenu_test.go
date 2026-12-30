@@ -27,6 +27,7 @@ func TestPlanPicker(t *testing.T) {
 	q.drain(func() bool { return s.loaded })
 	x := s.ctx
 	open := func() *planMenu {
+		x.Focus(s.pick)
 		m := s.openPick(x)
 		u.Resize(size)
 		return m
@@ -52,6 +53,16 @@ func TestPlanPicker(t *testing.T) {
 	}
 	is("Head Office", "Branch")
 	nativeuitest.Render(t, u, size, "plans-picker")
+	// Tab goes from the search through the plans and out of the list.
+	for i := 0; i < 2; i++ {
+		u.Dispatch(&ui.Event{Kind: ui.KeyDown, Key: ui.KeyTab})
+		if u.Focus() != ui.Widget(m.options()[i]) {
+			t.Fatalf("press %d: %T", i, u.Focus())
+		}
+	}
+	if u.Dispatch(&ui.Event{Kind: ui.KeyDown, Key: ui.KeyTab}); u.Focus() != ui.Widget(s.newPlan) {
+		t.Fatalf("after the last plan: %T", u.Focus())
+	}
 	m.mover.Move(1, 0)
 	is("Branch", "Head Office")
 	m.mover.Reset()

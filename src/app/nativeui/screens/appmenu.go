@@ -209,6 +209,7 @@ type appMenuPop struct {
 	groups []AppMenuGroup
 	active int // index into flat()
 	scroll float64
+	keyed  bool // the keyboard is on the active entry, not only the pointer
 	close  func()
 }
 
@@ -415,7 +416,7 @@ func (p *appMenuPop) Event(x *ui.Ctx, e *ui.Event) bool {
 	switch e.Kind {
 	case ui.MouseMove:
 		if i := p.at(e.Pos); i != p.active {
-			p.active = i
+			p.active, p.keyed = i, false
 			if it := p.item(i); it != nil && it.Disabled {
 				p.Tooltip = it.Why
 			} else {
@@ -442,6 +443,21 @@ func (p *appMenuPop) Event(x *ui.Ctx, e *ui.Event) bool {
 		return true
 	case ui.KeyDown:
 		switch e.Key {
+		case ui.KeyTab:
+			if e.Ctrl() {
+				return false
+			}
+			if !p.keyed && !e.Shift() {
+				// From the button that opened it, Tab goes to the first entry.
+				p.active = -1
+				p.step(1)
+				break
+			}
+			// From an entry it closes the menu: Shift goes back to the
+			// button, else on to what follows it.
+			back := p.keyed && e.Shift()
+			p.close()
+			return back
 		case ui.KeyArrowDown:
 			p.step(1)
 		case ui.KeyArrowUp:
@@ -458,6 +474,7 @@ func (p *appMenuPop) Event(x *ui.Ctx, e *ui.Event) bool {
 		default:
 			return false
 		}
+		p.keyed = true
 		p.reveal()
 		x.Invalidate()
 		return true

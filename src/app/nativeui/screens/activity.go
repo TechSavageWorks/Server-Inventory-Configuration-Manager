@@ -381,8 +381,29 @@ func (a *Activity) Open(x *ui.Ctx, anchor ui.Rect) {
 		}
 		return ui.Rect{X: left, Y: y, W: w, H: h}
 	}
-	x.UI.Open(o)
-	x.Focus(p)
+	x.UI.Open(o) // the pill keeps the focus, and Tab goes in from it
+}
+
+// KeyParts are Open Jobs and the rows, one Tab stop each.
+func (p *actPop) KeyParts() []ui.Rect {
+	parts := []ui.Rect{p.link}
+	for _, row := range p.rows() {
+		parts = append(parts, row.r)
+	}
+	return parts
+}
+
+// ShowPart scrolls a row into view.
+func (p *actPop) ShowPart(x *ui.Ctx, r ui.Rect) {
+	if r == p.link {
+		return
+	}
+	if top := p.Bounds.Y + actHeadH + 6; r.Y < top {
+		p.scroll -= top - r.Y
+	} else if low := p.Bounds.Bottom() - 6; r.Bottom() > low {
+		p.scroll += r.Bottom() - low
+	}
+	p.scroll = math.Max(0, math.Min(p.scroll, p.contentH(x, p.Bounds.W)-p.Bounds.H))
 }
 
 // actPop draws .act-pop: a 37 px head ("Moving now", Open Jobs) on
@@ -392,6 +413,7 @@ type actPop struct {
 	a      *Activity
 	hover  int // item index; -2 is Open Jobs
 	scroll float64
+	link   ui.Rect // Open Jobs, as last laid out
 	close  func()
 }
 
@@ -453,6 +475,7 @@ func (p *actPop) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
 
 func (p *actPop) Layout(x *ui.Ctx, r ui.Rect) {
 	p.Bounds = r
+	p.link = p.linkRect(x)
 	p.scroll = math.Max(0, math.Min(p.scroll, p.contentH(x, r.W)-r.H))
 }
 
@@ -593,25 +616,6 @@ func (p *actPop) Event(x *ui.Ctx, e *ui.Event) bool {
 			return false // Ctrl+wheel zooms the window
 		}
 		p.scroll = math.Max(0, math.Min(p.scroll-e.Wheel*ui.WheelLine, p.contentH(x, p.Bounds.W)-p.Bounds.H))
-		x.Invalidate()
-		return true
-	case ui.KeyDown:
-		n := len(p.rows())
-		switch e.Key {
-		case ui.KeyArrowDown:
-			if n > 0 {
-				p.hover = (p.hover + 1 + n) % n
-			}
-		case ui.KeyArrowUp:
-			if n > 0 {
-				p.hover = (p.hover - 1 + n) % n
-			}
-		case ui.KeyEnter, ui.KeySpace:
-			p.choose(p.hover)
-			return true
-		default:
-			return false
-		}
 		x.Invalidate()
 		return true
 	}

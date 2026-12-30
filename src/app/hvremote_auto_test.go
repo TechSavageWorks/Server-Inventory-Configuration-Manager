@@ -201,3 +201,18 @@ func TestPlanHostWaitTextKeepsWindowsWordsForDetails(t *testing.T) {
 		t.Errorf("said twice: %q", twice)
 	}
 }
+
+// A failed Connect and sync said nothing: the box went back to "Connect to".
+func TestATryByHandSaysWhyItFailed(t *testing.T) {
+	now := time.Now()
+	if running := hvHandTry(`EX\admin`, ""); !running.Running || hvAutoDue(running, now, true) || !strings.HasPrefix(hvRemoteWaitText("HV01", running, ""), "Connecting to") {
+		t.Errorf("running: %+v", running)
+	}
+	failed := hvHandTry(`EX\admin`, "The network path was not found.")
+	if text := hvRemoteWaitText("HV01", failed, `EX\admin`); !strings.Contains(text, `connecting with EX\admin failed`) || !strings.Contains(text, "network path") {
+		t.Errorf("got %q", text)
+	}
+	if failed == (hvAutoTry{}) || !hvAutoDue(failed, now, false) {
+		t.Error("a try by hand must not hold back the automatic one")
+	}
+}

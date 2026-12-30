@@ -357,6 +357,11 @@ func (u *UI) CloseOverlay(o *Overlay) {
 			if u.hover != nil && contains(o.Widget, u.hover) {
 				u.hideTooltip() // it goes with its control, though the mouse rests
 			}
+			if o.notice() && u.focus != nil && !contains(o.Widget, u.focus) {
+				// A notice that goes by itself leaves the focus where the
+				// work went on.
+				o.restore = nil
+			}
 			if o.restore != nil {
 				u.SetFocus(o.restore)
 				u.part = nearestPart(keyParts(o.restore), o.restoreAt)
@@ -554,6 +559,7 @@ func (u *UI) Dispatch(e *Event) {
 				u.part = part
 			} else if f := focusTarget(u, target); f != nil {
 				u.SetFocus(f)
+				u.part = 0
 			}
 		}
 		u.capture = target
@@ -904,15 +910,14 @@ func (u *UI) moveFocus(forward bool) {
 	}
 	list := focusables(u.layerRoot())
 	for i, o := range u.overlays {
-		if !o.Flyout || u.modalAbove(i) {
+		if _, menu := o.Widget.(*Menu); menu || o.Modal || u.modalAbove(i) {
 			continue
 		}
-		// A drawer's controls follow the one that opened it.
+		// What a drawer or panel holds follows the control that opened it,
+		// which a bar may have made anew since; a notice comes last.
 		at := len(list)
-		for j, w := range list {
-			if w == o.restore {
-				at = j + 1
-			}
+		if j := placeOf(list, o.restore); j >= 0 && !o.notice() {
+			at = j + 1
 		}
 		list = append(list[:at:at], append(focusables(o.Widget), list[at:]...)...)
 	}

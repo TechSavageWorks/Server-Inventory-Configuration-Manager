@@ -49,6 +49,36 @@ func (u *UI) keepFocus() {
 	}
 }
 
+// placeOf is where w is in list, or the control its screen made anew in its
+// place; -1 without either.
+func placeOf(list []Widget, w Widget) int {
+	if w == nil {
+		return -1
+	}
+	for i, have := range list {
+		if have == w {
+			return i
+		}
+	}
+	if name := focusName(w); name != "" {
+		for i, have := range list {
+			if reflect.TypeOf(have) == reflect.TypeOf(w) && focusName(have) == name {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+// FocusedPart is which part of w has the focus, -1 without it.
+func (x *Ctx) FocusedPart(w Widget) int {
+	parts := keyParts(w)
+	if x.UI == nil || x.UI.focus != w || len(parts) == 0 {
+		return -1
+	}
+	return x.UI.partAt(parts)
+}
+
 func focusName(w Widget) string {
 	b := w.Base()
 	if b.ID != "" {
@@ -252,3 +282,6 @@ func (u *UI) paintLayer(x *Ctx, c Canvas, layer Widget) {
 	c.StrokeRoundRect(m.r, m.rad, 2, m.color)
 	c.PopClip()
 }
+
+// notice reports a pop-up notice, which nobody opened from a control.
+func (o *Overlay) notice() bool { return o.PassShortcuts && !o.Flyout && !o.Modal && o.Dismiss == nil }
