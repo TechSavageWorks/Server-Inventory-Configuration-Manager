@@ -608,6 +608,15 @@ func rbHalfDone(partial bool, message string) bool {
 // rbHalfText says so.
 const rbHalfText = "the old VM was not started and the new VM is off, so nobody can use this server now. Choose Roll back again."
 
+// rbPlanLogLine says in the log what the plan's row shows after a roll back.
+func rbPlanLogLine(rec rbRecord) string {
+	partial := rec.State != rbStateDone
+	if rbHalfDone(partial, rec.Message) {
+		return "Partly rolled back. The migration plan " + rec.Plan + " shows it: " + rbHalfText
+	}
+	return "The migration plan " + rec.Plan + " shows " + rec.Name + " as rolled back" + map[bool]string{true: " in part"}[partial] + "; Migrate again on its row syncs it again."
+}
+
 // rbOldVMNow says what a finished rollback did with the old VM, by its message
 // (rbOldNow in index.html says the same).
 func rbOldVMNow(message string) string {

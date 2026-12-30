@@ -41976,17 +41976,17 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       sec.appendChild(wh);
       var table=el('table','vm-table nw-status-table'),tb=document.createElement('tbody');
       vms.sort(function(a,b){return a.name.localeCompare(b.name);}).forEach(function(v){
-        var tr=el('tr'),c=el('td'),cb=document.createElement('input');cb.type='checkbox';cb.setAttribute('data-nw-row',v.id);cb.checked=!!nwRowsChosen[v.id];if(v.state==='done'){cb.disabled=true;cb.title=v.name+' is already cut over';}cb.setAttribute('aria-label','Select '+v.name);c.appendChild(cb);tr.appendChild(c);
+        var tr=el('tr'),c=el('td'),cb=document.createElement('input');cb.type='checkbox';cb.setAttribute('data-nw-row',v.id);cb.checked=!!nwRowsChosen[v.id];if(v.state==='done'){cb.disabled=true;cb.title=v.name+': '+mpCanCutOverView(v)+'.';}cb.setAttribute('aria-label','Select '+v.name);c.appendChild(cb);tr.appendChild(c);
         var n=el('td');n.appendChild(el('strong','',v.name));if(v.copyFolder){n.appendChild(el('span','vm-note',v.copyFolder));}tr.appendChild(n);
         tr.appendChild(mpStateCell(v));
-        var cut=el('td');if(v.state==='done'){cut.appendChild(el('span','',(mpTime(v.cutOver)?'Cut over '+mpTime(v.cutOver):'Cut over')));cut.appendChild(rbSlot(v.name));}else if(mpTime(v.cutoverAt)){cut.appendChild(el('span','mp-chip warning','Cutover at '+mpTime(v.cutoverAt)));}else{cut.appendChild(el('span','vm-note',v.seeded?'Ready when you are':(v.method==='offline'?'Copied at cutover':'After its first copy')));}tr.appendChild(cut);
+        var cut=el('td');if(mpRolledBack(v)){cut.appendChild(el('span','vm-note',(rbHalf(v.rolledBack)?'Partly rolled back ':'Rolled back ')+mpTime(v.rolledBack.at)));cut.appendChild(rbSlot(v.name));}else if(v.state==='done'){cut.appendChild(el('span','',(mpTime(v.cutOver)?'Cut over '+mpTime(v.cutOver):'Cut over')));cut.appendChild(rbSlot(v.name));}else if(mpTime(v.cutoverAt)){cut.appendChild(el('span','mp-chip warning','Cutover at '+mpTime(v.cutoverAt)));}else{cut.appendChild(el('span','vm-note',v.seeded?'Ready when you are':(v.method==='offline'?'Copied at cutover':'After its first copy')));}tr.appendChild(cut);
         tb.appendChild(tr);});
       table.appendChild(tb);var wrap=el('div','vm-table-wrap');wrap.appendChild(table);sec.appendChild(wrap);body.appendChild(sec);
     });
     if(!body.childNodes.length){var none=el('div','vm-note','No VMs in this view. ');var clr=el('button','link-button','Show all');clr.type='button';clr.setAttribute('data-nw-filter','total');none.appendChild(clr);body.appendChild(none);}
     nwSyncCut();keep();
   }
-  function mpCanCutOverView(v){if(v.state==='done'){return 'already cut over';}if(v.state==='testing'){return 'a test VM is running';}if(v.state==='cutting'){return 'being cut over';}if(!v.seeded&&v.method!=='offline'){return 'its first copy has not finished';}return '';}
+  function mpCanCutOverView(v){if(mpRolledBack(v)){return rbHalf(v.rolledBack)?'only partly rolled back, choose Roll back again first':'rolled back, choose Migrate again first';}if(v.state==='done'){return 'already cut over';}if(v.state==='testing'){return 'a test VM is running';}if(v.state==='cutting'){return 'being cut over';}if(!v.seeded&&v.method!=='offline'){return 'its first copy has not finished';}return '';}
   function nwChosen(){var p=nwPlan();return p?vmArr(p.vms).filter(function(v){return nwRowsChosen[v.id];}):[];}
   function nwCutWhy(pre){
     var p=nwPlan(),list=nwChosen();if(!p){return 'No migration open.';}if(!list.length){return 'Select the VMs to cut over.';}
@@ -44190,8 +44190,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(s.waiting&&start&&new Date(p.settings.startAt)>new Date()){return 'The first copies start at '+start+'. Choose Sync all now to start sooner.';}
     if(s.copying){return 'Copying. Each VM syncs again '+mpDuration(p.settings.syncMinutes*60)+' after its last round. Test a VM once it is in sync.';}
     if(vmArr(p.vms).some(mpTestOff)){return 'A test VM did not start, so nothing was tested. Read the message under it, choose End test, fix the cause and test again.';}
+    if(s.testing&&vmArr(p.vms).every(function(v){return v.state!=='testing'||!v.test;})){return 'A test VM is being made from the copy. Check it once it runs, then End test: syncs for that VM wait until then.';}
     if(s.testing){return 'A test VM is running. Check it, then End test: syncs for that VM wait until then.';}
-    if(s.ready&&!s.scheduled){return 'VMs in sync are ready. Test one, then select the VMs and cut over now or schedule the cutover for your maintenance window.';}
+    if(s.ready&&!s.scheduled){return 'VMs in sync are ready. Test one, then select the VMs and cut over. To cut over at a set time, use Cut over in Jobs.';}
     if(s.scheduled){return s.scheduled+' VM(s) will cut over at their scheduled time. Keep this application open on this host.';}
     return 'Copies start shortly.';
   }
@@ -44199,7 +44200,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function mpCutWhy(){
     var p=mpViewPlan();if(!p){return '';}var ids=mpChosenIds();if(!ids.length){return 'Select the VMs to cut over in the list.';}
     var by={};vmArr(p.vms).forEach(function(v){by[mpKey(v)]=v;});
-    for(var i=0;i<ids.length;i++){var v=by[ids[i]];if(!v){continue;}if(v.state==='done'){return v.name+' is already cut over.';}if(v.state==='testing'){return v.name+' has a test VM running: end the test first.';}if(!v.seeded&&v.method!=='offline'){return v.name+' has not finished its first copy yet.';}if(v.state==='cutting'){return v.name+' is being cut over.';}}
+    for(var i=0;i<ids.length;i++){var v=by[ids[i]];if(!v){continue;}if(mpRolledBack(v)){return v.name+': '+mpCanCutOverView(v)+'.';}if(v.state==='done'){return v.name+' is already cut over.';}if(v.state==='testing'){return v.name+' has a test VM running: end the test first.';}if(!v.seeded&&v.method!=='offline'){return v.name+' has not finished its first copy yet.';}if(v.state==='cutting'){return v.name+' is being cut over.';}}
     if(!cfmOk(byId('mpConfirm'),mpCutExpected(),ids.join(','))){return cfmStyle()==='tick'?'Tick "I understand" to cut over the selected VMs.':(mpIsAll()?'Type the number of selected VMs, '+mpCutExpected()+', to confirm.':'Type the plan name, '+p.name+', to confirm.');}
     return '';
   }
