@@ -124,6 +124,15 @@ func LiveStep(r JobRow) *Step {
 	case "checks":
 		// The old server still runs in these two (rule 608).
 		st.Text, st.Pct, st.Busy = "Cutting over: checking first", 0, true
+	case "sync":
+		st.Text = fmt.Sprintf("Cutting over: copying the changes first %d%%", st.Pct)
+		st.Bits = append(st.Bits, "The old VM still runs")
+		if v := num(l, "bytesPerSecond"); v > 0 {
+			st.Bits = append(st.Bits, BytesShort(v)+"/s")
+		}
+		if v := num(l, "secondsLeft"); v > 0 {
+			st.Bits = append(st.Bits, mpDuration(v)+" left")
+		}
 	case "script":
 		st.Text, st.Pct, st.Busy = "Cutting over: running your script before cutover", 0, true
 	case "verify":
@@ -178,7 +187,7 @@ func LiveStep(r JobRow) *Step {
 	if e := num(l, "elapsed"); ph != "copy" && e > 0 {
 		st.Bits = append(st.Bits, mpDuration(e)+" so far")
 	}
-	st.Short = map[string]string{"checks": "Checking first", "script": "Running script", "shutdown": "Shutting down", "verify": "Verifying", "create": "Creating VM", "snapshot": "Snapshot", "cleanup": "Removing snapshot"}[ph]
+	st.Short = map[string]string{"checks": "Checking first", "sync": "Syncing first", "script": "Running script", "shutdown": "Shutting down", "verify": "Verifying", "create": "Creating VM", "snapshot": "Snapshot", "cleanup": "Removing snapshot"}[ph]
 	if st.Short == "" {
 		switch {
 		case cut:

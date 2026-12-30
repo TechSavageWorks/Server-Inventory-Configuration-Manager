@@ -299,6 +299,11 @@ func (j *Jobs) roleFact(p *PlanMore, v *PlanVMMore) ui.Widget {
 // on a plan VM it opens Recovery points.
 func (j *Jobs) usableBadge(r JobRow) ui.Widget {
 	if rpTime(r.UsableAt) == "" {
+		if r.NoWholeCopy {
+			b := &usablePill{Text: "No complete copy at the moment"}
+			b.Tooltip = "The last sync stopped after it had written into the copy. The next sync that finishes makes the copy complete again."
+			return b
+		}
 		return nil
 	}
 	b := &usablePill{Text: "Usable copy from " + FmtWhen(r.UsableAt, j.Now(), true)}

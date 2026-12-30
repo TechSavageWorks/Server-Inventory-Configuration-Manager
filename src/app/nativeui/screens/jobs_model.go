@@ -75,6 +75,9 @@ type JobRow struct {
 	// from; EarlierPoints counts the older recovery points (usableBadge).
 	UsableAt      string `json:"usableAt"`
 	EarlierPoints int    `json:"earlierPoints"`
+	// NoWholeCopy: a sync stopped after it had written into the copies, so
+	// nothing can start from them now.
+	NoWholeCopy bool `json:"noWholeCopy"`
 	// Leftover is a VM of the plan VM's new name already on the host.
 	Leftover *Leftover `json:"leftover"`
 	// RolledBack is a plan VM's rollback while it is held.
