@@ -486,7 +486,7 @@ func rbRun(ctx context.Context, rec rbRecord, options rbOptions, ops rbOps, log 
 			return finish(rbStateFailed, rbNothingDone+": the old VM was not started because the new one is not off. "+rbStopHint(rec, options))
 		}
 	}
-	text := "The new VM is shut down."
+	text := "The new VM is off."
 	if len(adapters) > 0 {
 		text += fmt.Sprintf(" Its %s disconnected and it no longer starts with the host.", vmPluralWord(len(adapters), "network adapter")+map[bool]string{true: " is", false: " are"}[len(adapters) == 1])
 	}
