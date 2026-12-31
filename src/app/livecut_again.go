@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 )
@@ -78,9 +79,27 @@ func (b *lcBeside) Last(now time.Time) (replJobView, time.Time, bool) {
 // lcBackText is why a cutover stops when the old server came back.
 func lcBackText(started bool, answering string) string {
 	if started {
-		return fmt.Sprintf("the old server started again after it was asked to shut down (still answering: %s), so its services may run again and what is saved there now is not on this computer. This computer did not take its place. Choose Roll back the move, then cut over again", answering)
+		return fmt.Sprintf("the old server "+lcStartedWords+" (still answering: %s), so its services may run again and what is saved there now is not on this computer. This computer did not take its place. Choose Roll back the move, then cut over again", answering)
 	}
 	return fmt.Sprintf("the old server's address answers again (%s). Turn the old server off or disconnect it from the network so only one of the two servers is on it, then continue", answering)
+}
+
+// lcStartedWords are in the reason of every version whose agent said that the
+// old server started again.
+const lcStartedWords = "started again after it was asked to shut down"
+
+// lcKnowStartedAgain reads StartedAgain from a cutover that a version before
+// 3.6.168 stopped: it recorded only CameBack and the reason (rule 672).
+func lcKnowStartedAgain(v *lcView) {
+	if v.StartedAgain.IsZero() && !v.CameBack.IsZero() && !v.Done && strings.Contains(v.Error, lcStartedWords) {
+		v.StartedAgain = v.CameBack
+	}
+}
+
+// lcSameStart says whether a Windows that has run for up at now already ran
+// when something was prepared, with room for a clock that was set meanwhile.
+func lcSameStart(prepared, now time.Time, up time.Duration) bool {
+	return !prepared.IsZero() && up > 0 && !prepared.After(now) && now.Add(-up).Add(2*time.Minute).Before(prepared)
 }
 
 // lcOnAgainText is why a cutover stops when a server that had been confirmed

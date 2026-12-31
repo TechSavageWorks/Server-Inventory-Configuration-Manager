@@ -102,7 +102,7 @@ func TestACutoverWhoseOldServerCameBackAsksBeforeItCarriesOn(t *testing.T) {
 	if _, why := lcCarriedState(v, "a1", "j1", replStateCutDone, time.Time{}, true); !strings.Contains(why, "started again after its last copy") {
 		t.Fatal("it runs, so nothing may carry on:", why)
 	}
-	if _, why := lcCarriedState(v, "a1", "j1", "", time.Time{}, false); !strings.HasPrefix(why, lcOffUnsure) || !strings.Contains(why, "had started again") {
+	if _, why := lcCarriedState(v, "a1", "j1", "", time.Time{}, false); !strings.HasPrefix(why, lcOffStarted) {
 		t.Fatal("off again, but it may have been used:", why)
 	}
 	if _, why := lcCarriedState(v, "a1", "j1", "", time.Time{}, true); why != "" {
@@ -511,5 +511,38 @@ func TestAnOldServerSeenWhileTheTargetWaitsEndsTheWait(t *testing.T) {
 		if _, why := lcCarriedState(v, "a1", "j1", "", time.Time{}, false); !strings.HasPrefix(why, lcOffStarted) {
 			t.Fatal(why)
 		}
+	}
+}
+
+// A cutover that 3.6.166 stopped for an old server that started again has
+// only CameBack and the reason; after an update it still leads to the roll
+// back.
+func TestAnOlderRecordKnowsThatTheOldServerStartedAgain(t *testing.T) {
+	now := time.Date(2026, 12, 31, 0, 12, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		why  string
+		want bool
+	}{{lcBackText(true, "RPC on 192.0.2.10"), true}, {lcBackText(false, "RPC on 192.0.2.10"), false}} {
+		file := filepath.Join(t.TempDir(), "livecut.json")
+		old := &lcRunner{file: file, view: &lcView{Agent: "a1", Job: "j1", Error: tc.why, CameBack: now, Steps: []lcStep{{ID: "shutdown", State: "done"}, {ID: "prepare", State: "done"}, {ID: "restart", State: "failed"}}}}
+		old.saveLocked()
+		r := &lcRunner{}
+		r.Attach(file, now)
+		if got := !r.View().StartedAgain.IsZero(); got != tc.want {
+			t.Fatalf("%q: %v", tc.why, got)
+		}
+	}
+}
+
+func TestAWindowsThatRanBeforeThePreparationNeverStartedAsTheMovedServer(t *testing.T) {
+	now := time.Date(2026, 12, 31, 8, 0, 0, 0, time.UTC)
+	prepared := now.Add(-8 * time.Hour)
+	for up, want := range map[time.Duration]bool{0: false, 7 * time.Hour: false, 8*time.Hour + time.Minute: false, 9 * time.Hour: true} {
+		if got := lcSameStart(prepared, now, up); got != want {
+			t.Fatal(up, got)
+		}
+	}
+	if lcSameStart(time.Time{}, now, time.Hour) || lcSameStart(now.Add(time.Hour), now, time.Hour) {
+		t.Fatal("without a time it is not known")
 	}
 }

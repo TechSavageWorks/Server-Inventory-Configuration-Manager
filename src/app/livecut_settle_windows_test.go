@@ -205,8 +205,15 @@ func TestARollbackBeforeTheRestartKeepsTheDriveMarks(t *testing.T) {
 		a.livecut.mu.Unlock()
 	}
 	set()
+	uptime := lcUptime
+	defer func() { lcUptime = uptime }()
+	lcUptime = func() time.Duration { return time.Hour }
+	if v := a.lcViewNow(); !v.NeverStarted || !v.Armed {
+		t.Fatal("prepared by an earlier run of the application, and Windows has not restarted since:", v)
+	}
+	lcUptime = func() time.Duration { return 30 * time.Second }
 	if a.lcNeverStarted("j") {
-		t.Fatal("prepared by an earlier run of the application: a restart since then is possible")
+		t.Fatal("Windows started since it was prepared")
 	}
 	if a.vsRanAsMoved("j").IsZero() {
 		t.Fatal("what is not known counts as started")
