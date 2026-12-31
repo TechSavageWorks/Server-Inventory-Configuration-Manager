@@ -3158,6 +3158,9 @@ type mbVMView struct {
 	// CutoverBlocked says why a cutover whose time has passed has not
 	// started ("" when none is overdue or it is about to start).
 	CutoverBlocked string `json:"cutoverBlocked,omitempty"`
+	// Late is true when the newest whole copy is too old to be called in
+	// sync (mbSyncLate).
+	Late bool `json:"late,omitempty"`
 	// Roles and RoleWhy are the VM's SQL Server and domain controller roles
 	// and how they were found (rolecut.go), filled in by the handler.
 	Roles   []string `json:"roles,omitempty"`
@@ -3213,7 +3216,7 @@ func (r *mbRunner) View() ([]mbPlanView, bool, string) {
 		}
 		view.Cutovers, view.PausedVMs = mbPauseCounts(plan)
 		for _, vm := range plan.VMs {
-			item := mbVMView{mbVM: *vm, CutoverBlocked: mbCutoverOverdue(plan, vm, now, ready)}
+			item := mbVMView{mbVM: *vm, CutoverBlocked: mbCutoverOverdue(plan, vm, now, ready), Late: mbSyncLate(plan.Settings, vm, now)}
 			if !plan.Paused && !vm.Paused {
 				item.NextSync = mbNextSync(plan, vm)
 				if item.NextSync.Equal(mbDueNow) || item.NextSync.IsZero() && (vm.State == mbWaiting || vm.State == mbReady || vm.State == mbFailed) {

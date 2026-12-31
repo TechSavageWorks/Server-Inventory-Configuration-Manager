@@ -212,6 +212,12 @@ func hypervNotCarried(vm vmMachine) []string {
 	if vm.Source != vmSourceHyperV {
 		return out
 	}
+	// Hyper-V refuses to set it while Dynamic Memory is off (lab, 2026-12-31),
+	// and it has no effect then. With Dynamic Memory it is set with the range
+	// (vmHyperVPlan.DynamicBuffer). A new VM has 20%.
+	if n := vm.MemoryBuffer; !vm.DynamicMemory && n >= 5 && n <= 2000 && n != 20 {
+		out = append(out, fmt.Sprintf("the memory buffer of %d%%, which counts only with Dynamic Memory", n))
+	}
 	if vm.Kept != nil && vm.Kept.DiskLimits {
 		out = append(out, "the speed limits of its disks")
 	}
