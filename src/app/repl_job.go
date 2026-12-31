@@ -700,6 +700,7 @@ type replJob struct {
 	spec     replJobSpec
 	status   replJobStatus
 	running  bool
+	deleting bool // Delete was asked for: no round starts, and the job goes when the one that runs has ended
 	cancel   context.CancelFunc
 	throttle *vmThrottle
 	logs     []string
@@ -1745,6 +1746,9 @@ func (a *replAgent) actionAs(caller, id, action, attempt string, finished time.T
 	if err := a.cutoverOwnerCheckLocked(job, caller, action); err != nil {
 		return err
 	}
+	if job.deleting && action != "delete" {
+		return errReplDeleting
+	}
 	if action == "take-over-cutover" {
 		return a.takeOverCutoverLocked(job, caller)
 	}
@@ -2108,22 +2112,24 @@ func (a *replAgent) actionAs(caller, id, action, attempt string, finished time.T
 			if job.cancel != nil {
 				job.cancel()
 			}
-			return errors.New("the job is stopping its round; delete it again in a moment")
-		}
-		if job.liveCancel != nil {
-			job.liveCancel() // the stream sees the job is gone and lets go of the driver
-		}
-		delete(a.jobs, id)
-		if forgetter, ok := a.platform.(interface{ Forget(job string) }); ok {
-			forgetter.Forget(id)
-		}
-		os.Remove(a.logPath(id))
-		os.Remove(a.logPath(id) + ".old")
-		for i := range a.alerts {
-			if a.alerts[i].Job == id {
-				a.alerts[i].Cleared = true
+			// The next round used to start before the person could press
+			// Delete again (rule 684).
+			job.deleting = true
+			job.status.Message = "Stopping its round. The job is deleted after that."
+			for end := time.Now().Add(replDeleteWait); job.running && time.Now().Before(end); {
+				a.mu.Unlock()
+				time.Sleep(100 * time.Millisecond)
+				a.mu.Lock()
+				// A change saved during the round puts another record in its place.
+				if job = a.jobs[id]; job == nil {
+					return nil // Tick did it
+				}
+			}
+			if job.running {
+				return errors.New("the job is still stopping its round. It is deleted by itself as soon as the round has ended")
 			}
 		}
+		a.deleteJobLocked(job)
 	case "clear":
 		if plan := job.status.Shutdown; plan != nil && !plan.StillOn.IsZero() {
 			job.status.Shutdown = nil // a person says that it may stay on
@@ -2141,6 +2147,30 @@ func (a *replAgent) actionAs(caller, id, action, attempt string, finished time.T
 		job.pauseReturn("The reverse copy was paused.")
 	}
 	return a.saveLocked()
+}
+
+var errReplDeleting = errors.New("the job is being deleted")
+
+// replDeleteWait is how long Delete waits for the job's round to stop.
+var replDeleteWait = 15 * time.Second
+
+// deleteJobLocked removes a job that runs no round. Caller holds a.mu.
+func (a *replAgent) deleteJobLocked(job *replJob) {
+	id := job.spec.ID
+	if job.liveCancel != nil {
+		job.liveCancel() // the stream sees the job is gone and lets go of the driver
+	}
+	delete(a.jobs, id)
+	if forgetter, ok := a.platform.(interface{ Forget(job string) }); ok {
+		forgetter.Forget(id)
+	}
+	os.Remove(a.logPath(id))
+	os.Remove(a.logPath(id) + ".old")
+	for i := range a.alerts {
+		if a.alerts[i].Job == id {
+			a.alerts[i].Cleared = true
+		}
+	}
 }
 
 // Schedule sets or clears a job's scheduled cutover time.
@@ -2196,6 +2226,13 @@ func (a *replAgent) Tick() {
 	now := a.now()
 	changed := a.tickShutdownsLocked(now)
 	for _, job := range a.jobs {
+		if job.deleting {
+			if !job.running {
+				a.deleteJobLocked(job)
+				changed = true
+			}
+			continue
+		}
 		state := job.status.State
 		if state == replStateCutDone && a.moved[job.spec.ID] && a.tickFinishLocked(job, now) {
 			changed = true
@@ -2426,6 +2463,9 @@ func replAge(d time.Duration) string {
 func (a *replAgent) startLocked(job *replJob, cutover, verifyCopy bool) error {
 	if a.targetsBootDevice(job.spec) {
 		return errors.New(replOnDestination)
+	}
+	if job.deleting {
+		return errReplDeleting
 	}
 	liveDone := job.liveDone
 	if job.liveCancel != nil {

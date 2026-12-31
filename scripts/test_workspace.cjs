@@ -15979,6 +15979,18 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await p.waitForSelector('#lmCheck:enabled');await read({});assert(await $('lmNever').isVisible());assert(await $('lmAsk').isHidden());assert(await $('lmStartWarn').isHidden());assert(await $('lmIsolationBox').isHidden());
   assert.equal(calls.filter(c=>c.action==='rollback').length,1);assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Open job in Jobs shows the job whatever tab was used last, and a disk added to a job is not up to date before its first round',async()=>{const f=await fixture(browser);try{
+  const p=f.page,job={spec:{id:'jobA',name:'OAK',receiver:{address:'192.0.2.60:44380'},disks:[{source:'0',target:'OAK-disk0.vhdx'},{source:'1',target:'OAK-disk1.vhdx'}]},status:{state:'idle',rounds:4,initialCopyAt:new Date(Date.now()-3e6).toISOString(),recoveryPoint:new Date(Date.now()-6e4).toISOString(),disks:[{source:'0',target:'OAK-disk0.vhdx',size:4e10,chunks:10,done:10,passes:4},{source:'1',target:'OAK-disk1.vhdx',size:0}]}};
+  Object.assign(f.repl,{serial:1,agents:[{id:'ag1',name:'OAK',address:'oak.lab.example:44390',os:'Windows',live:{reachable:true,computer:'OAK',platform:'Windows Server 2022',jobs:[job],alerts:[]}}],
+   summary:{agents:1,unreachable:0,jobs:1,healthy:1,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
+  f.servers.rows=[{key:'job:ag1|jobA',kind:'job',method:'Agent replication',agent:'ag1',job:'jobA',name:'OAK',state:'insync',stateText:'In sync',percent:-1,lagSeconds:60,wave:0,actions:[]}];f.servers.summary={total:1,states:{insync:1},scheduled:0,methods:{}};
+  await goTool(f,'replicate');await p.locator('[data-rp-view="targets"]').click();
+  await goTool(f,'servers');await p.locator('#asRows tr[data-dp-id] td').first().click();await viaTask(f,'[data-as-open="job:ag1|jobA"]');
+  await p.waitForFunction(()=>document.querySelector('[data-rp-view="jobs"]').getAttribute('aria-pressed')==='true'&&!!document.querySelector('#rpAgents tr[data-rp-row="ag1|jobA"]')&&!document.querySelector('#rpDetails').classList.contains('hidden'),null,{timeout:20000});
+  const said=await p.locator('#rpDetails').textContent();assert.match(said,/Not copied yet/);assert.match(said,/Up to date/);
+  assert.equal((said.match(/Healthy/g)||[]).length,1,said);
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('A server whose cutover is not finished is not taken off the list with a second press, and another console sees where its cutover stands',async()=>{const f=await fixture(browser);try{
   const p=f.page,pin='F'.repeat(64),target='birch.lab.example',iso=ms=>new Date(Date.now()-ms).toISOString();
   const job={spec:{id:'jobA',name:'OAK',filesOnly:false,stopServices:['Spooler'],receiver:{address:target+':44380',thumbprint:pin},disks:[{source:'0',target:'disk-1'}]},status:{state:'cut-over',rounds:9,disks:[]},cutoverOwner:{console:'ADMIN-A',you:false,stale:false,quietSeconds:185}};

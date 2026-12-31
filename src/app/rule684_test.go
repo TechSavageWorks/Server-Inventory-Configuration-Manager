@@ -213,3 +213,43 @@ func TestARolledBackCutoverForgetsTheChoice(t *testing.T) {
 		t.Fatal(said())
 	}
 }
+
+// Fault 381: Delete during a copy stops the round and then deletes the job,
+// before another round can begin.
+func TestDeleteDuringACopyDeletesTheJob(t *testing.T) {
+	wait := replDeleteWait
+	defer func() { replDeleteWait = wait }()
+	for _, slow := range []bool{false, true} {
+		agent, platform, clock, receiver, _ := replTestSetup(t)
+		view, err := agent.SaveJob(replTestSpec(receiver))
+		if err != nil {
+			t.Fatal(err)
+		}
+		platform.gate = make(chan struct{})
+		agent.Tick()
+		if slow {
+			replDeleteWait = 20 * time.Millisecond
+			if err := agent.Action(view.Spec.ID, "delete"); err == nil || !strings.Contains(err.Error(), "deleted by itself") {
+				t.Fatal(err)
+			}
+			if err := agent.Action(view.Spec.ID, "sync"); err != errReplDeleting {
+				t.Fatal(err)
+			}
+			close(platform.gate)
+			for end := time.Now().Add(20 * time.Second); len(agent.Jobs()) != 0; {
+				clock.Add(time.Hour)
+				agent.Tick()
+				if time.Now().After(end) {
+					t.Fatalf("still there: %+v", agent.Jobs())
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			continue
+		}
+		replDeleteWait = 20 * time.Second
+		go func() { time.Sleep(100 * time.Millisecond); close(platform.gate) }()
+		if err := agent.Action(view.Spec.ID, "delete"); err != nil || len(agent.Jobs()) != 0 {
+			t.Fatalf("%v %+v", err, agent.Jobs())
+		}
+	}
+}
