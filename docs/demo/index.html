@@ -40490,7 +40490,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     }
     if(nw.source==='roles'){
       box.appendChild(nwHeading(nw.method==='servermove'?'Live server role move':'Restore from a collected package'));
-      box.appendChild(el('p','migrate-help',nw.method==='servermove'?'Reads IIS sites, certificates, local accounts, shares, scheduled tasks and roles over PowerShell remoting, copies them to the new server and restores with automatic rollback.':'Checks every file against its SHA-256 manifest, backs up current configuration before changing each item, and restores roles onto this server.'));
+      box.appendChild(el('p','migrate-help',nw.method==='servermove'?'Reads IIS sites, certificates, local accounts, shares and roles over PowerShell remoting, copies them to the new server and restores with automatic rollback. Scheduled tasks and files in shares are not part of it.':'Checks every file against its SHA-256 manifest, backs up current configuration before changing each item, and restores roles onto this server.'));
       return;
     }
     if(nw.source==='dcs'){
