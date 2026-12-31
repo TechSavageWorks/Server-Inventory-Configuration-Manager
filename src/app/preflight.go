@@ -596,10 +596,7 @@ func applyPreflightResults(inventory *vmInventory, saved map[string]*vmPreflight
 			check.ErrorSummary = preflightErrorSummary(check.Computer, check.Via, check.Error)
 		}
 		vm.Preflight = check
-		vm.Readiness = nil
-		for _, target := range vmTargets {
-			vm.Readiness = append(vm.Readiness, assessVM(*vm, target, now))
-		}
+		vm.assess(now)
 		applied++
 	}
 	return applied

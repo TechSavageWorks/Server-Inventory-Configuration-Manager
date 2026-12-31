@@ -249,7 +249,7 @@ func (a *application) handleVMwareMove(response http.ResponseWriter, request *ht
 		if result != nil && result.ShutDown && a.vmware.inventory != nil {
 			for index := range a.vmware.inventory.VMs {
 				if a.vmware.inventory.VMs[index].ID == vm.ID {
-					a.vmware.inventory.VMs[index].PowerState, a.vmware.inventory.VMs[index].ToolsRunning = "poweredOff", false
+					a.vmware.inventory.VMs[index].setPower("poweredOff", time.Now())
 				}
 			}
 			a.vmware.inventorySerial++

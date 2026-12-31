@@ -859,3 +859,5 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [677](rules/671-680.md#rule-677) | NTFS's own $Extend folder is never copied or checked, and an item on neither server never stops a cutover |
 | [678](rules/671-680.md#rule-678) | The cutover window opens at its warning, and a step for every VM of a plan always asks |
 | [679](rules/671-680.md#rule-679) | The answer to a press shows in the window where it was pressed |
+| [680](rules/671-680.md#rule-680) | A changed power state checks a VM's readiness again |
+| [681](rules/681-690.md#rule-681) | A VM left over from a cutover is settled before Next step offers a cutover |

@@ -225,9 +225,7 @@ func (a *application) handleRollback(response http.ResponseWriter, request *http
 				fail(http.StatusBadGateway, "The old VM still can't be read: "+rbReason(err)+".")
 				return
 			}
-			if answer != rbAnswerUnknown {
-				a.rbSayAnswer(store, rec, answer)
-			}
+			a.rbSayAnswer(store, rec, answer)
 		} else if rec != nil {
 			if _, err := a.rbSettle(rec); err != nil {
 				fail(http.StatusBadGateway, "This still can't be read: "+rbReason(err)+".")
@@ -380,7 +378,7 @@ func (a *application) handleRollback(response http.ResponseWriter, request *http
 			if ended.State == rbStateDone && a.vmware.inventory != nil && ended.Source.Kind != "agent" {
 				for index := range a.vmware.inventory.VMs {
 					if a.vmware.inventory.VMs[index].ID == ended.Source.VMID {
-						a.vmware.inventory.VMs[index].PowerState = "poweredOn"
+						a.vmware.inventory.VMs[index].setPower("poweredOn", time.Now())
 					}
 				}
 				a.vmware.inventorySerial++
@@ -677,9 +675,6 @@ func (a *application) rbWatchAnswer(rec rbRecord) {
 		defer cancel()
 		return a.rbReadAnswer(ctx, &rec)
 	}, time.Sleep, time.Now, func(answer string) bool {
-		if answer == rbAnswerUnknown && rbAnswerBad(rec) {
-			return true // What was found before stands until something else is known.
-		}
 		return a.rbSayAnswer(store, &rec, answer)
 	})
 }

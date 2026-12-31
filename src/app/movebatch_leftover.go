@@ -103,6 +103,9 @@ type mbLeftover struct {
 	Step    string `json:"step,omitempty"`
 	Percent int    `json:"percent,omitempty"`
 	Error   string `json:"error,omitempty"`
+	// Resumes says that the VM was paused when its clean-up was asked for, so
+	// it carries on for the cutover after it. A later pause holds.
+	Resumes bool `json:"resumes,omitempty"`
 	// Ran is true once this VM was seen on: removing it loses what was
 	// written in it since (rule 647).
 	Ran bool `json:"ran,omitempty"`
@@ -499,6 +502,7 @@ func (r *mbRunner) BeginLeftoverCleanup(id, vmID string, discard bool) error {
 		vm.Leftover = &mbLeftover{Name: vm.Name, Found: r.now().UTC()}
 	}
 	vm.Leftover.Step, vm.Leftover.Percent, vm.Leftover.Error = mbLOStepCheck, 0, ""
+	vm.Leftover.Resumes = plan.Paused || vm.Paused
 	vm.CutoverAt = time.Time{}
 	_ = r.saveLocked()
 	planCopy, vmCopy := *plan, *vm
@@ -536,10 +540,10 @@ func (r *mbRunner) runLeftoverCleanup(finder mbLeftoverTarget, deleter mbRollbac
 			return nil
 		}
 		set(func(v *mbVM) {
-			step, pct := v.Leftover.Step, v.Leftover.Percent
+			step, pct, resumes := v.Leftover.Step, v.Leftover.Percent, v.Leftover.Resumes
 			mbLeftoverRan(v.Leftover, lo)
 			*v.Leftover = *lo
-			v.Leftover.Step, v.Leftover.Percent = step, pct
+			v.Leftover.Step, v.Leftover.Percent, v.Leftover.Resumes = step, pct, resumes
 		})
 		if !lo.CanClean {
 			return errors.New(lo.Why + " " + lo.Detail)
