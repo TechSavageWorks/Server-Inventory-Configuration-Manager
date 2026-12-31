@@ -34,6 +34,15 @@ type replLinuxPlatform struct {
 
 func (replLinuxPlatform) Name() string { return "Linux" }
 
+// BootedAt is when this server started (rule 686), zero when unreadable.
+func (replLinuxPlatform) BootedAt() time.Time {
+	raw, err := os.ReadFile("/proc/uptime")
+	if err != nil {
+		return time.Time{}
+	}
+	return replBootedFrom(string(raw), time.Now())
+}
+
 func replSysRead(path string) string {
 	raw, err := os.ReadFile(path)
 	if err != nil {

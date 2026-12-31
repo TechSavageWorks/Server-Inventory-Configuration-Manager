@@ -785,6 +785,23 @@ func replAgentErrorHint(err error) string {
 	return ""
 }
 
+// CuttingOver says whether a server's agent that answers cuts over now.
+func (c *replConsole) CuttingOver() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, live := range c.live {
+		if live == nil || !live.Reachable {
+			continue
+		}
+		for _, job := range live.Jobs {
+			if job.Status.State == replStateCutover {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // CachedJobs is the agent's jobs as it last reported them (kept on disk).
 func (c *replConsole) CachedJobs(id string) []replJobView {
 	c.mu.Lock()

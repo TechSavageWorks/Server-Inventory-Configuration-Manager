@@ -24,6 +24,8 @@ import (
 
 const replTcpipInterfaces = `SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces`
 
+func (p replWindowsPlatform) BootedAt() time.Time { return time.Now().Add(-p.Uptime()) }
+
 func (replWindowsPlatform) Uptime() time.Duration {
 	return time.Duration(windows.DurationSinceBoot())
 }

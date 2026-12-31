@@ -209,6 +209,9 @@ type asRow struct {
 	// RestartReady: its cutover prepared the target server and left the
 	// restart to a person (rule 478).
 	RestartReady bool `json:"restartReady,omitempty"`
+	// StillOn: the old server should have shut down after its cutover and
+	// did not (rule 686).
+	StillOn bool `json:"stillOn,omitempty"`
 	// OldVM is the old VMware VM that waits for a person, and OldVMFix what
 	// the press does (rule 409).
 	OldVM    string `json:"oldVM,omitempty"`
@@ -877,6 +880,9 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 	}
 	if row.CutoverMissed != "" {
 		row.Reason = strings.TrimSpace(row.CutoverMissed + " " + row.Reason)
+	}
+	if row.State == asCutOver && agent.Live.Reachable && st.Shutdown != nil && !st.Shutdown.StillOn.IsZero() {
+		row.StillOn, row.Reason = true, st.Message
 	}
 	row.StateText = asStateText[row.State]
 	acts := []string{}
