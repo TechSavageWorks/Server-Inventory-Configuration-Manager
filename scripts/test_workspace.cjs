@@ -7803,7 +7803,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(await f.page.locator(card+' [data-cf-act="continue-anyway"]').count(),0,'a blocking finding cannot be overridden');
   assert.match(await f.page.locator(card+' [data-cf-finding="f3"]').textContent(),/Must fix/);
   // The row has the same color as the card: it waits, it did not fail (rule 677).
-  assert.deepEqual(await f.page.evaluate(()=>Array.from(document.querySelectorAll('[data-lc-row] .dp-bar')).map(b=>b.className)),['dp-bar tone-warning']);
+  assert.deepEqual(await f.page.evaluate(()=>Array.from(document.querySelectorAll('[data-lc-row] .dp-bar')).map(b=>getComputedStyle(b.firstChild).backgroundColor)),['rgb(208, 138, 20)']);
   await fits('blocking');
   // Dark mode keeps the card legible.
   await f.page.locator('#helpMenuButton').click();await f.page.locator('#helpSettings').click();await f.page.locator('#themeSelect').selectOption('dark');await f.page.locator('#settingsClose').click();
