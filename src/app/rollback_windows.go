@@ -380,7 +380,7 @@ func (a *application) handleRollback(response http.ResponseWriter, request *http
 			if ended.State == rbStateDone && a.vmware.inventory != nil && ended.Source.Kind != "agent" {
 				for index := range a.vmware.inventory.VMs {
 					if a.vmware.inventory.VMs[index].ID == ended.Source.VMID {
-						a.vmware.inventory.VMs[index].PowerState = "poweredOn"
+						a.vmware.inventory.VMs[index].setPower("poweredOn", time.Now())
 					}
 				}
 				a.vmware.inventorySerial++

@@ -597,3 +597,33 @@ func mustRead(t *testing.T, path string) string {
 	}
 	return string(data)
 }
+
+// Migration lab, fault 345: after a roll back the VM was shown as on, beside
+// "The VM is powered off".
+func TestANewPowerStateChecksReadinessAgain(t *testing.T) {
+	said := func(vm vmMachine, code string) bool {
+		for index := range vm.Readiness {
+			if _, ok := vmFindingCodes(&vm.Readiness[index])[code]; !ok {
+				return false
+			}
+		}
+		return len(vm.Readiness) == len(vmTargets)
+	}
+	vm := vmMachine{ID: "vm-1", Name: "APP01", GuestOS: "Microsoft Windows Server 2022 (64-bit)", ToolsStatus: "guestToolsCurrent"}
+	vm.setPower("poweredOff", vmTestNow)
+	before := vm
+	if !said(vm, "powered-off") || vm.ToolsRunning {
+		t.Fatalf("off: %+v", vm.Readiness)
+	}
+	vm.setPower("poweredOn", vmTestNow)
+	if said(vm, "powered-off") || said(vm, "tools-stopped") {
+		t.Fatalf("on: %+v", vm.Readiness)
+	}
+	if !said(before, "powered-off") {
+		t.Fatal("a copy of the VM was changed too")
+	}
+	vm.setPower("suspended", vmTestNow)
+	if said(vm, "powered-off") || !said(vm, "suspended") {
+		t.Fatalf("suspended: %+v", vm.Readiness)
+	}
+}
