@@ -185,6 +185,28 @@ func (a *application) lcDisarmKept(job string) {
 	}
 }
 
+// lcArmKept is the way back: this computer's next start is the moved server
+// again. It is saved only when Windows took it.
+func (a *application) lcArmKept(job string) error {
+	lcCleanMu.Lock()
+	defer lcCleanMu.Unlock()
+	if r := a.sfLoadRecord(); sfReady(r) && r.Job == job && r.Disarmed {
+		if m := lcArmAgain(r.Entry, &r.Disarmed); m != nil {
+			return errors.New(m.Text())
+		}
+		if err := a.sfSaveRecord(*r); err != nil {
+			return err
+		}
+	}
+	if r := a.bhLoadRecord(); r != nil && r.Job == job && !r.Removed && r.Disarmed {
+		if m := lcArmAgain(r.Entry, &r.Disarmed); m != nil {
+			return errors.New(m.Text())
+		}
+		return a.bhSaveRecord(*r)
+	}
+	return nil
+}
+
 // lcArmed says whether this computer's next start would be the moved server
 // of the job.
 func (a *application) lcArmed(job string) bool {
@@ -210,6 +232,7 @@ func (a *application) lcViewNow() *lcView {
 	v := a.livecut.View()
 	if v != nil {
 		v.NeverStarted, v.Armed = a.lcNeverStarted(v.Job), a.lcArmed(v.Job)
+		v.Disarmed = !v.Armed && a.lcPreparedFor(v.Job)
 	}
 	return v
 }

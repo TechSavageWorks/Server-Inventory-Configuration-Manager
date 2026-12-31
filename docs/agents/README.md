@@ -850,3 +850,6 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [668](rules/661-670.md#rule-668) | A VM that is cut over has no VM in its way |
 | [669](rules/661-670.md#rule-669) | A file copy that stopped half way leaves no whole copy |
 | [670](rules/661-670.md#rule-670) | A file that is already signed and unchanged is never signed again |
+| [671](rules/671-680.md#rule-671) | A server job's row says what is true now |
+| [672](rules/671-680.md#rule-672) | A continued cutover arms what was prepared, and an old server seen started again leads to the roll back |
+| [673](rules/671-680.md#rule-673) | Once the old server was confirmed off, any answer before the restart stops the cutover |

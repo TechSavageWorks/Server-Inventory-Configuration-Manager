@@ -2256,7 +2256,7 @@ func asNoteCopiesEnded(rows []asRow, plan *vsPlan, cut *lcView) {
 // asNoteRestart marks the job whose target server is prepared and waits for a
 // person's restart: both servers are out of service until then (rule 478).
 func asNoteRestart(rows []asRow, cut *lcView) {
-	if cut == nil || !cut.Armed || !lcWaitsForRestart(cut) {
+	if cut == nil || !cut.Armed && !cut.Disarmed || !lcWaitsForRestart(cut) {
 		return
 	}
 	for i := range rows {

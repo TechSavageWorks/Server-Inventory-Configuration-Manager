@@ -411,6 +411,7 @@ func vsUpgradeLeftover(p vsPair, leftoverThreads int) bool {
 var vsSystemExcludeDirs = []string{
 	`Windows\Temp`,
 	`Windows\SystemTemp`,
+	`Windows\CbsTemp`, // servicing work files, in use while Windows installs updates
 	`Windows\SoftwareDistribution\Download`,
 	`Windows\CSC`,
 	`ProgramData\Sentinel`,

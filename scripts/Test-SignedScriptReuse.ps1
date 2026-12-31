@@ -81,6 +81,13 @@ if ($Published) {
     Check (-not $real.Refused.Count) "Their signatures are valid and timestamped $($real.Refused -join '; ')"
     Assert-SignatureUse $real
 
+    # The same way a release goes, from the root of the repository.
+    $searched = Join-Path $work 'searched'
+    New-Item -ItemType Directory $searched -Force | Out-Null
+    Find-SignedScripts -Keep $searched -Work (Join-Path $work 'elsewhere')
+    Reset-Sources
+    Assert-SignatureUse (Restore-SignedScripts -SourceFolder $sources -Keep $searched)
+
     # The published application as it was before it was signed.
     $plain = Join-Path $work 'unsigned.exe'
     $strip = "import sys; sys.path.insert(0, sys.argv[1]); import collect_signed_files as c; open(sys.argv[3], 'wb').write(c.without_signature(open(sys.argv[2], 'rb').read())[0])"
@@ -92,5 +99,17 @@ if ($Published) {
     Check (-not (Restore-SignedProgram -Path $plain -Candidates $plain)) 'An unsigned copy is never used'
     Check (Restore-SignedProgram -Path $plain -Candidates $app) 'The same program reuses its signed copy'
     Check ((Get-AuthenticodeSignature -FilePath $plain).Status -eq 'Valid') 'The reused program is validly signed'
+
+    # The release's own step: it finds the kept copy under the hash of the
+    # unsigned program. There is no signing client here, so signing would fail.
+    $program = Join-Path $work 'Server-Inventory-Configuration-Manager.exe'
+    python -c $strip $PSScriptRoot $app $program
+    $label = 'signed-Server-Inventory-Configuration-Manager-' + (Get-FileHash -Algorithm SHA256 -LiteralPath $program).Hash.Substring(0, 32).ToLowerInvariant()
+    $kept = Join-Path $root "build\signed-elsewhere\$label\1"
+    New-Item -ItemType Directory $kept -Force | Out-Null
+    Copy-Item -LiteralPath $app -Destination $kept
+    Push-Location $root
+    try { Invoke-ProgramSigning -Path $program -Description 'Test' } finally { Pop-Location }
+    Check ((Get-FileHash -LiteralPath $program).Hash -eq (Get-FileHash -LiteralPath $app).Hash) 'A second build of the same program is not signed again'
 }
 exit 0

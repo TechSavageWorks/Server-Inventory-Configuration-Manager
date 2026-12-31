@@ -127,14 +127,21 @@ func (a *application) ahCutoverHere(job string) bool {
 		return true
 	}
 	v := a.livecut.View()
-	return v != nil && v.Job == job && v.RolledBack.IsZero()
+	if v == nil || v.Job != job || !v.RolledBack.IsZero() {
+		return false
+	}
+	return !lcCopiedSince(v, a.ahJobStatus(v.Agent, job).LastStart, a.vsPlanCopy())
 }
 
 // ahJobState is the source job's state as this console last saw it.
 func (a *application) ahJobState(agent, job string) string {
+	return a.ahJobStatus(agent, job).State
+}
+
+func (a *application) ahJobStatus(agent, job string) replJobStatus {
 	console := a.replConsole()
 	if console == nil {
-		return ""
+		return replJobStatus{}
 	}
 	rows, _ := console.Rows()
 	for _, r := range rows {
@@ -143,11 +150,11 @@ func (a *application) ahJobState(agent, job string) string {
 		}
 		for _, j := range r.Live.Jobs {
 			if j.Spec.ID == job {
-				return j.Status.State
+				return j.Status
 			}
 		}
 	}
-	return ""
+	return replJobStatus{}
 }
 
 // ahTick runs at most one due check of this computer's plan.

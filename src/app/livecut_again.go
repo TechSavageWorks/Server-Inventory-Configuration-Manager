@@ -83,6 +83,19 @@ func lcBackText(started bool, answering string) string {
 	return fmt.Sprintf("the old server's address answers again (%s). Turn the old server off or disconnect it from the network so only one of the two servers is on it, then continue", answering)
 }
 
+// lcOnAgainText is why a cutover stops when a server that had been confirmed
+// off answers again and its agent does not say since when it runs.
+func lcOnAgainText(answering string) string {
+	return fmt.Sprintf("the old server answers again (%s) after it had been off, so it was most likely turned on again and what is saved there now is not on this computer. This computer did not take its place. Choose Roll back the move, then cut over again", answering)
+}
+
+// lcSureOff says whether the last cutover of this job confirmed the old
+// server off and did not see it on since. One that was seen on may be
+// shutting down again when a person carries on.
+func lcSureOff(v *lcView, agent, job string) bool {
+	return lcOldOffNote(v, agent, job) != "" && v.CameBack.IsZero() && v.StartedAgain.IsZero()
+}
+
 // AskShutdown records when the old server is first asked to shut down,
 // before the request is sent: a Windows that started later was started again.
 func (r *lcRunner) AskShutdown(at time.Time) {
@@ -101,13 +114,20 @@ func (r *lcRunner) OffFirstAt() time.Time {
 	return r.offFirstAt
 }
 
+// lcRearmer sets this computer's next start again when what a stopped cutover
+// prepared is used as it is and no restart step does it (rule 672).
+type lcRearmer interface{ Rearm() error }
+
 // cameBack records that the old server came back during this cutover, so
 // carrying on asks first whether it was used.
-func (r *lcRunner) cameBack(at time.Time) {
+func (r *lcRunner) cameBack(at time.Time, started bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.view != nil {
 		r.view.CameBack = at.UTC()
+		if started {
+			r.view.StartedAgain = at.UTC()
+		}
 		r.saveLocked()
 	}
 }
