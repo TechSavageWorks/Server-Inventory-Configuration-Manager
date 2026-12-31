@@ -10448,6 +10448,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   f.plans.plans[0].settings=Object.assign({},f.plans.plans[0].settings,{ejectMedia:false});
   f.plans.plans[0].vms[2].error='Hard disk 1: the server answered 500 Internal Server Error; reading the snapshot through vSphere\'s export also failed: File [DS-NL-02] ISO Files/old.iso was not found. The VM\'s CD/DVD drive 1 ([DS-NL-02] ISO Files/old.iso) names an image file, and vSphere\'s export fails when that file no longer exists. Tick Eject CD/DVD and floppy images (New migration\'s Review, the migration plan\'s settings or Move VMs), then copy again.';
   await f.page.waitForSelector('[data-mp-eject="vm-web01"]',{timeout:15000});const before=f.planCalls.length;await f.page.locator('[data-mp-eject="vm-web01"]').click();
+  // It changes every VM of the plan, so it asks whatever way of asking is set.
+  assert.match(await f.page.locator('#cfmDialog[open]').innerText(),/Every VM in plan/);await f.page.waitForTimeout(150);assert(!f.planCalls.slice(before).some(c=>c.body.action==='update'),'nothing before the answer');await f.page.locator('#cfmDialogGo').click();
   for(let i=0;i<100&&f.planCalls.slice(before).filter(c=>c.body.action==='update'||c.body.action==='sync').length<2;i++){await new Promise(r=>setTimeout(r,50));}
   {const calls=f.planCalls.slice(before);const up=calls.find(c=>c.body.action==='update'),sy=calls.find(c=>c.body.action==='sync');assert(up&&up.body.settings.ejectMedia===true,'the plan turns Eject on');assert(sy&&sy.body.vmIds.join()==='vm-web01','and copies the VM again');}
   f.plans.plans[0].vms[2].error='Datastore DS-NL-02 could not be reached; the next round retries in 10 minutes.';
@@ -10458,6 +10460,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#helpMenuButton').click();await f.page.locator('#helpSettings').click();await settingsTab(f,'vddk');
   await f.page.waitForFunction(()=>/^Off\./.test(document.querySelector('#vddkStatus').textContent));
   assert(await f.page.locator('#vddkSettings button.path-pick-button').isVisible(),'the folder has a Browse button');
+  const names=await f.page.locator('#settingsDialog button.path-pick-button').evaluateAll(a=>a.map(b=>b.getAttribute('aria-label')));
+  assert(names.includes('Browse: VDDK folder (blank turns it off)')&&names.includes('Browse: Save everything in'),names.join('; '));
   assert(/license does not let this application include VDDK/.test(await f.page.locator('#vddkSettings').textContent()));
   await f.page.locator('#vddkFolder').fill('C:\\Bad');await f.page.locator('#vddkSave').click();
   await f.page.waitForFunction(()=>/signature is not valid/.test(document.querySelector('#vddkStatus').textContent));
@@ -12755,6 +12759,12 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   f.repl.agents[0].live.jobs[1].status=Object.assign({},f.repl.agents[0].live.jobs[1].status,{state:'idle',rounds:1,recoveryPoint:'2026-11-25T14:05:00Z',initialCopyAt:'2026-11-25T14:06:00Z',disks:[]});
   await f.page.waitForFunction(()=>document.querySelector('#appNoticeText').textContent.includes('Initial copy complete: PRINT01 on APP01'),null,{timeout:15000});assert((await f.page.locator('#appNoticeText').textContent()).includes('cutover readiness before a test failover or cutover'));
   await f.page.locator('[data-rp-goto-cutover="ag1|j4"]').click();await f.page.waitForFunction(()=>document.activeElement&&document.activeElement.id==='rpCutoverTyped'&&document.querySelector('#rpCutForm').open);await f.page.locator('#rpCutCancel').click();
+  // On a small screen the window opens at its title and warning, not at the button or the tick.
+  {const was=f.page.viewportSize(),style=f.state.ui.confirmStyle;await f.page.setViewportSize({width:800,height:600});
+  for(const s of ['prompt','tick','typed']){f.state.ui.confirmStyle=s;await f.page.waitForTimeout(1200);await f.page.locator('[data-rp-goto-cutover="ag1|j4"]').first().evaluate(b=>b.click());await f.page.waitForFunction(()=>document.querySelector('#rpCutForm').open);await f.page.waitForTimeout(300);
+   const at=await f.page.evaluate(()=>{const r=id=>document.querySelector(id).getBoundingClientRect();const a=document.activeElement,b=a.getBoundingClientRect();return {title:r('#rpCutTitle').top,warn:r('#rpCutForm .safety-banner').bottom,id:a.id,seen:b.top>=0&&b.bottom<=innerHeight};});
+   assert(at.title>=0&&at.warn<=600&&at.seen,s+' '+JSON.stringify(at));await f.page.locator('#rpCutClose').click();}
+  f.state.ui.confirmStyle=style;await f.page.setViewportSize(was);await f.page.waitForTimeout(1200);}
   assert((await f.page.locator('#rpHeroTiles').textContent()).includes('Complete'),'the status card says the initial copy is complete');
   // The last message of an agent that stopped would go on promising a round (rule 519).
   const offline=f.repl.agents[0].live;Object.assign(offline,{reachable:false,error:'connectex: No connection could be made because the target machine actively refused it.'});

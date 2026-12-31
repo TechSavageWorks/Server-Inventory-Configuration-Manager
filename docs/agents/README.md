@@ -857,3 +857,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [675](rules/671-680.md#rule-675) | Open VM never leaves another VM's page open, and three views that showed what no longer applies |
 | [676](rules/671-680.md#rule-676) | A stop that was confirmed during a cutover's last part never ends as finished |
 | [677](rules/671-680.md#rule-677) | NTFS's own $Extend folder is never copied or checked, and an item on neither server never stops a cutover |
+| [678](rules/671-680.md#rule-678) | The cutover window opens at its warning, and a step for every VM of a plan always asks |

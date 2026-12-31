@@ -12516,6 +12516,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(v.leftover&&!v.leftover.step&&!done&&v.state!=='cutting'&&v.state!=='copying'){if(v.seeded){st[1]='warn';}st[3]=failed&&v.seeded?'failed':'todo';next='Nothing is copied while a VM named '+v.name+' is on the Hyper-V host. Next: settle that below.';short='A VM is in the way';}
     else if(refused){next='Next: see the reason below, then cut over again. The copy carries on by itself.';short='Cutover did not start';}
     else if(stopped){next='Next: see the reason below, sync now, then cut over again.';short='Cutover stopped';}
+    else if(failed&&(v.paused||plan&&plan.paused)){next='Next: fix the cause, then Resume. Nothing is copied while '+(v.paused?'this VM':'the plan')+' is paused.';short='Paused';}
     else if(failed){next=v.seeded?'Next: it copies again by itself; fix the cause if it keeps failing.':'Next: it retries by itself; fix the cause if it keeps failing.';short='Retrying';}
     else if(v.state==='waiting'){next=mpTime(v.nextSync)?'Next: first copy '+mpTime(v.nextSync)+'.':'Next: its first copy.';short='Waiting to copy';}
     else if(v.state==='copying'){next=v.seeded?'Syncing the changes.':'First copy running.';short=v.seeded?'Syncing':'First copy';}
@@ -12530,6 +12531,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     else if(v.state==='cutting'){next='Cutting over now.';short='Cutting over';}
     else if(done&&rcStatusOf(v.name)&&rcStatusOf(v.name).state==='failed'){next='Next: the role checks failed; roll back, or fix it and check again (see below).';short='Role checks failed';}
     else if(done&&rcStatusOf(v.name)&&rcStatusOf(v.name).state==='unreached'){next="Next: Windows in the VM did not answer, so its roles were not checked; check again once it runs, or mark them as checked by hand (see below).";short="Couldn't check";}
+    else if(done&&(fx==='done'||fx==='warning')&&vmArr(v.roles).length&&!rcStatusOf(v.name)){next='Next: its role checks. If they don\'t start by themselves, run them below.';short='Roles not checked yet';}
     else if(done&&(fx==='done'||fx==='warning')&&vmArr(v.roles).length&&(!rcStatusOf(v.name)||/^(waiting|running)$/.test(rcStatusOf(v.name).state))){next='Checking that '+rcRolesText(v.roles)+' came up.';short='Checking roles';}
     else if(done){next=fx==='failed'?'Next: the fix-up failed; use Fix up now below.':(fx==='running'||fx==='waiting'?'Fixing up the new VM.':(fx==='skipped'?'Cut over; not fixed up (see below).':fx==='warning'?'Next: the fix-up finished with steps to check (see below).':(fx||!fixOn?'Done.':'Cut over; no fix-up result is recorded (see below).')));
       short=fx==='failed'?'Fix-up failed':(fx==='running'||fx==='waiting'?'Fixing up':(fx==='skipped'?'Not fixed up':fx==='warning'?'Check fix-up':(fx||!fixOn?'Done':'No fix-up result')));}
@@ -18445,11 +18447,16 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     });
   }
   // Browse buttons for path fields: the native Windows picker on this computer, or (remote) a folder on a Hyper-V host through its administrative shares. It only fills the field.
+  // The words of a field's own label, without what else stands in it.
+  function fieldName(input){
+    var l=input.labels&&input.labels[0],t='';if(!l){return '';}
+    Array.prototype.forEach.call(l.childNodes,function(n){if(n.nodeType===3){t+=n.nodeValue;}});return (t.trim()||(l.contains(input)?'':l.textContent.trim())).replace(/\s+/g,' ');
+  }
   function pathBrowse(input,o){
     o=o||{};if(!input||!input.parentNode||input.getAttribute('data-browse-ready')){return null;}
     input.setAttribute('data-browse-ready','1');
     var row=el('span','path-pick'),button=el('button','secondary-button path-pick-button',o.remote?'Browse host\u2026':'Browse\u2026'),note=el('span','path-pick-error');
-    button.type='button';note.setAttribute('role','status');button.setAttribute('aria-label',(o.remote?'Browse the host\'s folders for ':'Browse for ')+(input.getAttribute('aria-label')||input.id||'this path'));
+    button.type='button';note.setAttribute('role','status');button.setAttribute('aria-label',(o.remote?'Browse the host\'s folders: ':'Browse: ')+(input.getAttribute('aria-label')||fieldName(input)||'this path'));
     if(o.remote){button.title='Opens the host\'s drives (C$, D$ ...) with your Windows account. Explorer on this computer cannot show the host\'s own disks any other way.';}
     input.parentNode.insertBefore(row,input);row.appendChild(input);row.appendChild(button);row.parentNode.insertBefore(note,row.nextSibling);
     var pending=false;function sync(){button.disabled=pending||input.disabled;}
@@ -34471,7 +34478,11 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       // A live cutover that already started cleared the agent's own shutdownAfterCutover (the target shuts the old server down), so after one the target's plan, which keeps the last Cut over choice, decides; before one, the job's own setting does.
       var job=rpJob(rpDetail.agent,rpDetail.id),saved=job&&job.spec&&job.spec.shutdownAfterCutover,lcv=rpLiveCutoverFor(rpDetail.agent,rpDetail.id),ran=!!(lcv&&((lcv.started&&String(lcv.started).indexOf('0001-')!==0)||(lcv.steps||[]).some(function(s){return s.state&&s.state!=='pending';})));
       byId('rpCutShutdown').checked=ran?pl.shutdown===true:(typeof saved==='boolean'?saved:pl.shutdown!==false);byId('rpCutRestart').checked=!!pl.restart;byId('rpCutSelf').checked=false;}rpCutLiveSync();
-    actShow(byId('rpCutForm'),true);syncRpButtons();rpcoReview();if(typeof rpCutLoadEstimate==='function'){rpCutLoadEstimate();}var c=byId({typed:'rpCutoverTyped',tick:'rpCutoverTypedTick'}[cfmStyle()]||'rpCutover');if(c&&c.offsetParent){c.focus();}else{byId('rpCutover').focus();}}
+    actShow(byId('rpCutForm'),true);syncRpButtons();rpcoReview();if(typeof rpCutLoadEstimate==='function'){rpCutLoadEstimate();}var c=byId({typed:'rpCutoverTyped',tick:'rpCutoverTypedTick'}[cfmStyle()]||'rpCutover');if(!c||!c.offsetParent){c=byId('rpCutover');}
+    // On a small screen that control is below the title and the warning: the
+    // window opens at its top, and the keyboard starts there too.
+    var form=byId('rpCutForm'),title=byId('rpCutTitle');c.focus({preventScroll:true});[form].concat(Array.prototype.slice.call(form.querySelectorAll('.about-body'))).forEach(function(n){n.scrollTop=0;});
+    if(!form.classList.contains('carries')&&c.getBoundingClientRect().bottom>Math.min(window.innerHeight,form.getBoundingClientRect().bottom)){title.tabIndex=-1;title.focus({preventScroll:true});}}
   byId('rpCutOpen').addEventListener('click',rpCutOpenForm);
   // DNS at cutover and failover for agent jobs (rule 223): settings,
   // the change list read from the DNS server, its approval by hash, making
@@ -42800,7 +42811,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // mpEjectRetry turns on the plan's Eject CD/DVD and floppy images and
   // copies the VM again at once (vmware_media.go does the change).
   function mpEjectRetry(plan,vmId,post){var vm=vmArr(plan.vms).filter(function(v){return v.id===vmId;})[0];
-    cfmAsk({title:'Eject CD/DVD images',names:[vm?vm.name:vmId],text:['Every VM in plan '+plan.name+' gets its CD/DVD and floppy drives set to a client device, not connected, before its next copy. Each ISO path is recorded first, so it can be put back by hand. Only the drives change.'],button:'Eject and copy again'},function(){
+    cfmAsk({force:true,title:'Eject CD/DVD images',names:[vm?vm.name:vmId],text:['Every VM in plan '+plan.name+' gets its CD/DVD and floppy drives set to a client device, not connected, before its next copy. Each ISO path is recorded first, so it can be put back by hand. Only the drives change.'],button:'Eject and copy again'},function(){
       post({action:'update',id:plan.id,settings:Object.assign({},plan.settings,{ejectMedia:true})},function(err){if(!err){post({action:'sync',id:plan.id,vmIds:[vmId]});}});});}
   // A checkpoint this computer has no record of (hyperv_leftover.go): only a person knows whether another computer copies.
   function mpLeftCheckpoint(plan,v){
@@ -43827,7 +43838,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var it={key:'roles',label:rcRolesText(rc?rc.roles:roles)+' checked'};
     var run=function(label){var a=acAct(label,'data-ac-rolecheck',c.name,function(){rcRun(c);},'Reads, inside Windows on the new VM, whether '+rcRolesText(rc?rc.roles:roles)+' came up: services, the error log, databases and the directory. Changes nothing.');a.busy='Starting the checks…';return a;};
     var fx=c.fx&&c.fx.state;
-    if(!rc){it.state=fx==='done'||fx==='warning'?'run':'todo';it.text=fx==='done'||fx==='warning'?'Starting the checks.':'Runs after the fix-up.';if(fx==='done'||fx==='warning'){it.action=run('Run the role checks');}return it;}
+    if(!rc){it.state='todo';it.text=fx==='done'||fx==='warning'?'Not checked yet. They start by themselves after the fix-up; if they don\'t, run them here.':'Runs after the fix-up.';if(fx==='done'||fx==='warning'){it.action=run('Run the role checks');}return it;}
     if(rc.state==='waiting'||rc.state==='running'){var pg=rcProgress(rc);it.state='run';it.text=acFirst(rc.message);it.short=pg.short;it.progress=pg;
       it.action=acAct('Check now','data-check-now','rolecheck:'+c.name,function(){request('POST','/api/checknow',{kind:'rolecheck',name:c.name},function(err,data){if(err){notice(data&&data.say?data:err,true);return;}notice((data&&data.message)||'Checking again now.');});},'Checks '+c.name+' again now instead of waiting a minute. Changes nothing.');return it;}
     if(rc.state==='passed'){it.state='ok';it.text=acFirst(rc.message);return it;}
