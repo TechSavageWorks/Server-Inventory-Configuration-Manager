@@ -1919,6 +1919,29 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
    const head=await f.page.locator('#asPane .sd-pane-meta').textContent();assert.equal(/Agent/.test(head),k.startsWith('job:'),k+': '+head);
   }
  }finally{await f.close();}});
+ // Rule 686: the old server should have gone off after its cutover and did not.
+ await check('An old server that stayed on after its cutover is red in Jobs and Replicate servers, and is shut down after a question',async()=>{const f=await fixture(browser);try{
+  const at=new Date(Date.now()-9e5).toISOString(),why='The old server is still on. OAK-FS1 was cut over and should have shut down after that, but it did not.';
+  const job=(id,name,shutdown)=>({spec:{id,name,rpoMinutes:15,receiver:{address:'hv01.example.com:44380'},disks:[{source:'0',target:'disk-0'}]},rpoSeconds:60,status:{state:'cut-over',rounds:4,recoveryPoint:at,cutoverDone:at,message:shutdown&&shutdown.stillOn?why:'Every disk matches. Shutdown requested with a 30-second delay.',shutdown,disks:[]}});
+  Object.assign(f.repl,{agents:[{id:'ag1',name:'OAK-FS1',address:'oak-fs1.example.com:44390',live:{reachable:true,platform:'Windows',jobs:[job('j1','OAK-FS1',{cutover:at,due:at,asked:at,stillOn:at}),job('j2','ELM-WEB',{cutover:at,due:at,asked:at})]}}]});f.repl.serial=(f.repl.serial||0)+1;
+  const row=o=>Object.assign({kind:'job',method:'Agent replication',agent:'ag1',state:'cutover',stateText:'Cut over',percent:-1,lagSeconds:-1,wave:0,actions:[]},o);
+  f.servers.rows=[row({key:'job:ag1|j1',job:'j1',name:'OAK-FS1',stillOn:true,reason:why}),row({key:'job:ag1|j2',job:'j2',name:'ELM-WEB',reason:'The final round finished.'})];
+  f.servers.summary={total:2,states:{cutover:2},scheduled:0,methods:{}};
+  await goTool(f,'servers');const red=f.page.locator('#asRows tr[data-dp-id="job:ag1|j1"]');await red.waitFor();
+  assert.equal(await red.locator('.dp-hint.bad').textContent(),'Old server is still on');
+  assert.equal(await f.page.locator('#asRows tr[data-dp-id="job:ag1|j2"] .dp-hint.bad').count(),0);
+  if(out){await f.page.screenshot({path:out+'/old-server-still-on.png'});}
+  await red.locator('[data-rp-offnow]').click();
+  await f.page.getByText('Shut down the old server OAK-FS1?').waitFor();assert.equal(f.replCalls.filter(c=>c.body&&c.body.action==='shutdown').length,0,'it asks first');
+  await f.page.locator('dialog[open] button').filter({hasText:/^Shut it down$/}).click();
+  for(let i=0;i<50&&!f.replCalls.some(c=>c.body&&c.body.action==='shutdown');i++){await f.page.waitForTimeout(100);}
+  assert(f.replCalls.some(c=>c.body&&c.body.action==='shutdown'&&c.body.agent==='ag1'&&c.body.id==='j1'),'the shutdown is asked of that server');
+  await goTool(f,'replicate');const line=f.page.locator('tr[data-rp-row="ag1|j1"]');await line.waitFor();
+  assert.equal(await line.locator('[data-rp-stillon]').textContent(),'Old server is still on');assert.equal(await line.locator('[data-rp-offnow]').count(),1);
+  assert.equal(await f.page.locator('tr[data-rp-row="ag1|j2"] [data-rp-stillon]').count(),0);
+  f.repl.agents[0].live.reachable=false;f.repl.serial++;// it went off: nothing red is left
+  await f.page.waitForFunction(()=>!document.querySelector('[data-rp-stillon]'),null,{timeout:15000});
+ }finally{await f.close();}});
  await check('A running round never hides what a cutover needs, and an agent nobody asked yet is being checked',async()=>{const f=await fixture(browser);try{
   const row=o=>Object.assign({kind:'job',method:'Agent replication',agent:'ag1',job:o.key,state:'syncing',stateText:'Syncing',percent:9,lagSeconds:60,wave:0,actions:[]},o);
   f.servers.rows=[row({key:'job:ag1|j1',name:'FILES01',passwordFor:'EXAMPLE\\admin',reason:'The drive copies need the password again.'}),row({key:'job:ag1|j2',name:'FILES02',copiesEnded:true}),row({key:'job:ag1|j9',name:'FILES09',state:'cutover',stateText:'Cut over',percent:-1,restartReady:true,reason:'The target server is prepared.'}),row({key:'job:ag1|j3',name:'FILES03'}),

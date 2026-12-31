@@ -350,6 +350,7 @@ func TestReplicationCutoverVerifiesAndRollsBackOnFailure(t *testing.T) {
 		n := platform.shutdown
 		platform.mu.Unlock()
 		if n == 1 {
+			shutdownNoted(t, agent, id)
 			return
 		}
 		time.Sleep(5 * time.Millisecond)
@@ -435,6 +436,7 @@ func TestReplicationCutoverShutdownConfirmation(t *testing.T) {
 		t.Fatal("duplicate shutdown while a request was outstanding")
 	}
 	request() <- nil // a confirmed failure permits an explicit retry
+	shutdownNoted(t, a, id)
 }
 
 func TestReplicationJobValidation(t *testing.T) {

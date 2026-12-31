@@ -1773,6 +1773,29 @@ func (a *application) handleReplJob(response http.ResponseWriter, request *http.
 			return
 		}
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
+	case "shutdown":
+		// Only for a server that stayed on after its cutover (rule 686).
+		list, err := client.Jobs(ctx)
+		if err != nil {
+			a.replFail(response, http.StatusBadGateway, "The old server's agent did not answer, so nothing was asked of it. If the server is off by now, nothing is left to do. ("+err.Error()+")")
+			return
+		}
+		var matchedJob replJobView
+		for _, job := range list.Jobs {
+			if job.Spec.ID == input.ID {
+				matchedJob = job
+			}
+		}
+		if matchedJob.Status.Shutdown == nil || matchedJob.Status.Shutdown.StillOn.IsZero() {
+			a.replFail(response, http.StatusConflict, "Nothing was shut down: this server is not one that stayed on after its cutover.")
+			return
+		}
+		if err := client.Action(ctx, input.ID, "shutdown"); err != nil {
+			a.replFail(response, http.StatusConflict, err.Error())
+			return
+		}
+		a.replLog("Asked the old server of " + matchedJob.Spec.Name + " to shut down: it was still on after its cutover.")
+		writeJSON(response, http.StatusOK, map[string]any{"ok": true})
 	case "pause", "pause-anyway", "resume", "sync", "rescan", "verify-copy", "clear", "cancel-cutover", "take-over-cutover", cfActRetry, cfActRollBack:
 		if err := a.replCopyAction(ctx, client, input.Agent, input.ID, input.Action); err != nil {
 			var msg *userMsg

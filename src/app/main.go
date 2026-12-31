@@ -1506,6 +1506,7 @@ func (a *application) parseLineLocked(line string) {
 }
 
 func (a *application) snapshot(since int) stateResponse {
+	serverCutover := a.installServerReason() // takes a.mu itself
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.lastClientActivity = time.Now()
@@ -1541,7 +1542,7 @@ func (a *application) snapshot(since int) stateResponse {
 		AppVersion:              appVersion,
 		Closing:                 a.closing,
 		CollectorVersion:        collectorVersion,
-		Update:                  a.updateSnapshotLocked(),
+		Update:                  a.updateSnapshotLocked(serverCutover),
 		BuildIdentity:           binaryIdentityMarker,
 		ComputerName:            a.computerName,
 		SignedInAccount:         a.signedInAccount,
