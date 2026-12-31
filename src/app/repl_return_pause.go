@@ -27,7 +27,7 @@ func (j *replJob) pauseReturn(reason string) {
 	j.cutover, j.boot = false, nil
 	s := &j.status
 	s.State, s.NextRun, s.PauseAfterRound = replStatePaused, time.Time{}, false
-	s.BootReceipt, s.Consistent, s.RescanNext = "", false, true
+	s.BootReceipt, s.Consistent, s.RescanNext, s.RescanID = "", false, true, ""
 	s.Message = reason + " " + errReturnPaused.Error()
 	s.ReturnPause, _ = bootNonce() // An empty challenge cannot authorize a resume.
 }
@@ -62,7 +62,7 @@ func (a *replAgent) resumeReturn(q rvResumeApproval) error {
 	before := j.status
 	j.status.State, j.status.ReturnPause, j.status.NextRun = replStateIdle, "", time.Time{}
 	j.status.ReturnReview = q.Review
-	j.status.RescanNext, j.status.Consistent = true, false
+	j.status.RescanNext, j.status.Consistent, j.status.RescanID = true, false, ""
 	j.status.Message = "Recovery reviewed. Comparing both disks before continuing the reverse copy."
 	if err := a.saveLocked(); err != nil {
 		j.status = before
