@@ -593,10 +593,10 @@ func lcCarriedState(prev *lcView, agent, job, state string, cutAt time.Time, off
 			continue
 		}
 		if state != "" {
-			return false, "The old server was started again after its last copy, so what it saved since is not on this computer. Nothing was changed. If it is needed, choose Roll back the move and resume the job, then cut over again. If it was started by mistake and saved nothing, turn it off and choose Continue the cutover."
+			return false, "The old server was started again after its last copy, so what was saved on it after that copy is not on this computer. Nothing was changed. If it is needed, choose Roll back the move and resume the job, then cut over again. If it was started by mistake and saved nothing, turn it off and choose Continue the cutover."
 		}
 		if !offStayed && !prev.StartedAgain.IsZero() {
-			return false, lcOffStarted + " (seen " + uiWhen(prev.StartedAgain) + "), so what it saved since is not on this computer. Nothing was changed. Turn it on, choose Roll back the move, resume the job and cut over again. Only if it can't be turned on any more, tick that below to continue without what it saved."
+			return false, lcOffStarted + " (seen " + uiWhen(prev.StartedAgain) + "), so what was saved on it after that copy is not on this computer. Nothing was changed. Turn it on, choose Roll back the move, resume the job and cut over again. Only if it can't be turned on any more, tick that below to continue without what was saved after that copy."
 		}
 		if !offStayed {
 			when := ""
