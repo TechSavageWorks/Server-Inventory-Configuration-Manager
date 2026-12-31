@@ -7803,7 +7803,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(await f.page.locator(card+' [data-cf-act="continue-anyway"]').count(),0,'a blocking finding cannot be overridden');
   assert.match(await f.page.locator(card+' [data-cf-finding="f3"]').textContent(),/Must fix/);
   // The row has the same color as the card: it waits, it did not fail (rule 677).
-  assert.deepEqual(await f.page.evaluate(()=>Array.from(document.querySelectorAll('[data-lc-row] .dp-bar')).map(b=>b.className)),['dp-bar tone-warning']);
+  assert.deepEqual(await f.page.evaluate(()=>Array.from(document.querySelectorAll('[data-lc-row] .dp-bar')).map(b=>getComputedStyle(b.firstChild).backgroundColor)),['rgb(208, 138, 20)']);
   await fits('blocking');
   // Dark mode keeps the card legible.
   await f.page.locator('#helpMenuButton').click();await f.page.locator('#helpSettings').click();await f.page.locator('#themeSelect').selectOption('dark');await f.page.locator('#settingsClose').click();
@@ -14770,6 +14770,7 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   f.volsync.plan=plan;f.volsync.cutover=cut;await goTool(f,'replicate');
   await p.locator('#rpRows tr[data-rp-row="ag1|jobA"] td:first-child').click();
   await p.waitForSelector('[data-lc-fix="rollback"]',{timeout:15000});assert.equal(await p.locator('[data-lc-fix="continue"]').count(),0,'the card leads to the roll back');
+  assert.match(await p.locator('.lc-error').first().textContent(),/then cut over again\.$/);
   const open=p.locator('#rpCutOpen');assert.equal((await open.textContent()).trim(),'Continue and lose changes…');assert(await open.evaluate(b=>b.classList.contains('secondary-button')),'not the main button');
   await viaTask(f,'#rpCutOpen');await p.waitForFunction(()=>document.querySelector('#rpCutForm').open);
   assert.match(await p.locator('#rpCutOffRow').textContent(),/can't be turned on any more\. Continue without what was saved on it after its last copy \([^)]*\d+:\d\d[^)]*\)/);
@@ -15835,7 +15836,7 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
    agents:[{id:'ag1',name:'OLDSRV',address:'oldsrv.example.com:44390',os:'Windows',live:{reachable:true,computer:'OLDSRV',platform:'Windows Server 2019',jobs:[{spec:{id:'j-files',name:'Files',filesOnly:true,receiver:{address:'newsrv.example.com:44380'},disks:[]},status:{state:'cut-over',rounds:2,disks:[]}}],alerts:[]}}],
    summary:{agents:1,unreachable:0,jobs:1,healthy:0,behind:0,failing:0,paused:0,cutOver:1,alerts:0}});
   const calls=[],state={answering:true,version:'3.6.61',computer:'OLDSRV',moved:false,jobState:'cut-over',review:'old',cutoverAt:'2026-12-24T01:00:00Z'};
-  await f.page.route('**/api/repl/livetarget-rollback',async r=>{const body=r.request().postDataJSON();calls.push(body);if(body.action==='rollback'){Object.assign(state,{jobState:'paused',review:'done'});}await r.fulfill({json:{ok:true,state}});});
+  await f.page.route('**/api/repl/livetarget-rollback',async r=>{const body=r.request().postDataJSON();calls.push(body);if(body.action==='rollback'){Object.assign(state,{jobState:'paused',review:'done',neverStarted:false,settled:false});}await r.fulfill({json:{ok:true,state}});});
   await goTool(f,'replicate');const p=f.page,$=id=>p.locator('#'+id),marked=()=>p.locator('#lmDialog .lm-next').evaluateAll(a=>a.map(x=>x.id).join());
   await p.locator('#rpAgents tr[data-rp-row="ag1|j-files"] td:first-child').click();await viaTask(f,'[data-rp-lm="ag1|j-files"]');await p.waitForSelector('#lmDialog[open] #lmCheck:enabled');
   const read=async s=>{Object.assign(state,s);const n=calls.length;await $('lmCheck').click();for(let i=0;i<100&&calls.length===n;i++){await p.waitForTimeout(20);}await p.waitForSelector('#lmCheck:enabled');};
@@ -15851,6 +15852,8 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   assert(await $('lmAsk').isHidden());assert.equal(await marked(),'');assert(!/questions above/.test(await $('lmStatus').textContent()));assert(await $('lmRollback').isEnabled());
   if(process.env.SIMM_LM_SHOT){await $('lmDialog').screenshot({path:process.env.SIMM_LM_SHOT+'-settled.png'});}
   await $('lmRollback').click();await $('cfmDialogGo').click();for(let i=0;i<100&&!calls.some(c=>c.action==='rollback');i++){await p.waitForTimeout(20);}
+  // The preparation is gone after it, and the questions about the replacement don't come back.
+  await p.waitForSelector('#lmCheck:enabled');await read({});assert(await $('lmNever').isVisible());assert(await $('lmAsk').isHidden());assert(await $('lmStartWarn').isHidden());assert(await $('lmIsolationBox').isHidden());
   assert.equal(calls.filter(c=>c.action==='rollback').length,1);assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Stop the cutover works on the card and in Roll back the move, and says stopped only on the word of the target (rule 447)',async()=>{const f=await fixture(browser);try{
@@ -15884,6 +15887,8 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   go();slow=null;await p.waitForSelector('#lmCheck:enabled');
   assert(await p.locator('#lmNever').isHidden());assert(await p.locator('#lmPower').isDisabled());
   if(process.env.SIMM_LM_SHOT){await p.locator('#lmDialog').screenshot({path:process.env.SIMM_LM_SHOT+'/stop-dialog.png'});}
+  assert.match(await dlg.textContent(),/restarts the target as the moved server when it is ready.*Ends it before BIRCH restarts\./);
+  const last=cut.steps.pop();await p.waitForFunction(()=>/prepares the target to start as the moved server\..*Ends it before BIRCH is set to start as the moved server\./.test(document.querySelector('#lmStop').textContent),null,{timeout:20000});cut.steps.push(last);
   // No answer: not stopped, and said so.
   refuse='BIRCH is not answering.';await dlg.locator('[data-lc-stop-go]').click();
   await p.waitForFunction(()=>/Not confirmed as stopped: BIRCH is not answering\. BIRCH may still restart/.test(document.querySelector('#lmStop').textContent),null,{timeout:10000});
