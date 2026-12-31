@@ -386,6 +386,7 @@ func (r *lcRunner) Attach(path string, now time.Time) {
 	}
 	interrupted := saved.View.Running
 	lcRecover(saved.View, saved.ShutdownAccepted, now)
+	lcKnowStartedAgain(saved.View)
 	r.view = saved.View
 	r.binding, r.shutdownAccepted, r.shutdownTried = saved.Binding, saved.ShutdownAccepted, saved.ShutdownTried
 	r.source, r.target, r.mode = saved.Source, saved.Target, saved.Mode

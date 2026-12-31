@@ -12704,7 +12704,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(list.some(function(r){return r.kind==='job'||r.kind==='agent';})){return {t:'Connected',tone:'ok'};}
     if(list.some(function(r){return r.kind==='plan';})){return {t:'Through its host',tone:'ok'};}
     return {t:'Not set up',tone:''};}
-  function sdServersRender(rows){
+  // A server whose job matches the filter keeps the facts of all its rows.
+  function sdServersRender(rows,shown){
+    if(shown){var names={};shown.forEach(function(r){names[String(r.name||'').toLowerCase()]=true;});rows=rows.filter(function(r){return names[String(r.name||'').toLowerCase()];});}
     var body=byId('sdSrvRows');if(!body){return;}body.textContent='';
     var by={},order=[];(rows||[]).forEach(function(r){var n=String(r.name||'').toLowerCase();if(!n){return;}if(!by[n]){by[n]=[];order.push(n);}by[n].push(r);});
     order.sort();
@@ -15293,7 +15295,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       var why=hbWhyLine(node,'names');if(why){sub.appendChild(why);}box.appendChild(sub);});
     if(any){parent.appendChild(box);}}
   function hbReadNodes(){var go=function(){vmPost('/api/hvbuild/read',{},'hbSaveStatus',function(err){if(!err){vmMarkRunning('hvbuild','hvbuilding','Reading the nodes.');}});};if(hbDirty){hbSave(function(err){if(!err){go();}});}else{go();}}
-  function hbReadExisting(){var name=trimText(hbExistingName);if(!name){hbStatus(hbMode==='join'?'Type the cluster\'s name, or one of its nodes, first.':'Type the Hyper-V host\'s name first.',true);return;}vmPost('/api/hvbuild/readexisting',{name:name,kind:hbMode},'hbSaveStatus',function(err){if(!err){vmMarkRunning('hvbuild','hvbuilding','Reading '+name+'.');}});}
+  // Rule 674: a press while an earlier request is still answered waits for it
+  // instead of doing nothing.
+  function hbReadExisting(waited){if(vmBusy&&(waited||0)<100){if(!waited){hbStatus('Waiting for the last request to finish…',false);}setTimeout(function(){hbReadExisting((waited||0)+1);},200);return;}var name=trimText(hbExistingName);if(!name){hbStatus(hbMode==='join'?'Type the cluster\'s name, or one of its nodes, first.':'Type the Hyper-V host\'s name first.',true);return;}vmPost('/api/hvbuild/readexisting',{name:name,kind:hbMode},'hbSaveStatus',function(err){if(!err){vmMarkRunning('hvbuild','hvbuilding','Reading '+name+'.');}});}
   function hbExistingSummary(read){var box=el('div','hb-card hb-existing');box.id='hbExisting';var t=read.template||{},c=read.cluster;
     var head=el('div','hb-card-head');head.appendChild(el('strong','',c?'Cluster '+c.name:(t.computer||read.readFrom)));head.appendChild(el('span','hb-from','read through '+(read.readFrom||t.computer)+' at '+fmtClock(read.at,{seconds:true})));box.appendChild(head);
     var ul=el('ul','vm-findings hb-facts');
@@ -15439,7 +15443,13 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // clicking a button of the editor: redrawing then would drop that click.
   function hbRenderSoon(){setTimeout(function(){var a=document.activeElement;if(a&&byId('hbEditor').contains(a)&&(a.tagName==='BUTTON'||(a.tagName==='INPUT'&&a.type==='text'))){return;}hbRenderEditor();},0);}
   function hbOff(b,off){b.disabled=!!off;if(off){b.setAttribute('data-hb-off','1');}else{b.removeAttribute('data-hb-off');}return b;}
-  function hbRenderEditor(){byId('hbEditor').removeAttribute('data-stale');hbLiveParts=[];
+  // Rule 674: an answer that arrives between press and release would replace the
+  // button under the pointer, and the click would be lost. It draws right after.
+  var hbPressed=false,hbDrawLater=false;
+  byId('hbEditor').addEventListener('pointerdown',function(){hbPressed=true;},true);
+  window.addEventListener('click',function(){hbPressed=false;},true);
+  ['pointerup','pointercancel','dragend','blur'].forEach(function(t){window.addEventListener(t,function(e){if(!hbPressed||t==='blur'&&e.target!==window){return;}setTimeout(function(){hbPressed=false;if(hbDrawLater){hbDrawLater=false;hbRenderEditor();}},0);},true);});
+  function hbRenderEditor(){if(hbPressed){hbDrawLater=true;return;}byId('hbEditor').removeAttribute('data-stale');hbLiveParts=[];
     var root=byId('hbEditor');
     var prevFbNode=root.getAttribute('data-hb-fb-node')||'',prevFbKey=hbFbKey();
     var prevFbSt=byId('hbFbStatus'),prevFbMsg=(prevFbSt&&prevFbNode===prevFbKey)?prevFbSt.textContent:'',prevFbErr=!!(prevFbSt&&prevFbNode===prevFbKey&&prevFbSt.classList.contains('error'));
@@ -20351,6 +20361,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // VMs a select-all ticks: not already moved and not a VMware system VM.
   function vmGroupPick(ids){return ids.filter(function(id){var vm=vmFind(id);return vm&&!vmMovedReason(vm)&&vmReadiness(vm).status!=='skip';});}
   function vmFind(id){var list=vmInventory?vmArr(vmInventory.vms):[];for(var i=0;i<list.length;i++){if(list[i].id===id){return list[i];}}return null;}
+  function vmSameName(vm,name){var n=String(name||'').toLowerCase();return [vm.name,vm.guestHostName].some(function(x){x=String(x||'').toLowerCase();return x&&(x.indexOf(n)>=0||n.indexOf(x)>=0);});}
   function vmPower(vm){return {poweredOn:'On',poweredOff:'Off',suspended:'Suspended'}[vm.powerState]||vm.powerState||'';}
   function vmSetStatus(id,text,error,data){var node=byId(id);node.textContent='';node.className='migrate-inline-status'+(error?' error':'');if(error&&(data&&(data.say||data.fix)||String(text||'').length>140||(errorExplain(text)||{}).fix==='elevate')){node.appendChild(msgLine(data&&data.say?data:String(text||''),{key:'st:'+id}));return;}node.textContent=text||'';}
   function vmComputer(){return (latestState&&latestState.computerName)||'';}
@@ -20367,7 +20378,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   var vmToolId='environment';
   // Move VMs' source picker already names the server and its VM count, so its
   // "Read N VMs" line is hidden there; kept in step whenever the tool changes.
-  function vmMessageFit(v){byId('vmwareMessage').classList.toggle('hidden',vmToolId==='movevms'&&v.status!=='connectfailed'&&/^Read \d+ VM/.test(v.message||''));}
+  function vmMessageFit(v){byId('vmwareMessage').classList.toggle('hidden',vmToolId==='compare'&&!v.running&&(v.status==='connectfailed'||/^Read \d+ VM/.test(v.message||''))||vmToolId==='movevms'&&v.status!=='connectfailed'&&/^Read \d+ VM/.test(v.message||''));}
   function setVmView(name,tool){
     vmView=name;if(tool){vmToolId=tool;}
     ['env','plan','guest','disks','failover','compare'].forEach(function(n){byId('vmView'+n.charAt(0).toUpperCase()+n.slice(1)).classList.toggle('hidden',n!==name);});
@@ -21150,6 +21161,13 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // the keyboard to its title.
   function vmOpenDrawer(ref,options){
     options=options||{};
+    // Rule 675: one that the last read doesn't hold must never leave the page
+    // of another VM open, with that VM's actions on it.
+    var there=vmInventory&&ref.kind==='vm'?vmFind(ref.id):null;
+    if(vmInventory&&ref.kind==='vm'&&(!there||options.name&&!vmSameName(there,options.name))){
+      vmDrawerStack=[{kind:'root'}];renderVmDrawer(true,!!options.focus);vmInvReveal(vmCurrentRef());
+      notice((options.name||'That VM')+' is not in the last read of '+(vmInventory.server||'this server')+'. Read the server it runs on now, then open it again.',true);return;
+    }
     if(!vmDrawerStack.length){vmDrawerStack=[{kind:'root'}];}
     if(!vmRefEq(vmCurrentRef(),ref)){vmDrawerStack.push(ref);}
     if(vmDrawerStack.length>30){vmDrawerStack.splice(1,1);}
@@ -25839,7 +25857,11 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     rpSeenSeeded=seen;
     if(done.length){notice('Initial copy complete: '+done.join(', ')+'. Changes keep replicating. Open '+(done.length===1?'the job':'each job')+' to see its cutover readiness before a test failover or cutover.');}
   }
+  // A cutover resumes a paused job itself, so its row and details never offer
+  // Resume meanwhile (rule 675).
+  function rpCutRunsJob(j){return !!j&&vmArr(rpState&&rpState.agents).some(function(a){if(!vmArr(a.live&&a.live.jobs).some(function(x){return x===j||x.spec&&j.spec&&x.spec.id===j.spec.id;})){return false;}var cv=lcRowView(a.id,j);return !!cv&&cv.running;});}
   function rpFileHold(j,ds){
+    if(rpCutRunsJob(j)){return null;}
     var plan=ds&&ds.plan,state=j&&j.status&&j.status.state;
     if(state==='paused'&&ds){
       if(!plan||!plan.paused){return {label:'Source paused',message:'The target has not confirmed the pause. File copies may still run. Check the target service.'};}
@@ -29744,7 +29766,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(j&&!done&&!busy&&canCut&&rdy&&rdy.decision==='blocked'){canCut=false;reasons.push('Cutover is off: '+rdyBlockText(rdy));}
 
     byId('rpButtonsReason').textContent=reasons.join(' ');byId('rpButtonsReason').classList.toggle('hidden',!reasons.length);
-    byId('rpPause').disabled=rpBusy||!j||done||busy;byId('rpPause').classList.toggle('hidden',!j||done||busy);
+    var cutRuns=rpCutRunsJob(j);byId('rpPause').disabled=rpBusy||!j||done||busy||cutRuns;byId('rpPause').classList.toggle('hidden',!j||done||busy||cutRuns);
     byId('rpClear').disabled=rpBusy||!j;byId('rpClear').classList.toggle('hidden',!hasAlerts);
     byId('rpLogButton').disabled=rpBusy||!j;byId('rpLogButton').classList.toggle('hidden',!j);
     var lvPl=j?rpLivePlan():null,lvCv=j?rpLiveCutoverFor(rpDetail.agent,rpDetail.id):null,lvMine=lvCv&&lvPl&&lvCv.agent===lvPl.agent&&lvCv.job===lvPl.job,
@@ -31312,7 +31334,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       }else if(run.state==='failed'&&rolled){
         now.appendChild(el('div','vm-note lc-rolled','Rolled back '+fmtWhen(cv.rolledBack)+': the old server runs again. The next Cut over runs every step from the start.'));
       }else if(run.state==='failed'&&cv.error&&!cv.running){
-        now.appendChild(el('div','vm-note xfer-error lc-error','Cut over stopped: '+cv.error+(/Continue the cutover/.test(cv.error)?'':' Fix it and choose Continue the cutover: done steps are skipped.')));
+        now.appendChild(el('div','vm-note xfer-error lc-error','Cut over stopped: '+cv.error+(/Continue the cutover|Choose Roll back the move/.test(cv.error)?'':' Fix it and choose Continue the cutover: done steps are skipped.')));
         if(!o.noFix&&o.agent){var fx=lcFix(o.agent,cv.job),b=el('button','primary-button',fx.text);b.type='button';b.setAttribute('data-lc-fix',fx.id);b.addEventListener('click',fx.go);var row=el('div','about-actions');row.appendChild(b);now.appendChild(row);}
       }
       box.appendChild(now);
@@ -36855,7 +36877,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     keep();
     asPaneRender(shown);
     asPaneHead(shown);
-    sdFixesRender(rows);sdServersRender(rows);
+    sdFixesRender(rows);sdServersRender(rows,asFiltering()?shown:null);
     var empty=byId('asEmpty');
     empty.textContent='';
     if(!rows.length){empty.appendChild(emptyState('Nothing to show yet','Start a migration, or read VMware, Hyper-V, Nutanix, Proxmox, Scale HyperCore or KVM in Discovery to list its VMs here.',[{label:'Start in New migration',primary:true,id:'asEmptyWizard',run:function(){nwStartWith('');}},{label:'Read a virtualization platform in Discovery',run:function(){showTool('environment');}}]));}
@@ -38465,13 +38487,13 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       vmArr(vmInventory.vms).slice(0,120).forEach(function(vm){
         push('Discovered Servers & VMs',vm.name||vm.id,[vm.guestOsRunning||vm.guestOs||'',vm.ipAddress||'',vm.powerState||''].filter(Boolean).join(' \u00b7 '),'Open VM','movevm','vm '+(vm.guestHostName||''),function(){
           showTool('environment');
-          if(typeof vmDrawerOpen==='function'){vmDrawerOpen({kind:'vm',id:vm.id});}
+          vmOpenDrawer({kind:'vm',id:vm.id},{focus:false,name:vm.name});
         });
       });
       vmArr(vmInventory.hosts).slice(0,60).forEach(function(h){
         push('Discovered Servers & VMs',h.name||h.id,[h.model||'',h.managementIp||'',h.cluster||''].filter(Boolean).join(' \u00b7 '),'Open host','discover','host esxi hyperv',function(){
           showTool('environment');
-          if(typeof vmDrawerOpen==='function'){vmDrawerOpen({kind:'host',id:h.id});}
+          vmOpenDrawer({kind:'host',key:vmKey(h.datacenter,h.name)},{focus:false});
         });
       });
     }
@@ -38688,10 +38710,10 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(r.kind==='job'){showTool('replicate');rpOpenJob(r.agent+'|'+r.job);var d=byId('rpDetails');if(d.scrollIntoView){d.scrollIntoView({block:'nearest'});}}
     else if(r.kind==='agent'){showTool('replicate');if(r.state==='agent'){openRpEditor(r.agent);}}
     else if(r.kind==='plan'){mpSelected=r.plan;showTool('plans');}
-    else if(r.kind==='move'){showTool('movevms');vmObjTab['vm-move']='move';vmOpenDrawer({kind:'vm',id:r.vm},{focus:false});}
+    else if(r.kind==='move'){showTool('movevms');vmObjTab['vm-move']='move';vmOpenDrawer({kind:'vm',id:r.vm},{focus:false,name:r.name});}
     else if(r.kind==='task'){var which=r.key.slice(5).replace(/^past:([a-z]+):.*$/,'$1');if(which==='restore'){restoreShowChooser=r.stateText==='Ready to start'||r.key.indexOf('task:past:')===0;if(latestState){renderRestore(latestState);}switchTab('restore');if(typeof openRestoreFrom==='function'){openRestoreFrom(false);}}else if(which==='servermove'){switchTab('restore');if(typeof openRestoreFrom==='function'){openRestoreFrom(true);}}else if(which==='diskcopy'){showTool('diskcopy');}else if(which==='sql'||which.indexOf('sql:')===0){showTool('sqlmove');asShowPlanCard('data-sq-plan',which.slice(4),function(id){var dbs=vmArr((sqPlanById(id)||{}).databases),d=dbs.filter(function(x){return x.error||sqMissed(x);})[0]||dbs[0];if(d){sqPaneKey=id+'|'+d.name;sqPaneRender();}});}else if(which==='dc'||which.indexOf('dc:')===0){showTool('dcmove');asShowPlanCard('data-dc-plan',which.slice(3));}else if(which.indexOf('files|')===0){ff.pick=place.pick.ff=which.slice(6);ff.filter='all';placeSave();showTool('files');ffRender();if(ffJob(ff.pick)){ffPaneRender();}}else{if(which==='convert'){cvOpenRow(r.stateText==='Ready to start'||r.key.indexOf('task:past:')===0);}showTool(which==='shares'?'shares':'convert');}
       if(r.key.indexOf('task:past:')===0){asRerun={task:which,key:r.key};}}
-    else{showTool('environment');vmOpenDrawer({kind:'vm',id:r.vm},{focus:false});}
+    else{showTool('environment');vmOpenDrawer({kind:'vm',id:r.vm},{focus:false,name:r.name});}
   }
   // Open goes to the plan of the row, not to the one shown last (rule 600).
   // Its page may still be loading, so the card is waited for a while.

@@ -4402,6 +4402,16 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   await f.page.locator('#hbVerifyStop').click();assert.equal(vmwareCalls(f,'hvbuild/verifystop').length,1);
   assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Build Hyper-V hosts: a press is not lost to an answer that redraws the editor, nor to a request that is still answered (rule 674)',async()=>{const f=await fixture(browser);try{
+  const p=f.page;await vmwareConnected(f);await goTool(f,'hvbuild');await p.locator('#hbGuideView').click();await p.locator('#hbModeJoin').click();await p.locator('#hbExistingName').fill('HVCLU01');
+  const asked=()=>vmwareCalls(f,'hvbuild/readexisting').length,box=await p.locator('#hbReadExisting').boundingBox();
+  await p.mouse.move(box.x+box.width/2,box.y+box.height/2);await p.mouse.down();
+  await p.evaluate(()=>{window.hbWas=document.querySelector('#hbReadExisting');document.querySelector('#hbUseVmware').dispatchEvent(new Event('change'));});
+  assert(await p.evaluate(()=>window.hbWas===document.querySelector('#hbReadExisting')),'the button under the pointer stays');
+  await p.mouse.up();for(let i=0;i<50&&!asked();i++){await p.waitForTimeout(100);}assert.equal(asked(),1,'the press counts');
+  await p.waitForFunction(()=>window.hbWas!==document.querySelector('#hbReadExisting'));
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('Build Hyper-V hosts: join an existing cluster, read a node, fill in its choices and keep what the operator changed',async()=>{const f=await fixture(browser);try{
   await vmwareConnected(f);await goTool(f,'hvbuild');await f.page.locator('#hbGuideView').click();await f.page.locator('#hbModeCluster').click();await f.page.locator('#hbUseVmware').check();
   await f.page.locator('#hbModeJoin').click();await f.page.locator('#hbUseVmware').check();await f.page.locator('#hbReuseYes').check();await f.page.locator('#hbExistingName').fill('HVCLU01');
@@ -12033,6 +12043,25 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForSelector('#asPane [data-as-notback="r7"]',{timeout:15000});assert(!/may be down|are off/.test(await f.page.locator('#asRows tr').textContent()));
   await layoutAt(f,'Moved VM without a plan');assert.deepEqual(f.errors,[]);
  }finally{await f.close();}});
+ await check('Open VM never leaves another VM\'s page open, Jobs by server follows the filter, and Compare hides an old connection error (rule 675)',async()=>{const f=await fixture(browser);try{
+  const p=f.page;await vmwareConnected(f);
+  const row=o=>Object.assign({kind:'vm',method:'Not configured',detail:'HV01',state:'notconfigured',stateText:'Not configured',percent:-1,lagSeconds:-1,actions:[]},o);
+  f.servers.rows=[row({key:'vm:moved-r7',name:'DESK07',method:'Already moved',state:'cutover',stateText:'Cut over'}),row({key:'vm:a',name:'APP09',vm:'none'}),row({key:'vm:b',name:'DB04',vm:'none'})];f.servers.summary={total:3,states:{},scheduled:0,methods:{}};
+  // Another VM's page is open first.
+  const id=await p.evaluate(()=>{const r=document.querySelector('#vmTableBody tr.vm-row');r.click();return r.getAttribute('data-vm-id');});assert(id);assert.equal(await p.locator('#vmDetail').count(),1);
+  await goTool(f,'servers');await p.waitForFunction(()=>document.querySelectorAll('#asRows tr[data-dp-id]').length===3);await asPick(f,'vm:moved-r7');
+  await viaTask(f,'[data-as-open="vm:moved-r7"]');
+  await p.waitForFunction(()=>/DESK07 is not in the last read of/.test(document.body.innerText));assert.equal(await p.locator('#vmDetail').count(),0,'no page of another VM');
+  // Jobs shown by server.
+  await goTool(f,'servers');await p.locator('#sdViewSwitch [data-sd-mode="servers"]').click();const names=()=>p.locator('#sdSrvRows tr').count();
+  assert.equal(await names(),3);await p.locator('#asSearch').fill('db04');assert.equal(await names(),1);await p.locator('#asSearch').fill('');assert.equal(await names(),3);
+  await p.locator('#sdViewSwitch [data-sd-mode="jobs"]').click();
+  // Compare needs no connection.
+  Object.assign(f.state.vmware,{running:false,status:'connectfailed',message:'Connecting to HV05 failed: WinRM cannot complete the operation.'});
+  await goTool(f,'environment');await p.waitForFunction(()=>/WinRM/.test(document.querySelector('#vmwareMessage').textContent));
+  await goTool(f,'compare');assert(await p.locator('#vmwareMessage').isHidden());
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('A cutover that syncs first says the old VM still runs, and a sync that failed part way shows no usable copy (rule 653)',async()=>{const f=await fixture(browser);try{
   f.plans.plans=[];
   const row={key:'vm:p1-r8',kind:'plan',plan:'p1',planName:'Wave 1',vm:'vm-8',seeded:true,method:'Hyper-V',name:'DESK08',detail:'HV01',state:'cutting',stateText:'Cutting over',percent:40,lagSeconds:-1,actions:[],live:{cutover:true,phase:'sync',percent:40,bytesRead:1048576,bytesPerSecond:1048576,secondsLeft:20,elapsed:30,stagePercent:-1}};
@@ -14716,6 +14745,10 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   const asks=()=>p.evaluate(()=>{const e=new Event('beforeunload',{cancelable:true});window.dispatchEvent(e);return e.defaultPrevented;});
   job.timedCutover={agent:'ag1',job:'jobA',at:new Date(Date.now()+6e5).toISOString(),set:iso(0)};await p.waitForFunction(()=>/Cutover /.test(document.querySelector('#rpRows .rp-job-row').textContent),null,{timeout:15000});
   assert.equal(await asks(),true,'asks before a cutover ten minutes away');
+  // A paused job whose cutover runs does not ask for Resume: the cutover resumes it (rule 675).
+  delete job.timedCutover;plan.paused=true;await p.waitForFunction(()=>/Choose Resume to continue/.test(document.querySelector('#rpDetails').textContent)&&!document.querySelector('#rpPause').classList.contains('hidden'),null,{timeout:15000});
+  Object.assign(cut,{running:true,error:'',finished:''});
+  await p.waitForFunction(()=>!/Choose Resume to continue/.test(document.querySelector('#rpDetails').textContent)&&document.querySelector('#rpPause').classList.contains('hidden'),null,{timeout:15000});
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('A cutover whose old server was seen started again leads to the roll back, and a target whose start was set back never reads as finished (rule 672)',async()=>{const f=await fixture(browser);try{
