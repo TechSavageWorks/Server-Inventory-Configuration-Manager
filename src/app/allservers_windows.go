@@ -144,6 +144,14 @@ func (a *application) asRows() ([]asRow, asSummary, *replConsole, *mbRunner) {
 	if fr := a.fileJobsRunner(); fr != nil {
 		in.Tasks = append(in.Tasks, ffOverviewRows(fr.View())...)
 	}
+	in.Cuts = append(in.Cuts, cut)
+	if targets := a.replTargets(); targets != nil {
+		for _, t := range targets.List() {
+			if t.Live.Reachable && !t.Live.NeedsKey && t.Live.Info != nil {
+				in.Cuts = append(in.Cuts, t.Live.Info.LiveCut)
+			}
+		}
+	}
 	rows, summary := asBuild(in)
 	asNoteCopiesEnded(rows, in.VolSync, cut)
 	asNotePassword(rows, in.VolSync, held)

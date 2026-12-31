@@ -1944,13 +1944,15 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
  }finally{await f.close();}});
  await check('A running round never hides what a cutover needs, and an agent nobody asked yet is being checked',async()=>{const f=await fixture(browser);try{
   const row=o=>Object.assign({kind:'job',method:'Agent replication',agent:'ag1',job:o.key,state:'syncing',stateText:'Syncing',percent:9,lagSeconds:60,wave:0,actions:[]},o);
-  f.servers.rows=[row({key:'job:ag1|j1',name:'FILES01',passwordFor:'EXAMPLE\\admin',reason:'The drive copies need the password again.'}),row({key:'job:ag1|j2',name:'FILES02',copiesEnded:true}),row({key:'job:ag1|j9',name:'FILES09',state:'cutover',stateText:'Cut over',percent:-1,restartReady:true,reason:'The target server is prepared.'}),row({key:'job:ag1|j3',name:'FILES03'}),
+  f.servers.rows=[row({key:'job:ag1|j1',name:'FILES01',passwordFor:'EXAMPLE\\admin',reason:'The drive copies need the password again.'}),row({key:'job:ag1|j2',name:'FILES02',copiesEnded:true}),row({key:'job:ag1|j9',name:'FILES09',state:'cutover',stateText:'Cut over',percent:-1,restartReady:true,reason:'The target server is prepared.'}),row({key:'job:ag1|j3',name:'FILES03'}),row({key:'job:ag1|j5',name:'FILES05',state:'failed',stateText:'Cutover stopped',percent:-1,lagSeconds:-1,reason:'The cutover stopped at: Final copy.'}),
    row({key:'job:ag2|j4',agent:'ag2',name:'FILES04',state:'checking',stateText:'Checking the agent',percent:-1,reason:'The application just started and is asking the agent.'})];
-  f.servers.summary={total:5,states:{syncing:3,checking:1,cutover:1},scheduled:0,methods:{}};
-  await goTool(f,'servers');await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr[data-dp-id]').length===5,null,{timeout:15000});
+  f.servers.summary={total:6,states:{syncing:3,checking:1,cutover:1,failed:1},scheduled:0,methods:{}};
+  await goTool(f,'servers');await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr[data-dp-id]').length===6,null,{timeout:15000});
   const cell=n=>f.page.locator('#asRows tr[data-dp-id]').filter({hasText:n});
   assert.equal(await cell('FILES01').locator('[data-as-needs]').textContent(),'Password needed');assert.equal(await cell('FILES01').locator('[role=progressbar]').count(),1,'the round is still shown');
   assert.equal(await cell('FILES02').locator('[data-as-needs]').textContent(),'Drive copies stopped');assert.equal(await cell('FILES03').locator('[data-as-needs]').count(),0);assert.match(await cell('FILES09').textContent(),/Restart target to finish/);
+  // Fault 379: a cutover that stopped on the target isn't cut over.
+  assert.match(await cell('FILES05').textContent(),/Cutover stopped/);assert.equal(await cell('FILES05').locator('.failed').count()>0,true);
   const box=await cell('FILES01').locator('[data-as-needs]').evaluate(n=>({cut:n.scrollWidth>n.clientWidth+1,inside:n.getBoundingClientRect().right<=n.closest('td').getBoundingClientRect().right+1}));assert.deepEqual(box,{cut:false,inside:true});
   const t4=await cell('FILES04').textContent();assert(/Checking the agent/.test(t4)&&!/not answering/i.test(t4),t4);
   await f.page.screenshot({path:out+'/jobs-needs-during-round.png'});
@@ -15972,7 +15974,7 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await read({answering:true,computer:'OLDSRV',powerReady:false,review:'old',settled:true});
   assert(await $('lmAsk').isHidden());assert.equal(await marked(),'');assert(!/questions above/.test(await $('lmStatus').textContent()));assert(await $('lmRollback').isEnabled());
   if(process.env.SIMM_LM_SHOT){await $('lmDialog').screenshot({path:process.env.SIMM_LM_SHOT+'-settled.png'});}
-  await $('lmRollback').click();await $('cfmDialogGo').click();for(let i=0;i<100&&!calls.some(c=>c.action==='rollback');i++){await p.waitForTimeout(20);}
+  await $('lmRollback').click();assert.match(await p.locator('#cfmDialog').textContent(),/never started as the moved server, so it can stay on/);assert(!/Keep the replacement isolated/.test(await p.locator('#cfmDialog').textContent()));await $('cfmDialogGo').click();for(let i=0;i<100&&!calls.some(c=>c.action==='rollback');i++){await p.waitForTimeout(20);}
   // The preparation is gone after it, and the questions about the replacement don't come back.
   await p.waitForSelector('#lmCheck:enabled');await read({});assert(await $('lmNever').isVisible());assert(await $('lmAsk').isHidden());assert(await $('lmStartWarn').isHidden());assert(await $('lmIsolationBox').isHidden());
   assert.equal(calls.filter(c=>c.action==='rollback').length,1);assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);

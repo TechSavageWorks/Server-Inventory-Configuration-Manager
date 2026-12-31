@@ -2055,7 +2055,7 @@ func (a *replAgent) actionAs(caller, id, action, attempt string, finished time.T
 		job.status.RescanBegun, job.status.RescanID = false, "" // its checkpoints are from before the moved server ran
 		job.status.FinalCopyByTarget = false
 		job.status.Shutdown = nil
-		job.status.Message = "Rolled back. The job is paused. Verify the source services and keep the replacement offline. Resume to compare the copies before replicating again."
+		job.status.Message = "Rolled back. The job is paused. Verify the source services and make sure that the replacement does not run as the moved server. Resume to compare the copies before replicating again."
 		if err := a.saveLocked(); err != nil {
 			job.status, job.recovery, job.cutover, job.spec.CutoverAt, job.liveAttempt = oldStatus, oldRecovery, oldCut, oldAt, oldAttempt
 			job.shutdownRequested = oldShutdown

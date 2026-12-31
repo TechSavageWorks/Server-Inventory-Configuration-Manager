@@ -275,6 +275,8 @@ type asSummary struct {
 
 // asInput is everything the list is built from.
 type asInput struct {
+	// Cuts are the cutover records of this computer and the paired targets.
+	Cuts      []*lcView
 	Agents    []replAgentRow
 	Plans     []mbPlanView
 	Transfers []vmTransfer
@@ -1532,6 +1534,7 @@ func asBuild(in asInput) ([]asRow, asSummary) {
 		}
 		rows[i].Consoles = asConsolesFor(rows[i], in)
 	}
+	asNoteCutOpen(rows, in.Cuts)
 	rows = append(rows, planTaskRows(in.Tasks, in.Groups)...)
 	rows = append(rows, asPlannedTaskStubs(rows, in.Groups)...)
 	sort.SliceStable(rows, func(i, j int) bool {
@@ -2267,10 +2270,50 @@ func asNoteCopiesEnded(rows []asRow, plan *vsPlan, cut *lcView) {
 		case asFinished, asCutOver, asCuttingOver, asPaused, asUnreachable, asChecking, asTesting, asRolledBack:
 			continue
 		}
+		if r.StateText == asCutoverStopped {
+			continue
+		}
 		r.CopiesEnded = true
 		if r.Reason == "" {
 			r.Reason = "The drives had their last copy, so nothing copies them now. Start them again in the job's details; Cut over also copies them again."
 		}
+	}
+}
+
+// asNoteCutOpen corrects the rows of jobs whose old server had its final round
+// while the cutover on the target server is not finished: it still runs, or it
+// stopped on the way. Neither is "Cut over" (rule 684).
+func asNoteCutOpen(rows []asRow, cuts []*lcView) {
+	for i := range rows {
+		r := &rows[i]
+		if r.Kind != asKindJob || r.State != asCutOver {
+			continue
+		}
+		var cut *lcView
+		for _, c := range cuts {
+			if c != nil && c.Job == r.Job && (c.Agent == "" || c.Agent == r.Agent) && (cut == nil || c.Started.After(cut.Started)) {
+				cut = c
+			}
+		}
+		if cut == nil || cut.Done || !cut.RolledBack.IsZero() {
+			continue
+		}
+		if cut.Running {
+			r.State, r.StateText = asCuttingOver, asStateText[asCuttingOver]
+			r.Reason = "The old server sent its last changes. The target server still works on the cutover."
+			continue
+		}
+		if cut.Error == "" && cut.Paused == nil {
+			continue
+		}
+		at := ""
+		for _, s := range cut.Steps {
+			if s.State == "failed" {
+				at = " at: " + s.Title
+			}
+		}
+		r.State, r.StateText = asFailed, asCutoverStopped
+		r.Reason = strings.TrimSpace("The cutover stopped" + at + ". The old server's services stay stopped until you continue the cutover or roll it back in the job's details. " + cut.Error)
 	}
 }
 
@@ -2296,7 +2339,7 @@ func asNotePassword(rows []asRow, plan *vsPlan, held bool) {
 	}
 	for i := range rows {
 		r := &rows[i]
-		if r.Kind != asKindJob || r.Agent != plan.Agent || r.Job != plan.Job || r.State == asFinished || r.State == asCutOver || r.State == asCuttingOver || r.CopiesEnded {
+		if r.Kind != asKindJob || r.Agent != plan.Agent || r.Job != plan.Job || r.State == asFinished || r.State == asCutOver || r.State == asCuttingOver || r.StateText == asCutoverStopped || r.CopiesEnded {
 			continue
 		}
 		r.PasswordFor = strings.TrimSpace(plan.User)

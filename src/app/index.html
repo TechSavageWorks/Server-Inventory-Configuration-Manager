@@ -12521,7 +12521,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function rowTrack(r){
     var m={seeding:['current'],behind:['done','warn'],insync:['done','current'],syncing:['done','current'],paused:[r.lagSeconds>=0?'done':'current'],testing:['done','done','current'],cuttingover:['done','done',r.tested?'done':'skip','current'],cutover:['done','done',r.tested?'done':'skip','done',fixupStage(r.name)],rolledback:['done','done',r.tested?'done':'skip',asHalfRow(r)?'failed':'warn'],failed:[r.lagSeconds>=0?'done':'failed',r.lagSeconds>=0?'failed':'todo']}[r.state];
     if(asBackOpen(r)){m=m.slice(0,3).concat(['failed','todo']);}
-    if(r.state==='failed'&&r.kind==='plan'&&(r.seeded||r.lagSeconds>=0)&&(cutNotStarted(r.reason)||r.stateText==='Cutover stopped')){m=['done','done','todo','failed'];}
+    if(r.state==='failed'&&(r.kind==='job'?r.stateText==='Cutover stopped':r.kind==='plan'&&(r.seeded||r.lagSeconds>=0)&&(cutNotStarted(r.reason)||r.stateText==='Cutover stopped'))){m=['done','done','todo','failed'];}
     if(!m){return null;}m=m.slice();if(r.tested&&m.length>=2&&m[2]!=='current'&&m[2]!=='done'){m[2]='done';}
     return statusTrack(m,'');
   }
@@ -35550,6 +35550,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var never=!!(verified&&st.neverStarted&&!moved&&!live.runs&&!live.done&&!live.silent),settled=never&&!!st.settled;
     // The roll back removes the preparation, and with it what the target knew. What was shown before it still holds.
     if(never){lm.neverRan=true;}else if(lm.neverRan&&lm.sent==='rollback'&&old&&!live.runs){never=settled=true;}
+    lm.settled=settled;
     var reviewed=never||!!byId('lmWrites').value,isolated=settled||byId('lmIsolated').checked,canAct=verified&&reviewed&&!busy&&!st.restoring;
     var svc=old&&vmArr(st.services).length?vmArr(st.services).map(function(n){return n+' '+((st.serviceStates||{})[n]||'unknown');}).join(', '):'';
     rpcoRow(box,'1. Switch the replacement back',moved?'Replacement is running':old?'Original server answers':off?'Nothing answers, as expected until the original server is on':missing,moved?'check':old?'ok':'auto');
@@ -35598,7 +35599,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     byId(id).addEventListener('click',function(){
       var who=lm,review=lm.st&&lm.st.review,tell=action==='rollback'&&lm.untold;
       // Rule 672: the question closes when its step is no longer needed.
-      lm.askedId=id;cfmAsk({title:tell?'Finish the rollback?':title,text:[tell?'The target is told that the original server runs again. It releases the copy and starts its own Windows by default. Nothing changes on the original server.':detail,'Changes on the replacement will not be copied back.'],names:[lm.computer],button:tell?'Finish the rollback':button,force:true},function(){
+      lm.askedId=id;cfmAsk({title:tell?'Finish the rollback?':title,text:[tell?'The target is told that the original server runs again. It releases the copy and starts its own Windows by default. Nothing changes on the original server.':lm.settled?detail.replace('Keep the replacement isolated.','The replacement never started as the moved server, so it can stay on.'):detail,'Changes on the replacement will not be copied back.'],names:[lm.computer],button:tell?'Finish the rollback':button,force:true},function(){
         if(who!==lm){return;}
         if(lm.st&&review===lm.st.review&&!byId(id).disabled){lmCall(action);}else{lmChanged();}
       });lm.askedFn=cfmPending;
@@ -35609,7 +35610,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   lmConfirm('lmPower','power','Start the original server?','Keep the replacement isolated. Windows may start applications automatically.','Turn on');
   byId('lmPowerOffline').addEventListener('click',function(){
     var who=lm,review=lm.st&&lm.st.review;
-    cfmAsk({title:'Start the original server without its network?',text:['Its network adapters could not be connected again. It starts with them disconnected; connect them in vSphere once you are ready.','Keep the replacement isolated.'],names:[lm.computer],button:'Start without network',force:true},function(){
+    cfmAsk({title:'Start the original server without its network?',text:['Its network adapters could not be connected again. It starts with them disconnected; connect them in vSphere once you are ready.',lm.settled?'The replacement never started as the moved server, so it can stay on.':'Keep the replacement isolated.'],names:[lm.computer],button:'Start without network',force:true},function(){
       if(who!==lm){return;}
       if(lm.st&&review===lm.st.review&&!byId('lmPowerOffline').disabled){lm.noNetwork=true;lmCall('power');}else{lmChanged();}
     });

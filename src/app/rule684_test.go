@@ -134,3 +134,56 @@ func TestFailedCheckForgetsAnEarlierVerification(t *testing.T) {
 		t.Fatalf("checkpoint = %+v", s.Checkpoint)
 	}
 }
+
+// Fault 379: a cutover stopped before Prepare never changed the target, so
+// the roll back asks for no proof that it is off.
+func TestACutoverStoppedBeforePrepareIsKnown(t *testing.T) {
+	now := time.Date(2026, 12, 31, 3, 0, 0, 0, time.UTC)
+	for at, want := range map[string]bool{"cutover": true, "drives": true, "shutdown": true, "prepare": false} {
+		var r lcRunner
+		_ = r.Begin("a1", "j1", lcTestPlan(), now)
+		r.Run(&lcHoldFake{r: &r, at: at}, func(string) {}, func() time.Time { return now })
+		if v := r.View(); lcPrepareWaits(v) != want {
+			t.Fatalf("stopped in %s: %+v", at, v.Steps)
+		}
+	}
+	unsure := lcOffAlready("a1", "j1", lcTestPlan(), "", now).View
+	if lcPrepareWaits(nil) || lcPrepareWaits(&lcView{}) || lcPrepareWaits(&unsure) {
+		t.Fatal("nothing known counts as started")
+	}
+}
+
+// Fault 379: "Cut over" only once the target finished, in the row and the tile.
+func TestAStoppedCutoverIsNotCutOver(t *testing.T) {
+	now := time.Date(2026, 12, 31, 3, 0, 0, 0, time.UTC)
+	for name, c := range map[string]struct {
+		cut         *lcView
+		state, text string
+	}{
+		"stopped":     {&lcView{Agent: "a1", Job: "j1", Error: "You stopped it.", Steps: []lcStep{{ID: "drives", Title: "Final copy", State: "failed"}, {ID: "prepare"}}}, asFailed, asCutoverStopped},
+		"runs":        {&lcView{Agent: "a1", Job: "j1", Running: true}, asCuttingOver, "Cutting over"},
+		"done":        {&lcView{Agent: "a1", Job: "j1", Done: true}, asCutOver, "Cut over"},
+		"rolled back": {&lcView{Agent: "a1", Job: "j1", Error: "x", RolledBack: now}, asCutOver, "Cut over"},
+		"another job": {&lcView{Agent: "a1", Job: "j2", Error: "x"}, asCutOver, "Cut over"},
+		"no record":   {nil, asCutOver, "Cut over"},
+	} {
+		in := asInput{Now: now, Cuts: []*lcView{nil, c.cut}, Agents: []replAgentRow{{ID: "a1", Name: "OLDFS", Live: replAgentLive{Reachable: true, Jobs: []replJobView{{Spec: replJobSpec{ID: "j1", Name: "OLDFS"}, Status: replJobStatus{State: replStateCutDone}}}}}}}
+		rows, summary := asBuild(in)
+		if len(rows) != 1 || rows[0].State != c.state || rows[0].StateText != c.text || summary.States[c.state] != 1 || c.state != asCutOver && summary.States[asCutOver] != 0 {
+			t.Errorf("%s: %+v %v", name, rows, summary.States)
+		}
+		if name == "stopped" && (!strings.Contains(rows[0].Reason, "Final copy") || !strings.Contains(rows[0].Reason, "You stopped it.")) {
+			t.Error(rows[0].Reason)
+		}
+		asNoteCopiesEnded(rows, &vsPlan{Agent: "a1", Job: "j1"}, nil)
+		if name == "stopped" && rows[0].CopiesEnded {
+			t.Error("the stopped cutover is what the row says")
+		}
+	}
+	later := &lcView{Agent: "a1", Job: "j1", Done: true, Started: now}
+	rows := []asRow{{Kind: asKindJob, Agent: "a1", Job: "j1", State: asCutOver}}
+	asNoteCutOpen(rows, []*lcView{later, {Agent: "a1", Job: "j1", Error: "x", Started: now.Add(-time.Hour)}})
+	if rows[0].State != asCutOver {
+		t.Fatal("an older record counted")
+	}
+}
