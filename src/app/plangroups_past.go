@@ -36,6 +36,8 @@ type planPastTask struct {
 	// History and Check are the row's own (asRow).
 	History string `json:"history,omitempty"`
 	Check   string `json:"check,omitempty"`
+	// Disk is what was chosen for a disk conversion that never ran.
+	Disk *planDiskPick `json:"disk,omitempty"`
 }
 
 // rowKey is the past run's own key in Jobs and in Members.
@@ -45,7 +47,7 @@ func (p planPastTask) rowKey() string {
 
 func (p planPastTask) row(key string) asRow {
 	return asRow{Key: key, Kind: asKindTask, Method: p.Method, Name: p.Name, Detail: p.Detail, State: p.State, StateText: p.Text,
-		Reason: p.Reason, Percent: -1, LagSeconds: -1, Actions: []string{}, LastSync: p.Ended, History: p.History, Check: p.Check}
+		Reason: p.Reason, Percent: -1, LagSeconds: -1, Actions: []string{}, LastSync: p.Ended, History: p.History, Check: p.Check, DiskPick: p.Disk}
 }
 
 // planTaskEarlier reports whether a finished run ended before the task was
@@ -155,9 +157,9 @@ func (s *planGroupStore) startTaskLocked(key, planID string) {
 			}
 		}
 		if !kept && plan != planID {
-			only := planGroupFile{Groups: s.data.Groups, Members: map[string]string{key: plan}}
+			only := planGroupFile{Groups: s.data.Groups, Members: map[string]string{key: plan}, Disk: s.data.Disk}
 			for _, r := range asPlannedTaskStubs(nil, only) {
-				p := planPastTask{Key: key, Since: s.data.Since[key], Method: r.Method, Name: r.Name, Detail: r.Detail, State: r.State, Text: r.StateText, Reason: r.Reason}
+				p := planPastTask{Key: key, Since: s.data.Since[key], Method: r.Method, Name: r.Name, Detail: r.Detail, State: r.State, Text: r.StateText, Reason: r.Reason, Disk: r.DiskPick}
 				s.data.Past = append(s.data.Past, p)
 				s.data.Members[p.rowKey()] = plan
 			}

@@ -253,6 +253,12 @@ func (a *application) handleServers(response http.ResponseWriter, request *http.
 	}
 	if input.Action == asActCreateJob {
 		t := &input.Template
+		if targets := a.replTargets(); targets != nil {
+			if err := t.useTarget(targets.Record); err != nil {
+				fail(http.StatusBadRequest, err.Error())
+				return
+			}
+		}
 		t.Receiver.Address, t.Receiver.Thumbprint, t.Receiver.Code = strings.TrimSpace(t.Receiver.Address), strings.ToUpper(strings.NewReplacer(" ", "", ":", "").Replace(t.Receiver.Thumbprint)), strings.TrimSpace(t.Receiver.Code)
 		if !t.Local && (t.Receiver.Address == "" || t.Receiver.Thumbprint == "" || len(strings.NewReplacer("-", "", " ", "").Replace(t.Receiver.Code)) != 20) {
 			fail(http.StatusBadRequest, "Type the receiver's address, certificate thumbprint and 20-character pairing code (or find it on the network).")
@@ -537,15 +543,12 @@ func (a *application) asTasksLocked(now time.Time) []asRow {
 	sm := a.serverMove
 	if sm.status == "picking" {
 		// The old server answered; nothing is copied yet (rule 555).
-		if row, ok := asTaskRow("servermove", "Move a server live", sm.old, "Pick what to move", false, false, true, sm.message, -1, 0, sm.discoveredAt, now); ok {
+		if row, ok := asTaskRow("servermove", "Move a server live", sm.old, smPickText(smWantedText(sm.new, sm.newIsHere, sm.wanted, sm.wantedHere)), false, false, true, sm.message, -1, 0, sm.discoveredAt, now); ok {
 			row.StateText, row.NoResult = "Pick what to move", true
 			out = append(out, row)
 		}
 	} else if a.serverMoveBusyLocked() || (sm.old != "" && (!sm.readAt.IsZero() || sm.status == "failed")) {
-		to := "This server"
-		if !sm.newIsHere && sm.new != "" {
-			to = sm.new
-		}
+		to := smWantedText(sm.new, sm.newIsHere, sm.wanted, sm.wantedHere)
 		name := sm.old
 		if name == "" {
 			name = "Server roles"
@@ -714,6 +717,15 @@ func (a *application) asPlanTasks() []asRow {
 // handlePlanGroupAction adds non-plan rows (jobs, agents, moves, tasks, VMs)
 // to a plan, makes a replication plan or deletes one (rule 207). It changes
 // only plan membership: no job, receiver or migration plan is touched.
+func asHasKey(keys []string, key string) bool {
+	for _, k := range keys {
+		if k == key {
+			return true
+		}
+	}
+	return false
+}
+
 func (a *application) handlePlanGroupAction(response http.ResponseWriter, input asBulkRequest) {
 	fail := func(status int, message string) {
 		writeJSON(response, status, map[string]any{"ok": false, "error": message})
@@ -784,6 +796,9 @@ func (a *application) handlePlanGroupAction(response http.ResponseWriter, input 
 		}
 		if input.Fresh {
 			store.StartTasks(members, g.ID)
+			if asHasKey(members, "task:convert") {
+				store.PickDisk(input.Disk)
+			}
 		}
 		n, err := store.Assign(members, g.ID)
 		if err != nil {
@@ -804,6 +819,9 @@ func (a *application) handlePlanGroupAction(response http.ResponseWriter, input 
 		}
 		if input.Fresh {
 			store.StartTasks(members, input.Plan)
+			if asHasKey(members, "task:convert") {
+				store.PickDisk(input.Disk)
+			}
 		}
 		n, err := store.Assign(members, input.Plan)
 		if err != nil {

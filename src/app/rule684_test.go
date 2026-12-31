@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -250,6 +251,107 @@ func TestDeleteDuringACopyDeletesTheJob(t *testing.T) {
 		go func() { time.Sleep(100 * time.Millisecond); close(platform.gate) }()
 		if err := agent.Action(view.Spec.ID, "delete"); err != nil || len(agent.Jobs()) != 0 {
 			t.Fatalf("%v %+v", err, agent.Jobs())
+		}
+	}
+}
+
+// New migration names a paired Hyper-V host by its ID; the application adds
+// the thumbprint and the pairing code (fault 385).
+func TestAJobTemplateUsesThePairedHost(t *testing.T) {
+	console := &replTargetConsole{targets: []*replTargetRecord{
+		{ID: "t1", Name: "HV-BIRCH", Address: "192.0.2.60:44380", Thumbprint: "AB", code: "K7QMZ-2RT4X-9WBNP-H3VDA"},
+		{ID: "t2", Name: "HV-ELM", Address: "192.0.2.61:44380"},
+	}}
+	one := asJobTemplate{Target: "t1", Receiver: replReceiverLink{Code: "from the page"}}
+	if err := one.useTarget(console.Record); err != nil || one.Receiver.Address != "192.0.2.60:44380" || one.Receiver.Thumbprint != "AB" || one.Receiver.Code != "K7QMZ-2RT4X-9WBNP-H3VDA" {
+		t.Fatalf("%v %+v", err, one.Receiver)
+	}
+	other := asJobTemplate{Target: "t1", Receiver: replReceiverLink{Address: "198.51.100.60:44380"}}
+	if err := other.useTarget(console.Record); err != nil || other.Receiver.Address != "198.51.100.60:44380" {
+		t.Fatalf("%v %+v", err, other.Receiver)
+	}
+	for id, want := range map[string]string{"gone": "no longer in the list", "t2": "HV-ELM could not be read"} {
+		bad := asJobTemplate{Target: id}
+		if err := bad.useTarget(console.Record); err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("%s: %v", id, err)
+		}
+	}
+	plain := asJobTemplate{Receiver: replReceiverLink{Code: "typed"}}
+	if err := plain.useTarget(console.Record); err != nil || plain.Receiver.Code != "typed" {
+		t.Fatalf("%v %+v", err, plain.Receiver)
+	}
+}
+
+// The file chosen for a conversion names its row until it runs, also after
+// the application was opened again, and a finished one counts (fault 384).
+func TestAChosenDiskImageNamesItsRow(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "plan-groups.json")
+	s := newPlanGroupStore(path)
+	put := func(name string, pick *planDiskPick) planGroup {
+		g, err := s.Create(name, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.StartTasks([]string{"task:convert"}, g.ID)
+		s.PickDisk(pick)
+		if _, err := s.Assign([]string{"task:convert"}, g.ID); err != nil {
+			t.Fatal(err)
+		}
+		return g
+	}
+	first := put("First", &planDiskPick{Source: ` D:\Exports\oak.vmdk `, Target: `E:\Converted\oak.vhdx`, Format: "vhdx", Verify: true})
+	s = newPlanGroupStore(path)
+	rows := asPlannedTaskStubs(nil, s.Snapshot())
+	if len(rows) != 1 || rows[0].Name != "oak.vmdk" || rows[0].Detail != `To E:\Converted\oak.vhdx` || rows[0].DiskPick == nil || rows[0].DiskPick.Source != `D:\Exports\oak.vmdk` {
+		t.Fatalf("%+v", rows)
+	}
+	// A second plan without a file: the first keeps its own.
+	put("Second", &planDiskPick{})
+	snap := s.Snapshot()
+	past := planTaskRows(nil, snap)
+	if len(past) != 1 || past[0].Name != "oak.vmdk" || past[0].DiskPick == nil {
+		t.Fatalf("%+v", past)
+	}
+	if rows = asPlannedTaskStubs(past, snap); len(rows) != 1 || rows[0].Name != "Disk image conversion" || rows[0].DiskPick != nil {
+		t.Fatalf("%+v", rows)
+	}
+	past[0].State = asFinished
+	for _, g := range asApplyGroups(past, nil, snap) {
+		if g.ID == first.ID && (g.Done != 1 || g.Count != 1) {
+			t.Fatalf("%+v", g)
+		}
+	}
+}
+
+// A role move set up for another server never goes onto this computer by a
+// default, and Jobs never calls an unknown new server "This server" (386).
+func TestARoleMoveKeepsItsNewServer(t *testing.T) {
+	for _, c := range []struct {
+		new        string
+		here       bool
+		wanted     string
+		wantedHere bool
+		want       string
+	}{
+		{"", false, "", false, "New server not chosen yet"}, {"", false, "WEB-ASH", false, "WEB-ASH"}, {"", false, "", true, "This server"},
+		{"ADMIN-A", true, "", false, "This server"}, {"WEB-ELM", false, "WEB-ASH", false, "WEB-ELM"}, {"WEB-ELM", false, "", true, "WEB-ELM"},
+	} {
+		if got := smWantedText(c.new, c.here, c.wanted, c.wantedHere); got != c.want {
+			t.Fatalf("%+v: %s", c, got)
+		}
+	}
+	if text := smHereRefusal("WEB-OAK", "WEB-ASH", "web-oak", "ADMIN-A", true, false); !strings.Contains(text, "set up for WEB-ASH, not for this computer (ADMIN-A)") {
+		t.Fatal(text)
+	}
+	for _, text := range []string{
+		smHereRefusal("WEB-OAK", "WEB-ASH", "WEB-OAK", "ADMIN-A", true, true),
+		smHereRefusal("WEB-OAK", "WEB-ASH", "WEB-OAK", "ADMIN-A", false, false),
+		smHereRefusal("WEB-OAK", "", "WEB-OAK", "ADMIN-A", true, false),
+		smHereRefusal("WEB-OAK", "ADMIN-A", "WEB-OAK", "ADMIN-A", true, false),
+		smHereRefusal("WEB-OAK", "WEB-ASH", "WEB-ELM", "ADMIN-A", true, false),
+	} {
+		if text != "" {
+			t.Fatal(text)
 		}
 	}
 }

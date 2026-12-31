@@ -118,6 +118,9 @@ type asRow struct {
 	Method        string           `json:"method"`
 	Name          string           `json:"name"`
 	Detail        string           `json:"detail,omitempty"`
+	// DiskPick is what New migration chose for a disk conversion that has
+	// not run yet; the Convert page fills its fields from it.
+	DiskPick *planDiskPick `json:"diskPick,omitempty"`
 	// Roles are the server's SQL Server and domain controller roles
 	// (rcRolesFor: set by hand, found by the SQL Server and DC check, else
 	// its name), shown beside its name; RoleWhy says how they were found.
@@ -1616,9 +1619,12 @@ func (s *asWaveStore) Set(keys []string, wave int) error {
 type asJobTemplate struct {
 	// Local sends every job to this computer's receiver (started and
 	// paired here, in Folder); otherwise to Receiver.
-	Local                bool                `json:"local"`
-	Folder               string              `json:"folder"`
-	Receiver             replReceiverLink    `json:"receiver"`
+	Local    bool             `json:"local"`
+	Folder   string           `json:"folder"`
+	Receiver replReceiverLink `json:"receiver"`
+	// Target is a paired target of this console: its kept thumbprint and
+	// pairing code are used, so the page never holds them (rule 684).
+	Target               string              `json:"target,omitempty"`
 	IntervalMinutes      int                 `json:"intervalMinutes"`
 	RPOMinutes           int                 `json:"rpoMinutes"`
 	Throttle             vmThrottleSchedule  `json:"throttle"`
@@ -1630,6 +1636,27 @@ type asJobTemplate struct {
 	ServicesByAgent      map[string][]string `json:"servicesByAgent,omitempty"`
 	ShutdownAfterCutover bool                `json:"shutdownAfterCutover"`
 	FullReadAtCutover    bool                `json:"fullReadAtCutover"`
+}
+
+// useTarget fills the receiver from the paired target the template names.
+// An address the check found (another network of the same host) is kept.
+func (t *asJobTemplate) useTarget(record func(string) (replTargetRecord, bool)) error {
+	id := strings.TrimSpace(t.Target)
+	if t.Local || id == "" {
+		return nil
+	}
+	rec, ok := record(id)
+	if !ok {
+		return errors.New("That host is no longer in the list of targets. Choose it again in Where.")
+	}
+	if rec.code == "" {
+		return errors.New("The pairing with " + rec.Name + " could not be read. Set the host up again in Where.")
+	}
+	if strings.TrimSpace(t.Receiver.Address) == "" {
+		t.Receiver.Address = rec.Address
+	}
+	t.Receiver.Thumbprint, t.Receiver.Code = rec.Thumbprint, rec.code
+	return nil
 }
 
 type asBulkRequest struct {
@@ -1648,6 +1675,8 @@ type asBulkRequest struct {
 	// Fresh comes from New migration: a one-off task in Keys starts anew in
 	// this plan, and its last run stays with the plan that had it (rule 512).
 	Fresh bool `json:"fresh"`
+	// Disk is the disk image chosen in New migration, for task:convert.
+	Disk *planDiskPick `json:"disk,omitempty"`
 }
 
 type asBulkResult struct {
