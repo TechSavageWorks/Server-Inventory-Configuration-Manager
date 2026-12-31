@@ -119,6 +119,8 @@ type lmWin struct {
 	stopBox                    *ui.Box
 	askBox, startWarnBox       *ui.Box
 	liveSig                    string
+	// neverRan: the target said that it never started as the moved server.
+	neverRan                   bool
 	steps                      *ui.Box
 	startWarn                  *ui.Label
 	status                     *ui.Label
@@ -289,7 +291,7 @@ func (w *lmWin) liveNow() lmLive {
 		}
 	}
 	v.telling = r.lmTold[w.agent+"|"+w.job].After(r.Now())
-	v.sig = fmt.Sprint(v.runs, v.done, v.silent, v.telling, v.untold)
+	v.sig = fmt.Sprint(v.runs, v.done, v.silent, v.telling, v.untold, lcRestarts(v.cv))
 	if v.stop != nil {
 		v.sig += fmt.Sprint(*v.stop)
 	}
@@ -548,7 +550,11 @@ func (w *lmWin) draw() {
 	w.stopBox.Hidden = live.stop == nil
 	if v := live.stop; v != nil {
 		if v.Go {
-			w.stopBox.Children = append(w.stopBox.Children, rdyText("The cutover still runs and restarts the target as the moved server when it is ready.", ui.ToneText),
+			say := "The cutover still runs and prepares the target to start as the moved server."
+			if lcRestarts(live.cv) {
+				say = "The cutover still runs and restarts the target as the moved server when it is ready."
+			}
+			w.stopBox.Children = append(w.stopBox.Children, rdyText(say, ui.ToneText),
 				ui.HBox(8, w.r.lcStopButton(w.agent, live.cv, v)))
 		}
 		w.stopBox.Children = append(w.stopBox.Children, lcStopNote(v))
@@ -588,6 +594,13 @@ func (w *lmWin) draw() {
 	// over or finished may be the moved server by now (rule 447).
 	never := verified && st.NeverStarted && !moved && !live.runs && !live.done && !live.silent
 	settled := never && st.Settled
+	// The roll back removes the preparation, and with it what the target
+	// knew. What was shown before it still holds.
+	if never {
+		w.neverRan = true
+	} else if w.neverRan && w.sent == "rollback" && old && !live.runs {
+		never, settled = true, true
+	}
 	reviewed := never || w.writes.Value != ""
 	isolated := settled || w.isolated.Checked
 	canAct := verified && reviewed && !busy && !st.Restoring

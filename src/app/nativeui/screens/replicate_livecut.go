@@ -780,7 +780,7 @@ func (r *Replicate) lcTimeline(cv *LcView, o lcOpts) ui.Widget {
 		} else if run.State == "failed" && rolled {
 			nb.Children = append(nb.Children, lcNote("Rolled back "+FmtWhen(cv.RolledBack, now, false)+": the old server runs again. The next Cut over runs every step from the start."))
 		} else if run.State == "failed" && cv.Error != "" && !cv.Running {
-			msg := "Cut over stopped: " + cv.Error
+			msg := "Cut over stopped: " + lcEnded(cv.Error)
 			if !strings.Contains(cv.Error, "Continue the cutover") && !strings.Contains(cv.Error, "Choose Roll back the move") {
 				msg += " Fix it and choose Continue the cutover: done steps are skipped."
 			}
@@ -800,7 +800,7 @@ func (r *Replicate) lcTimeline(cv *LcView, o lcOpts) ui.Widget {
 		pf.StyleFn = lcNowStyle("done")
 		box.Children = append(box.Children, pf)
 	} else if cv.Error != "" && !cv.Running {
-		box.Children = append(box.Children, lcBad("Cut over stopped: "+cv.Error))
+		box.Children = append(box.Children, lcBad("Cut over stopped: "+lcEnded(cv.Error)))
 		if !o.NoFix && o.Agent != "" {
 			box.Children = append(box.Children, r.lcFixButton(o.Agent, cv.Job))
 		}

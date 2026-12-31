@@ -233,7 +233,14 @@ func (r *Replicate) lcStopPart(agent string, cv *LcView) *lcStopView {
 	case remote && !t.Live.Reachable:
 		v.Text = who + " does not answer now. It may be restarting as the moved server."
 	default:
-		v.Text = "Ends it before " + who + " restarts. You can continue or roll back afterwards."
+		if who == "This computer" {
+			who = "this computer"
+		}
+		what := " is set to start as the moved server"
+		if lcRestarts(cv) {
+			what = " restarts"
+		}
+		v.Text = "Ends it before " + who + what + ". You can continue or roll back afterwards."
 	}
 	return v
 }
@@ -297,4 +304,26 @@ func lcStopNote(v *lcStopView) ui.Widget {
 		return rdyText(v.Text, ui.ToneBad)
 	}
 	return formHelp(v.Text)
+}
+
+// lcRestarts is lcRestarts: without a restart step a person restarts the
+// target later.
+func lcRestarts(cv *LcView) bool {
+	if cv != nil {
+		for _, x := range cv.Steps {
+			if x.ID == "restart" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// lcEnded is lcEnded: a reason ends as a sentence before the next one.
+func lcEnded(t string) string {
+	t = strings.TrimSpace(t)
+	if t != "" && !strings.ContainsAny(t[len(t)-1:], ".!?:") {
+		t += "."
+	}
+	return t
 }

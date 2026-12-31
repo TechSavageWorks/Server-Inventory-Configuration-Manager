@@ -258,6 +258,33 @@ func TestRollbackQuestionClosesWithItsStep(t *testing.T) {
 	if !strings.HasPrefix(w.startWarn.Text, "The replacement has not restarted since the cutover. Do not restart it") {
 		t.Error(w.startWarn.Text)
 	}
+	// The preparation is gone after the roll back: the questions about the
+	// replacement don't come back.
+	w.st.NeverStarted, w.st.Settled, w.st.JobState, w.sent = false, false, "paused", "rollback"
+	w.draw()
+	if !w.askBox.Hidden || !w.isoBox.Base().Hidden || !w.startWarnBox.Hidden {
+		t.Error("questions about the replacement came back", w.askBox.Hidden, w.isoBox.Base().Hidden, w.startWarnBox.Hidden)
+	}
+}
+
+// What Stop the cutover ends depends on who restarts the target, and a
+// reason ends as a sentence.
+func TestStopNamesWhatItEnds(t *testing.T) {
+	r, _, _, _ := newRpTest(t)
+	cv := &LcView{Running: true, Job: "j1", Steps: []LcStep{{ID: "prepare", State: "running"}}}
+	cutOnTarget(t, r, cv, "stop-cutover")
+	if v := r.lcStopPart("a1", cv); v == nil || !strings.Contains(v.Text, " is set to start as the moved server. You can continue") || strings.Contains(v.Text, "before This computer") {
+		t.Errorf("%+v", v)
+	}
+	cv.Steps = append(cv.Steps, LcStep{ID: "restart"})
+	if v := r.lcStopPart("a1", cv); v == nil || !strings.Contains(v.Text, " restarts. You can continue") {
+		t.Errorf("%+v", v)
+	}
+	for in, want := range map[string]string{"": "", " it ended ": "it ended.", "Done.": "Done.", "Why?": "Why?"} {
+		if got := lcEnded(in); got != want {
+			t.Errorf("%q: %q", in, got)
+		}
+	}
 }
 
 // Finish the move says no answer in plain words (fault 334), and the Restart
