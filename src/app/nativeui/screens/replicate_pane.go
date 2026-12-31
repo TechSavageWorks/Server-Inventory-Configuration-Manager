@@ -697,7 +697,7 @@ func (r *Replicate) buttonReasons(agentID string, j RpJob) string {
 	}
 	if own := j.CutoverOwner; own != nil && !own.You {
 		if own.Stale {
-			out = append(out, fmt.Sprintf("%s started this cutover but has not been heard from for %d minutes. Press Take over to carry on from this console.", own.Console, own.QuietSeconds/60))
+			out = append(out, fmt.Sprintf("%s started this cutover but has not been heard from for %d minutes. Press Take over to carry on from this console.", own.Console, (own.QuietSeconds+30)/60))
 		} else {
 			out = append(out, own.Console+" is running this cutover. Wait for it to finish, or use that console.")
 		}
@@ -813,7 +813,7 @@ func (r *Replicate) takeOver(agent, id string) {
 	}
 	own := j.CutoverOwner
 	r.confirm("Take over this cutover?", "Take over", []string{
-		fmt.Sprintf("%s started this cutover but has not been heard from for %d minutes.", own.Console, own.QuietSeconds/60),
+		fmt.Sprintf("%s started this cutover but has not been heard from for %d minutes.", own.Console, (own.QuietSeconds+30)/60),
 		"Taking over lets this console finish it or roll it back. Make sure nobody is still using " + own.Console + " for it.",
 	}, "", "/api/repl/job", map[string]any{"agent": agent, "id": id, "action": "take-over-cutover"}, "This console now drives the cutover.")
 }
