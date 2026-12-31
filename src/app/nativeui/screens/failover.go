@@ -36,16 +36,21 @@ type CopiesFailover struct {
 	clustered bool
 	busy      bool
 	touched   bool
-	lastSeen  string
-	filledFor string
-	netFilled string
-	planFor   string
-	rows      []JobRow
-	plans     []PlanFormPlan
-	lastEnded string
-	lastFv    time.Time
-	chosen    map[string]bool
-	moreKey   string
+	// bootSeen is the boot disk whose firmware filled the form.
+	bootSeen string
+	// without confirms a start without withoutFor, disks of the same server.
+	without    *ui.Checkbox
+	withoutFor string
+	lastSeen   string
+	filledFor  string
+	netFilled  string
+	planFor    string
+	rows       []JobRow
+	plans      []PlanFormPlan
+	lastEnded  string
+	lastFv     time.Time
+	chosen     map[string]bool
+	moreKey    string
 
 	targetSel          *ui.Select
 	folder             *ui.Label
@@ -193,6 +198,8 @@ func (f *CopiesFailover) build() {
 	f.sizeWarn, f.sizeText = fvWarn()
 	f.sourceOff = ui.NewCheckbox("", false, func(bool) { f.sync() })
 	f.sourceOff.Wrap, f.sourceOff.Hidden = true, true
+	f.without = ui.NewCheckbox("", false, func(bool) { f.sync(); f.relayout() })
+	f.without.Wrap, f.without.Hidden = true, true
 	f.startVM = ui.NewCheckbox("Start the VM once it is created", true, nil)
 	f.tick = ui.NewConfirmTick("", func(bool) { f.sync() })
 	f.tick.TypedLabel = "Type the VM name to confirm"
@@ -209,7 +216,7 @@ func (f *CopiesFailover) build() {
 		mvTopPx(8, fvTwo(ui.VBox(4, f.netLabel, upTo(520, f.sw)), boxField("VLAN (blank for none)", f.vlan))),
 		f.moreNets, mvTopPx(10, f.netSource), mvTopPx(10, f.netWarn),
 		mvTopPx(10, fvTwo(boxField("Network adapters", f.adapters), tallAs(f.cluster))),
-		mvTopPx(10, f.sizeWarn), mvTopPx(8, f.sourceOff), mvTopPx(8, f.startVM), mvTopPx(6, f.tick), mvTopPx(8, btnRow), mvTopPx(3, f.why))
+		mvTopPx(10, f.sizeWarn), mvTopPx(8, f.sourceOff), mvTopPx(8, f.without), mvTopPx(8, f.startVM), mvTopPx(6, f.tick), mvTopPx(8, btnRow), mvTopPx(3, f.why))
 	f.form.Hidden = true
 	f.status = formHelp("")
 	f.status.Hidden = true
@@ -222,8 +229,8 @@ func (f *CopiesFailover) build() {
 	}
 	f.next.Hidden = true
 
-	quietTick(f.tpm, f.cluster, f.sourceOff, f.startVM)
-	for _, c := range []*ui.Checkbox{f.tpm, f.cluster, f.sourceOff, f.startVM} {
+	quietTick(f.tpm, f.cluster, f.sourceOff, f.without, f.startVM)
+	for _, c := range []*ui.Checkbox{f.tpm, f.cluster, f.sourceOff, f.without, f.startVM} {
 		c.Side, c.Gap, c.Height = 15, 8, 17
 	}
 	f.prodMode.Bright = true
@@ -581,7 +588,7 @@ func (f *CopiesFailover) copies() []FvCopy {
 func (f *CopiesFailover) checked() []string {
 	var out []string
 	for _, c := range f.copies() {
-		if f.chosen[c.Name] && FvCopyWhy(c) == "" {
+		if f.chosen[c.Name] {
 			out = append(out, c.Name)
 		}
 	}
@@ -636,9 +643,21 @@ func (f *CopiesFailover) needsSourceOff(c *FvCopy) bool {
 	return j != nil && j.Status.State != "" && j.Status.State != "cut-over" && down
 }
 
-// autoTick is fvAutoTick: the finished copies of the newest round.
+// autoTick is fvAutoTick: the finished copies of the newest round, while
+// nothing was chosen by hand. A server's disks stay together (rule 685): with
+// one ticked, the others of its job are too, also while a round writes them,
+// and Create waits.
 func (f *CopiesFailover) autoTick() {
-	if f.touched || len(f.checked()) > 0 {
+	if f.touched {
+		return
+	}
+	if b := f.boot(); b != nil {
+		// The boot disk may have been added or finished only now: its
+		// firmware and size fill the form then.
+		added := f.tickMates(b)
+		if now := f.boot(); added || now.Generation != 0 && f.bootSeen != fvSeen(now) {
+			f.chosenChanged()
+		}
 		return
 	}
 	best, bestAt := "", ""
@@ -658,13 +677,82 @@ func (f *CopiesFailover) autoTick() {
 		}
 	}
 	if any {
+		f.tickMates(f.boot())
 		f.chosenChanged()
 	}
+}
+
+func fvSeen(c *FvCopy) string { return c.Name + "|" + strconv.Itoa(c.Generation) }
+
+// tickMates is fvTickMates: the other disks of the boot disk's job.
+func (f *CopiesFailover) tickMates(boot *FvCopy) bool {
+	added := false
+	names, sure := f.mates(boot)
+	for _, n := range names {
+		c := f.copyFold(n)
+		if c == nil || f.chosen[c.Name] || c.Held != "" || !sure && FvCopyWhy(*c) == "" && c.RecoveryPoint < boot.RecoveryPoint {
+			continue
+		}
+		f.chosen[c.Name], added = true, true
+	}
+	return added
+}
+
+// mates is fvMates: the names (lower case) of every disk of a copy's job,
+// from the job itself when this console runs it (sure), else from the copies
+// in the folder.
+func (f *CopiesFailover) mates(c *FvCopy) (names []string, sure bool) {
+	if c == nil || c.Job == "" {
+		return nil, false
+	}
+	if j, _ := f.jobOf(c); j != nil {
+		for _, d := range j.Spec.Disks {
+			if d.Target != "" {
+				names = append(names, strings.ToLower(d.Target))
+			}
+		}
+		if len(names) > 0 {
+			return names, true
+		}
+	}
+	for _, x := range f.copies() {
+		if x.Job == c.Job {
+			names = append(names, strings.ToLower(x.Name))
+		}
+	}
+	return names, false
+}
+
+func (f *CopiesFailover) copyFold(lower string) *FvCopy {
+	for i, c := range f.copies() {
+		if strings.ToLower(c.Name) == lower {
+			return &f.copies()[i]
+		}
+	}
+	return nil
+}
+
+// missing is fvMissing: the disks of the ticked server that are not ticked.
+func (f *CopiesFailover) missing() []string {
+	names, _ := f.mates(f.boot())
+	var out []string
+	for _, n := range names {
+		c := f.copyFold(n)
+		if c == nil {
+			out = append(out, n)
+		} else if !f.chosen[c.Name] {
+			out = append(out, c.Name)
+		}
+	}
+	return out
 }
 
 // chosenChanged is fvChosenChanged.
 func (f *CopiesFailover) chosenChanged() {
 	if c := f.boot(); c != nil {
+		if c.Generation != 0 {
+			f.bootSeen = fvSeen(c)
+		}
 		if c.Generation == 1 || c.Generation == 2 {
 			f.gen.Value = strconv.Itoa(c.Generation)
 		}
@@ -1033,11 +1121,26 @@ func (f *CopiesFailover) whyDisabled() string {
 		return "Tick the disks of the server above."
 	}
 	rounds := map[string]bool{}
+	var writing []string
 	for _, n := range chosen {
-		rounds[f.copyNamed(n).Round] = true
+		c := f.copyNamed(n)
+		rounds[c.Round] = true
+		if FvCopyWhy(*c) != "" {
+			writing = append(writing, n)
+		}
+	}
+	if len(writing) > 0 {
+		return "Waiting for " + strings.Join(writing, ", ") + " to finish. All disks of the server are needed."
 	}
 	if len(rounds) > 1 {
 		return "The ticked disks come from different replication rounds. Wait for the round in progress to finish so every disk is from the same moment."
+	}
+	if miss := f.missing(); len(miss) > 0 && !f.without.Checked {
+		belong, are, them := " belongs", "is", "it"
+		if len(miss) > 1 {
+			belong, are, them = " belong", "are", "them"
+		}
+		return strings.Join(miss, ", ") + belong + " to this server too and " + are + " not ticked. Tick every disk of the server, or tick the box above to start without " + them + "."
 	}
 	first := f.copyNamed(chosen[0])
 	if f.prod() && f.needsSourceOff(first) && !f.sourceOff.Checked {
@@ -1072,6 +1175,19 @@ func (f *CopiesFailover) sync() {
 	// A tick given for another name is cleared (cfmOk).
 	if n := strings.TrimSpace(f.name.Value); !cfmSame(n, f.tick.Expected) || n == "" {
 		f.tick.Checked, f.tick.Expected = false, n
+	}
+	// A tick to start without a disk counts for just the disks it named.
+	miss := f.missing()
+	if k := strings.Join(miss, "|"); k != f.withoutFor {
+		f.without.Checked, f.withoutFor = false, k
+	}
+	f.without.Hidden, f.without.Text = len(miss) == 0, ""
+	if len(miss) > 0 {
+		those := "that disk"
+		if len(miss) > 1 {
+			those = "those disks"
+		}
+		f.without.Text = "Start the VM without " + strings.Join(miss, ", ") + ". It will not have " + those + "."
 	}
 	why := f.whyDisabled()
 	f.startBtn.Disabled = f.busy || why != ""
@@ -1182,11 +1298,14 @@ func (f *CopiesFailover) render() {
 	if len(s.Copies) == 0 && s.Folder != "" {
 		kids = append(kids, formHelp("No copies here yet. They appear by themselves once a replication round or Send starts writing here."))
 	}
+	// A ticked disk stays ticked while a round writes it (rule 685).
+	kept := map[string]bool{}
 	for _, c := range s.Copies {
-		if FvCopyWhy(c) != "" {
-			delete(f.chosen, c.Name)
+		if f.chosen[c.Name] && c.Held == "" {
+			kept[c.Name] = true
 		}
 	}
+	f.chosen = kept
 	f.autoTick()
 	for _, c := range s.Copies {
 		c := c
@@ -1212,7 +1331,7 @@ func (f *CopiesFailover) render() {
 			f.chosenChanged()
 			f.relayout()
 		})
-		cb.Wrap, cb.Disabled = true, why != ""
+		cb.Wrap, cb.Disabled = true, why != "" && !f.chosen[c.Name]
 		quietTick(cb)
 		cb.Side, cb.Gap, cb.Height = 15, 8, 17
 		gap := 8.0
@@ -1436,6 +1555,19 @@ func (f *CopiesFailover) StartRequest() (map[string]any, string) {
 		"secureBoot": secure, "tpm": gen == 2 && f.tpm.Checked, "switch": f.sw.Value, "vlan": vlanN, "start": f.startVM.Checked}
 	if risk, _ := f.netRisk(); risk != "" && f.join.Checked {
 		req["joinNetwork"] = true
+	}
+	// Files of this job in the folder that are left out on purpose: confirmed
+	// above, or of a disk that the job no longer has.
+	if b := f.boot(); b != nil && b.Job != "" {
+		var out []string
+		for _, c := range f.copies() {
+			if c.Job == b.Job && !f.chosen[c.Name] {
+				out = append(out, c.Name)
+			}
+		}
+		if len(out) > 0 {
+			req["without"] = out
+		}
 	}
 	adText := strings.TrimSpace(f.adapters.Value)
 	if adText == "" {
