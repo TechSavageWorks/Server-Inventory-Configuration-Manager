@@ -53,11 +53,27 @@ func TestReplicaChecks(t *testing.T) {
 	if !w.enabled.Checked || w.at.Value != "02:00" || w.boot.Value != "20" || w.which.Active != 1 || !w.vmBoxes[1].Checked || w.vmBoxes[0].Checked || len(w.vmBoxes) != 3 {
 		t.Fatal("schedule not filled")
 	}
-	if !w.days[1].Checked || w.days[0].Checked || w.stop.Hidden || len(w.runs.Children) != 4 {
+	if !w.days[1].Checked || w.days[0].Checked || w.stop.Hidden || len(w.runs.Children) != 1 || len(w.runs.Children[0].(*vmTableW).cells) != 3 {
 		t.Fatal("days, stop or runs", len(w.runs.Children))
 	}
 	u.Resize(ui.Size{W: 1366, H: 768})
 	nativeuitest.Render(t, u, ui.Size{W: 1366, H: 768}, "replica-checks")
+	// The buttons stay in view below the form at every size, and a result
+	// takes no more height than its text (lab RR).
+	for _, size := range []ui.Size{{W: 1366, H: 768}, {W: 800, H: 600}} {
+		u.Resize(size)
+		u.Layout()
+		if b := w.save.Bounds; b.H == 0 || b.Y+b.H > size.H {
+			t.Fatalf("Save at %v in %v", b, size)
+		}
+		for i, h := range w.runs.Children[0].(*vmTableW).rowH {
+			if h > 90 {
+				t.Fatalf("row %d is %v high in %v", i, h, size)
+			}
+		}
+	}
+	nativeuitest.Render(t, u, ui.Size{W: 800, H: 600}, "replica-checks-800")
+	u.Resize(ui.Size{W: 1366, H: 768})
 	w.vmBoxes[1].Checked = false
 	w.sync()
 	if !w.save.Disabled {

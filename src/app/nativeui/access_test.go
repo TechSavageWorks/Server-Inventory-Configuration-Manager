@@ -94,3 +94,54 @@ func TestAScreenReaderStaysInTheOpenWindow(t *testing.T) {
 		t.Errorf("read %v", v.By)
 	}
 }
+
+// Cards that are buttons are Tab stops of their own, read with their title
+// and text, and an arrow key starts none of them (lab SS).
+func TestCardsAreReadAndPressedOneByOne(t *testing.T) {
+	picked := []int{}
+	g := ui.NewChoiceGrid(&ui.Choice{Title: "Full Windows server", Desc: "Move Windows."}, &ui.Choice{Title: "Not here", Desc: "Off.", Disabled: true}, &ui.Choice{Title: "Files and folders", Desc: "Sync folders."})
+	g.OnPick = func(i int) { picked = append(picked, i) }
+	u := ui.NewUI(ui.ThemeNamed("light"), nativeuitest.NewHost(), ui.VBox(8, g, ui.SecondaryButton("Next", "", func() {})))
+	u.Resize(ui.Size{W: 700, H: 400})
+	key := func(k ui.Key) { u.Dispatch(&ui.Event{Kind: ui.KeyDown, Key: k}) }
+	on := func(want string) {
+		t.Helper()
+		if v := nativeuitest.Read(u); v.Focus == nil || v.Focus.Name != want {
+			t.Fatalf("read %+v, want %q", v.Focus, want)
+		}
+	}
+	key(ui.KeyTab)
+	on("Full Windows server. Move Windows.")
+	key(ui.KeyArrowRight)
+	on("Full Windows server. Move Windows.")
+	if len(picked) != 0 {
+		t.Fatal("an arrow key pressed a card", picked)
+	}
+	key(ui.KeyTab)
+	on("Files and folders. Sync folders.")
+	key(ui.KeyEnter)
+	if len(picked) != 1 || picked[0] != 2 {
+		t.Fatal(picked)
+	}
+	key(ui.KeyTab)
+	on("Next")
+	// Radio cards stay one stop whose arrows pick.
+	g.Radio, g.Selected = true, -1
+	u.SetFocus(g)
+	on("Full Windows server. Move Windows.")
+	key(ui.KeyArrowRight)
+	if g.Selected != 2 {
+		t.Fatal(g.Selected)
+	}
+}
+
+// A list whose first entry asks to choose is named by the words over it
+// (lab TT).
+func TestAChooseListKeepsItsLabel(t *testing.T) {
+	s := ui.NewSelect([]ui.Option{{Value: "", Text: "Choose…"}, {Value: "a", Text: "APP01"}}, "", nil)
+	u := ui.NewUI(ui.ThemeNamed("light"), nativeuitest.NewHost(), ui.VBox(4, ui.Text("Source server", 12, 400, ui.ToneText), s))
+	u.Resize(ui.Size{W: 400, H: 200})
+	if accFind(nativeuitest.Read(u), ui.AccCombo, "Source server") == nil {
+		t.Fatal("the list is not named by its label")
+	}
+}

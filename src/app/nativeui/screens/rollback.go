@@ -258,11 +258,15 @@ func (j *Jobs) openRollback(id string) *RBWindow {
 // openRBWindow is rbOpenDialog for any screen.
 func openRBWindow(h rbHost, r RBRecord) *RBWindow {
 	w := &RBWindow{j: h, r: r, o: RBOptions{TurnOff: true, Reconnect: true, Start: true}}
-	w.head, w.about = ui.Text("", 13, ui.WeightBold, ui.ToneBad), formHelp("")
-	banner := ui.VBox(4, w.head, w.about)
-	kids := []ui.Widget{&NoteBox{Node: ui.Node{Children: []ui.Widget{banner}}, Fill: ui.Hex("#fdeeee"), Line: ui.Hex("#f3c4bd"), Pad: ui.Insets{Top: 8, Right: 12, Bottom: 8, Left: 12}}}
+	w.head, w.about = bodyMin("", 15, 13.5, ui.WeightSemibold, "#b42318"), bodyMin("", 12.5, 11, ui.WeightNormal, "#9b2c22")
+	icon := &ui.Fixed{Node: ui.Node{FixedW: 18, FixedH: 20}, PaintFn: func(x *ui.Ctx, c ui.Canvas, r ui.Rect) {
+		ui.Icon(c, "safetyDanger", ui.Rect{X: r.X, Y: r.Y + 2, W: 18, H: 18}, x.Theme.Themed(ui.Hex("#c2413a"), ui.TwinText))
+	}}
+	banner := ui.HBox(10, icon, grow(ui.VBox(4, w.head, w.about)))
+	banner.Align = ui.AlignStart
+	kids := []ui.Widget{&NoteBox{Node: ui.Node{Children: []ui.Widget{banner}}, Fill: ui.Hex("#fff4f3"), Line: ui.Hex("#f0c6c2"), Pad: ui.Insets{Top: 10, Right: 12, Bottom: 10, Left: 12}}}
 	if r.DataWarning != "" {
-		kids = append(kids, &NoteBox{Node: ui.Node{Children: []ui.Widget{formHelp(r.DataWarning)}}, Fill: ui.Hex("#fff9ea"), Line: ui.Hex("#f0cf8a"), Pad: ui.Insets{Top: 8, Right: 12, Bottom: 8, Left: 12}})
+		kids[0] = ui.VBox(0, kids[0], warnAlert(r.DataWarning))
 	}
 	if r.DC {
 		w.dc = ui.NewCheckbox("I understand this is a domain controller and the risk of USN rollback", false, func(on bool) { w.o.DCConfirmed = on; w.sync() })
@@ -272,11 +276,16 @@ func openRBWindow(h rbHost, r RBRecord) *RBWindow {
 		kids = append(kids, &NoteBox{Node: ui.Node{Children: []ui.Widget{ui.VBox(8, formHelp(r.DCWarning), w.dc)}}, Fill: ui.Hex("#fdeeee"), Line: ui.Hex("#f3c4bd"), Pad: ui.Insets{Top: 8, Right: 12, Bottom: 8, Left: 12}})
 	}
 	if r.Window != "" {
-		kids = append(kids, formHelp(r.Window))
+		kids = append(kids, bodyText(r.Window, 12.5, ui.WeightNormal, "#52647c"))
 	}
-	w.steps = ui.VBox(4)
-	kids = append(kids, ui.Text("In this order:", 12.5, ui.WeightSemibold, ui.ToneText), w.steps)
+	w.steps = ui.VBox(0)
+	kids = append(kids, bodyText("In this order:", 13, ui.WeightSemibold, "#23334b"), w.steps)
+	// .rb-options: a thin line, then the choices with the confirmation under them.
 	opts := ui.VBox(6)
+	opts.StyleFn = func(x *ui.Ctx) ui.Style { return ui.Style{Padding: ui.Insets{Top: 9}} }
+	line := &ui.Fixed{Node: ui.Node{FixedH: 1}, PaintFn: func(x *ui.Ctx, c ui.Canvas, r ui.Rect) {
+		c.FillRect(r, x.Theme.Themed(ui.Hex("#e3e8f0"), ui.TwinFill))
+	}}
 	w.turnOff = ui.NewCheckbox("Turn the new VM off if it has not shut down in 10 minutes", true, func(on bool) { w.o.TurnOff = on; w.sync() })
 	opts.Children = append(opts.Children, w.turnOff)
 	if r.Source.Kind == "vmware" {
@@ -290,7 +299,12 @@ func openRBWindow(h rbHost, r RBRecord) *RBWindow {
 		start = "Show the steps to start the original by hand"
 	}
 	opts.Children = append(opts.Children, ui.NewCheckbox(start, true, func(on bool) { w.o.Start = on; w.sync() }))
-	kids = append(kids, opts)
+	for _, c := range opts.Children {
+		cb := c.(*ui.Checkbox)
+		cb.Side, cb.Gap, cb.FontSize, cb.FzMin, cb.Weight, cb.Wrap = 15, 5.6, 12.5, 10.5, ui.WeightSemibold, true
+		cb.ColorFn = tickInk("#23334b")
+	}
+	kids = append(kids, ui.VBox(0, line, opts))
 	// Sign in to the original's vCenter (kept only while the app runs).
 	w.user = ui.NewTextField("", nil)
 	if a := h.after(); a != nil && cfmSame(a.Server, r.Source.Server) {
@@ -316,10 +330,11 @@ func openRBWindow(h rbHost, r RBRecord) *RBWindow {
 			w.dlg.Close()
 		}
 	})
-	w.dlg = ui.NewDialog("Roll back "+r.Name, ui.VBox(10, kids...), cancel, w.go_)
-	w.dlg.Width, w.dlg.HeadH, w.dlg.TitleSize, w.dlg.PadX = 640, 48, 14, 14
-	w.dlg.UseCloseText("Close")
-	w.dlg.BodyMaxH = func(h float64) float64 { return h - 160 }
+	w.dlg = ui.NewDialog("Roll back "+r.Name, ui.VBox(7, kids...), cancel, w.go_)
+	w.dlg.Width, w.dlg.HeadH, w.dlg.TitleSize, w.dlg.PadX = 640, 40, 13, 13
+	w.dlg.NoClose = true
+	w.dlg.SetPadding(ui.Insets{Top: 8.4, Right: 12.6, Bottom: 9.8, Left: 12.6}, ui.Insets{Top: 7, Right: 12.6, Bottom: 9.8, Left: 12.6})
+	w.dlg.BodyMaxH = func(h float64) float64 { return h - 76 }
 	w.dlg.Show(h.ctx)
 	w.news(h.after())
 	w.sync()
@@ -337,13 +352,11 @@ func (w *RBWindow) sync() {
 	}
 	w.head.Text = "Roll back to the original server — " + newVM
 	w.turnOff.Hidden = w.r.newOff()
-	var kids []ui.Widget
-	for i, s := range RBPlannedSteps(w.r, w.o) {
-		l := ui.Text(itoa(i+1)+". "+s, 12.5, ui.WeightNormal, ui.ToneText)
-		l.Wrap = true
-		kids = append(kids, l)
+	var steps []*ui.Label
+	for _, s := range RBPlannedSteps(w.r, w.o) {
+		steps = append(steps, bodyText(s, 12.5, ui.WeightNormal, "#23334b"))
 	}
-	w.steps.Children = kids
+	w.steps.Children = []ui.Widget{numbered(2.1, steps...)}
 	// The line says what the ticks above it do (rule 602).
 	old := "starts again"
 	if !w.o.Start || w.r.Source.Kind == "other" {
@@ -369,6 +382,8 @@ func (w *RBWindow) sync() {
 		w.go_.Tooltip = "Sign in first"
 	case w.r.DC && !w.o.DCConfirmed:
 		w.go_.Tooltip = "Tick the domain controller box first"
+	case !ok && !w.busy && w.r.State != "running" && w.r.State != "done":
+		w.go_.Tooltip = "Tick the box above first"
 	default:
 		w.go_.Tooltip = ""
 	}

@@ -147,7 +147,7 @@ func (s *PlanSettings) openReplicaChecks() *ReplicaChecksWin {
 	w.boot = ui.NewTextField("15", nil)
 	w.boot.SetValue(strconv.Itoa(bm))
 	w.boot.Height = 28
-	days := ui.HBox(14)
+	days := ui.HBox(4)
 	days.Wrap, days.RowGap = true, 4
 	for i, n := range rckDayNames {
 		on := false
@@ -156,7 +156,16 @@ func (s *PlanSettings) openReplicaChecks() *ReplicaChecksWin {
 		}
 		c := ui.NewCheckbox(n, on, nil)
 		w.days = append(w.days, c)
-		days.Children = append(days.Children, c)
+		// .rck-day: a box round each day, filled while it is ticked.
+		box := ui.HBox(0, c)
+		box.StyleFn = func(x *ui.Ctx) ui.Style {
+			st := ui.Style{Padding: ui.Sym(3, 9), Border: x.Theme.LineStrong, BorderW: 1, Radius: 6, Background: x.Theme.Surface}
+			if c.Checked {
+				st.Border, st.Background = x.Theme.Primary, x.Theme.PrimarySoft
+			}
+			return st
+		}
+		days.Children = append(days.Children, box)
 	}
 	w.which = ui.NewSegSwitch([]string{"Every VM in sync", "Only the VMs ticked here"}, func(int) { w.sync() })
 	if len(sc.VMs) > 0 {
@@ -188,7 +197,7 @@ func (s *PlanSettings) openReplicaChecks() *ReplicaChecksWin {
 	}
 	w.services = ui.NewTextField("W3SVC, MSSQLSERVER", nil)
 	w.services.SetValue(strings.Join(sc.Services, ", "))
-	w.services.Height = 28
+	w.services.Height, w.services.Tooltip = 28, "Service names, separated by commas"
 	w.ping = ui.NewTextField("10.0.0.1", nil)
 	w.ping.SetValue(strings.Join(sc.Ping, ", "))
 	w.ping.Height, w.ping.Tooltip = 28, "Addresses to ping from inside the test VM, separated by commas"
@@ -202,24 +211,29 @@ func (s *PlanSettings) openReplicaChecks() *ReplicaChecksWin {
 	w.runNow = ui.SecondaryButton("Run the checks now", "", w.run)
 	w.stop = ui.SecondaryButton("Stop", "", w.stopChecks)
 	w.status = ui.Text("", 12, ui.WeightNormal, ui.ToneMuted)
-	w.status.Wrap, w.status.Grow, w.status.Shrink = true, 1, true
+	w.status.Wrap, w.status.Grow, w.status.Shrink = true, 50, true
 	if sc.Enabled && sc.Next != "" {
 		w.status.Text = "Next check " + FmtWhen(sc.Next, s.Now(), false) + "."
 	}
 	w.runs = ui.VBox(0)
-	row := ui.HBox(8, w.save, w.runNow, w.stop, w.status)
-	row.Align = ui.AlignCenter
-	grid3 := newEqualCols(3, 12)
-	grid3.Children = []ui.Widget{formField("At (this computer's time)", w.at), formField("Wait for Windows (minutes)", w.boot), formField("On these days (none ticked is every day)", days)}
+	at3, boot3 := formField("At (this computer's time)", w.at), formField("Wait for Windows (minutes)", w.boot)
+	at3.Base().FixedW, boot3.Base().FixedW = 180, 180
+	when := ui.HBox(12, at3, boot3, grow(formField("On these days (none ticked is every day)", days)))
+	when.Align = ui.AlignEnd
 	grid2 := newEqualCols(2, 12)
-	grid2.Children = []ui.Widget{formField("Services that must be running (comma separated, optional)", w.services), formField("Ping from inside the test VM (needs a test switch)", w.ping)}
-	body := ui.VBox(8, intro, w.enabled, grid3,
+	grid2.Children = []ui.Widget{formField("Services that must be running (optional)", w.services), formField("Ping from inside the test VM (needs a test switch)", w.ping)}
+	body := ui.VBox(8, intro, w.enabled, when,
 		formField("Which VMs", ui.VBox(6, ui.HBox(0, w.which, ui.Spacer()), w.vms)),
 		grid2,
-		formField("Check script (optional, a .ps1 run inside the test VM: an error, $false or a FAIL line fails it, a WARN line asks for a look)", ui.HBox(8, w.script, browse)), note,
-		row, ui.Text("Recent checks", 14, ui.WeightBold, ui.ToneText), w.runs)
+		formField("Check script (optional, a .ps1 run inside the test VM)", ui.HBox(8, w.script, browse)), note,
+		formHelp("An error, $false or a FAIL line fails the check. A WARN line asks you to take a look."),
+		ui.Text("Recent checks", 14, ui.WeightBold, ui.ToneText), w.runs)
 	w.dlg = actDialog(s.ctx, "Replica checks of "+p.Name, body)
 	w.dlg.Width = 900
+	// .rck-foot stays in view below the form and its results.
+	w.dlg.SetPadding(ui.Insets{Top: 9.8, Right: 12.6, Bottom: 8, Left: 12.6}, ui.Sym(10, 18))
+	w.dlg.Foot = []ui.Widget{w.status}
+	w.dlg.SetFootStart(w.save, w.runNow, w.stop)
 	w.dlg.OnClose = func() { w.closed = true }
 	w.sync()
 	w.runsAndStop()
@@ -420,23 +434,7 @@ func (w *ReplicaChecksWin) runsAndStop() {
 		return
 	}
 	now := w.s.Now()
-	head := []string{"VM", "When", "Result", "What it found", ""}
-	weights := []float64{1.4, 1.2, 1.2, 3, 2.2}
-	cell := func(i int, wd ui.Widget) ui.Widget {
-		if l, ok := wd.(*ui.Label); ok {
-			l.Wrap = true
-		}
-		wd.Base().Grow = weights[i]
-		wd.Base().Shrink = true
-		wd.Base().FixedW = 1
-		return wd
-	}
-	hr := ui.HBox(8)
-	for i, h := range head {
-		hr.Children = append(hr.Children, cell(i, ui.Text(h, 12, ui.WeightSemibold, ui.ToneText)))
-	}
-	hr.Style = ui.Style{Padding: ui.Insets{Top: 6, Right: 8, Bottom: 6, Left: 8}}
-	rows := []ui.Widget{hr}
+	var rows [][]any
 	for _, r := range runs {
 		r := r
 		res := RckStateText[r.State]
@@ -462,9 +460,10 @@ func (w *ReplicaChecksWin) runsAndStop() {
 		if when == "" {
 			when = r.Started
 		}
-		msg := ui.Text(r.Message, 12, ui.WeightNormal, ui.ToneText)
-		msg.Wrap = true
+		result := ui.Text(res, 12, ui.WeightSemibold, tone)
+		result.Wrap, result.Shrink = true, true
 		btns := ui.HBox(4)
+		btns.Wrap, btns.RowGap = true, 4
 		if r.Report != "" {
 			for _, x := range [][3]string{{"", "Open report", "The interactive web page"}, {"docx", "Word", ""}, {"pdf", "PDF", ""}} {
 				ext := x[0]
@@ -473,15 +472,12 @@ func (w *ReplicaChecksWin) runsAndStop() {
 				btns.Children = append(btns.Children, b)
 			}
 		}
-		line := ui.HBox(8, cell(0, ui.Text(r.VM, 12, ui.WeightNormal, ui.ToneText)), cell(1, ui.Text(FmtWhen(when, now, true), 12, ui.WeightNormal, ui.ToneText)),
-			cell(2, ui.Text(res, 12, ui.WeightSemibold, tone)), cell(3, msg), cell(4, btns))
-		line.Align = ui.AlignCenter
-		line.StyleFn = func(x *ui.Ctx) ui.Style {
-			return ui.Style{Border: x.Theme.Themed(ui.Hex("#e4e8ef"), ui.TwinFill), BorderW: 1, BorderSides: ui.Sides(true, false, false, false), Padding: ui.Insets{Top: 6, Right: 8, Bottom: 6, Left: 8}}
-		}
-		rows = append(rows, line)
+		rows = append(rows, []any{r.VM, FmtWhen(when, now, true), result, r.Message, btns})
 	}
-	w.runs.Children = rows
+	// .rck-table: no frame, and past 16em its rows scroll by themselves.
+	t := vmTable([]string{"VM", "When", "Result", "What it found", ""}, rows)
+	t.Plain, t.HeadPlain, t.MaxH = true, true, 208
+	w.runs.Children = []ui.Widget{t}
 	w.s.relayout()
 }
 

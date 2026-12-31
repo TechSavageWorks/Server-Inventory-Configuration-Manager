@@ -110,7 +110,7 @@ func (j *Jobs) rbReadAgain(id string) func() {
 			j.onUI(func() {
 				delete(j.rbReads, id)
 				if err != nil {
-					j.answer(err.Error(), true)
+					j.answerErr(err)
 				}
 				j.refresh()
 			})

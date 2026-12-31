@@ -87,6 +87,7 @@ func setSelect(opts []ui.Option, value string, onChange func(string)) *ui.Select
 func setField(label string, control ui.Widget) *ui.Box {
 	l := ui.Text(label, 11.5, ui.WeightNormal, ui.ToneText)
 	l.Wrap = true
+	nameField(label, control)
 	return ui.VBox(0, l, ui.Spacer(), &ui.Fixed{Node: ui.Node{FixedH: 4}}, control)
 }
 

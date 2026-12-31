@@ -370,7 +370,7 @@ func (j *Jobs) postWithin(limit time.Duration, path string, body map[string]any)
 				}
 			}
 			if err != nil {
-				j.answer(err.Error(), true)
+				j.answerErr(err)
 			} else if out.Message != "" {
 				j.answer(out.Message, false)
 			} else if path == "/api/checknow" && body["kind"] == "fixup" {
@@ -1531,6 +1531,16 @@ func (j *Jobs) acFix(r JobRow) (string, func()) {
 		}
 	}
 	return "", nil
+}
+
+// answerErr is notice(data&&data.say?data:err,true): a refusal with its own
+// words stands with what to do and Details.
+func (j *Jobs) answerErr(err error) {
+	if j.ctx != nil && j.ctx.UI != nil && j.ctx.UI.NoticeErr != nil {
+		j.ctx.UI.NoticeErr(err)
+		return
+	}
+	j.answer(err.Error(), true)
 }
 
 // answer shows what an action of the checklist came back with (notice): in

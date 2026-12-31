@@ -104,7 +104,7 @@ func focusName(w Widget) string {
 	case *Checkbox:
 		return v.Text + "|" + b.Label
 	}
-	if _, ok := w.(KeyParter); ok && b.Label == "" {
+	if asParter(w) != nil && b.Label == "" {
 		return "parts"
 	}
 	return b.Label
@@ -121,14 +121,24 @@ type partShower interface{ ShowPart(x *Ctx, part Rect) }
 
 // tabStop reports whether Tab stops at w.
 func tabStop(w Widget) bool {
-	if _, ok := w.(KeyParter); ok {
+	if asParter(w) != nil {
 		return len(keyParts(w)) > 0
 	}
 	return w.Base().Focusable && !w.Base().Disabled
 }
 
+// asParter is w as a control of several places; nil for one with a single
+// Tab stop, cards that are radio buttons among them.
+func asParter(w Widget) KeyParter {
+	if g, ok := w.(*ChoiceGrid); ok && g.radios() {
+		return nil
+	}
+	p, _ := w.(KeyParter)
+	return p
+}
+
 func keyParts(w Widget) []Rect {
-	if p, ok := w.(KeyParter); ok && !w.Base().Disabled {
+	if p := asParter(w); p != nil && !w.Base().Disabled {
 		return p.KeyParts()
 	}
 	return nil

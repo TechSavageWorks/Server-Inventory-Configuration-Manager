@@ -69,12 +69,33 @@ func formField(label string, w ui.Widget) ui.Widget {
 func wideField(label string, w ui.Widget) ui.Widget {
 	l := ui.Text(label, 14, ui.WeightNormal, ui.ToneText)
 	l.Wrap, l.FzMin = true, 10.5
+	nameField(label, w)
 	return ui.VBox(4, l, w)
+}
+
+// nameField gives a field without a name of its own the words over it, for a
+// screen reader; the field can stand in a box that only limits its width.
+func nameField(label string, w ui.Widget) {
+	for {
+		n := w.Base()
+		switch w.(type) {
+		case *ui.TextField, *ui.Select, *ui.TextArea:
+			if n.Label == "" {
+				n.Label = label
+			}
+			return
+		}
+		if len(n.Children) != 1 {
+			return
+		}
+		w = n.Children[0]
+	}
 }
 
 // pageField is .vm-field on a tool's own page: its name in the page's ink,
 // 8 px under what is above.
 func pageField(label string, w ui.Widget) ui.Widget {
+	nameField(label, w)
 	b := ui.VBox(4, bodyText(label, 14, ui.WeightNormal, "#1b2333"), w)
 	b.Style.Padding.Top = 8
 	return b

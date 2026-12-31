@@ -404,6 +404,7 @@ func (s *Settings) buildGeneral() ui.Widget {
 		hint := ui.Text("", 10.5, ui.WeightNormal, ui.ToneMuted)
 		hint.Wrap, hint.LineHeight = true, 1.45
 		hint.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(ui.Hex("#5b6b80"), ui.TwinText) }
+		sel.Label = r.name
 		s.gen[key], s.genHint[key] = sel, hint
 		row := &setRow{name: r.name, hint: hint, ctl: sel, last: i == len(setGeneralRows)-1, peers: peers}
 		*peers = append(*peers, row)

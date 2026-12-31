@@ -36,6 +36,7 @@ const (
 	AccTreeRow
 	AccMenu
 	AccMenuItem
+	AccSplit
 )
 
 // AccRootKey is the key of the window itself.
@@ -658,7 +659,7 @@ func (b *accBuild) add(p *AccNode, w Widget, view Rect) {
 		own := ""
 		if len(v.Options) > 0 && v.Options[0].Value == "" {
 			own = v.Options[0].Text // "State" over the states
-			if n.Label == "" {
+			if n.Label == "" && !strings.HasPrefix(own, "Choose") {
 				b.said = nil
 			}
 		}
@@ -708,7 +709,7 @@ func (b *accBuild) add(p *AccNode, w Widget, view Rect) {
 		}
 		return
 	case *ChoiceGrid:
-		g := b.control(p, w, AccGroup, n.Label)
+		g, spot := b.control(p, w, AccGroup, n.Label), 0
 		for i, r := range v.rects {
 			if i >= len(v.Choices) {
 				break
@@ -716,12 +717,29 @@ func (b *accBuild) add(p *AccNode, w Widget, view Rect) {
 			ch := v.Choices[i]
 			k := &AccNode{Role: AccRadio, Name: ch.Title, Bounds: r, Disabled: ch.Disabled,
 				Help: strings.TrimSpace(strings.Join([]string{ch.Desc, ch.For, ch.Needs}, " "))}
-			if v.Multi {
+			switch {
+			case v.Multi:
 				k.Role, k.Tick = AccCheck, accState(v.IsPicked(i))
-			} else {
+			case !v.radios():
+				k.Role, k.Tick = AccButton, accState(v.IsPicked(i))
+			default:
 				k.Picks, k.Picked = true, v.IsPicked(i)
 			}
+			if k.Help != "" { // a card reads its title and its text
+				k.Name, k.Help = strings.TrimRight(k.Name, ".")+". "+k.Help, ""
+			}
 			b.part(g, w, k, i)
+			if v.radios() {
+				if u.focus == w && i == v.keyed() {
+					b.tree.Focus = k
+				}
+			} else if !ch.Disabled {
+				k.Focusable, k.Focus = true, b.focusPart(w, spot)
+				if u.focus == w && u.partAt(keyParts(w)) == spot {
+					b.tree.Focus = k
+				}
+				spot++
+			}
 		}
 		return
 	case *Stepper:
@@ -772,10 +790,17 @@ func (b *accBuild) add(p *AccNode, w Widget, view Rect) {
 		b.inside(p, w, view.Intersect(n.Bounds))
 		return
 	case *DetailsPane:
+		if v.paged() && !v.Hides() {
+			g := &AccNode{Role: AccSplit, Name: "Resize the details pane", Help: "Arrow keys make it larger or smaller", Bounds: v.grip(), Focusable: true, Focus: b.focus(w)}
+			b.put(p, g, "grip")
+			if u.focus == w {
+				b.tree.Focus = g
+			}
+		}
 		b.inside(p, w, view)
 		return
 	}
-	if _, ok := w.(KeyParter); ok {
+	if asParter(w) != nil {
 		b.parts(p, w, "")
 		for _, ch := range n.Children {
 			b.add(p, ch, view)

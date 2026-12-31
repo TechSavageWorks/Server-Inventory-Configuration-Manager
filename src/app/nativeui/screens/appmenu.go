@@ -296,6 +296,8 @@ func (p *appMenuPop) Paint(x *ui.Ctx, c ui.Canvas) {
 	c.StrokeRoundRect(r, 12, 1, edge)
 	c.PushClip(r.Inset(ui.Uniform(1)))
 	defer c.PopClip()
+	// The ring stands on the entry, not round the whole menu.
+	ringed := x.FocusVisible(p)
 	hf := t.SansFont(10.5, 650)
 	f := t.SansFont(11, 500)
 	kf := t.SansFont(10.5, ui.WeightSemibold)
@@ -316,6 +318,14 @@ func (p *appMenuPop) Paint(x *ui.Ctx, c ui.Canvas) {
 			} else if row.index == p.active {
 				c.FillRoundRect(row.r, 7, hoverBg)
 				col = hoverC
+				if p.keyed && ringed {
+					// button:focus-visible: the entry the arrow keys chose.
+					ring := ui.Hex("#2563eb")
+					if dark {
+						ring = t.Primary
+					}
+					c.StrokeRoundRect(row.r.Inset(ui.Uniform(-1)), 9, 2, ring)
+				}
 			}
 			ix := row.r.X + 10
 			if it.Radio && it.Checked {

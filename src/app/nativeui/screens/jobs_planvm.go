@@ -290,7 +290,7 @@ func (j *Jobs) roleFact(p *PlanMore, v *PlanVMMore) ui.Widget {
 				j.actErr, j.note = "", ""
 				switch {
 				case err != nil:
-					j.answer(err.Error(), true)
+					j.answerErr(err)
 				case role == "none":
 					j.answer(name+" is copied and checked as an ordinary VM.", false)
 				case role != "":

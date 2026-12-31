@@ -199,6 +199,9 @@ type UI struct {
 	Zoom float64
 	// Notice shows a short pop-up notice (the page's notice()).
 	Notice func(text string, bad bool)
+	// NoticeErr shows why a request was refused, with what to do and its
+	// Details when the answer has them.
+	NoticeErr func(err error)
 	// Shortcut sees every key before the focused control (app shortcuts).
 	Shortcut func(x *Ctx, e *Event) bool
 	// CtrlWheel gets a Ctrl+wheel that no control under the pointer took

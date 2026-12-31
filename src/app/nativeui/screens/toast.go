@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"encoding/json"
 	"errors"
 	"math"
 	"time"
@@ -34,7 +35,17 @@ const toastHide = 9 * time.Second
 
 // Notice shows text; bad shows the error look and keeps it until dismissed.
 // An empty text hides the notice.
-func (t *Toaster) Notice(text string, bad bool) {
+func (t *Toaster) Notice(text string, bad bool) { t.show(text, bad, nil) }
+
+// NoticeErr says why a request was refused. An answer with its own words
+// (say) stands with what to do and Details, however short it is.
+func (t *Toaster) NoticeErr(err error) {
+	if err != nil {
+		t.show(err.Error(), true, err)
+	}
+}
+
+func (t *Toaster) show(text string, bad bool, err error) {
 	if t == nil || t.Ctx == nil {
 		return
 	}
@@ -47,7 +58,7 @@ func (t *Toaster) Notice(text string, bad bool) {
 	}
 	c := newToastCard(text, bad, t.Hide)
 	if bad && t.API != nil && t.Post != nil {
-		c.explain(t.x, t.API, t.Post, t.Hide)
+		c.explain(t.x, t.API, t.Post, t.Hide, err)
 	}
 	t.card = c
 	ov := &ui.Overlay{Widget: c, PassShortcuts: true, Motion: ui.MotionWindow}
@@ -138,19 +149,29 @@ func newToastCard(text string, bad bool, dismiss func()) *toastCard {
 
 // explain is notice's msgLine: a long error, or one that needs administrator
 // rights, is said in plain words with its fix, and stands under Details.
-func (c *toastCard) explain(x *ui.Ctx, api API, onUI func(func()), hide func()) {
+func (c *toastCard) explain(x *ui.Ctx, api API, onUI func(func()), hide func(), err error) {
 	raw := c.text.Text
-	if e := ErrorExplain(raw); len([]rune(raw)) <= 140 && (e == nil || e.Fix != "elevate") {
-		return
+	if !saidOwn(err) {
+		err = errors.New(raw)
+		if e := ErrorExplain(raw); len([]rune(raw)) <= 140 && (e == nil || e.Fix != "elevate") {
+			return
+		}
 	}
 	line := newRefusalLine(x, api, onUI, hide)
-	line.Show(errors.New(raw))
+	line.Show(err)
 	c.body().(*ui.Box).Children[0] = line
 	for _, k := range line.Children {
 		if m, ok := k.(*ui.MsgLine); ok {
 			c.fix = m.FixWidth(x)
 		}
 	}
+}
+
+// saidOwn is an answer that came with its own words (data.say).
+func saidOwn(err error) bool {
+	var body interface{ ErrBody() []byte }
+	var data struct{ Say string }
+	return errors.As(err, &body) && json.Unmarshal(body.ErrBody(), &data) == nil && data.Say != ""
 }
 
 func (c *toastCard) body() ui.Widget { return c.Children[0] }

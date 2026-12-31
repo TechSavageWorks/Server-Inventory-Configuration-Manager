@@ -453,7 +453,7 @@ func (app *application) openNativeWindow(address string) bool {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			defer cancel()
 			if err := client.Post(ctx, "/api/restart-admin", map[string]any{}, nil); err != nil {
-				win.Post(func() { toasts.Notice(err.Error(), true) })
+				win.Post(func() { toasts.NoticeErr(err) })
 			}
 		}()
 	}
@@ -872,7 +872,7 @@ func (app *application) openNativeWindow(address string) bool {
 				themeSaving = false
 				if err != nil {
 					setTheme(before)
-					toasts.Notice(err.Error(), true)
+					toasts.NoticeErr(err)
 				}
 			})
 		}()
@@ -1087,7 +1087,7 @@ func (app *application) openNativeWindow(address string) bool {
 			Ready: func(w *win32.Window) {
 				win = w
 				go frontOpenedWindow(w.HWND())
-				w.UI.Notice = toasts.Notice
+				w.UI.Notice, w.UI.NoticeErr = toasts.Notice, toasts.NoticeErr
 				jobs.Post = w.Post
 				wizard.Post = w.Post
 				rep.Post = w.Post

@@ -563,7 +563,7 @@ func (g *ChoiceGrid) paintCard(x *Ctx, c Canvas, i int, ch *Choice, r Rect, titl
 				y += sl
 			}
 		}
-		if i == g.Selected && x.FocusVisible(g) {
+		if g.radios() && i == g.keyed() && x.FocusVisible(g) {
 			focusRing(c, x, r, 9)
 		}
 	}
@@ -586,6 +586,39 @@ func roleDescInk(t Theme, picked bool) Color {
 		return t.Themed(Hex("#2b528a"), TwinText)
 	}
 	return t.Themed(Hex("#52647c"), TwinText)
+}
+
+// radios is a grid of radio buttons: one Tab stop, its arrow keys pick. The
+// cards of any other are buttons or tick boxes of their own, as the page's
+// are: Tab goes through them, and only Enter or Space presses one.
+func (g *ChoiceGrid) radios() bool { return g.Radio && !g.Multi }
+
+// keyed is the radio card the keyboard is on: the picked one, else the first.
+func (g *ChoiceGrid) keyed() int { return int(math.Max(0, float64(g.Selected))) }
+
+// KeyParts are the cards that can be pressed.
+func (g *ChoiceGrid) KeyParts() []Rect {
+	var out []Rect
+	for i, r := range g.rects {
+		if i < len(g.Choices) && !g.Choices[i].Disabled {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// PartName is the title of the part-th card that can be pressed.
+func (g *ChoiceGrid) PartName(part int) string {
+	for _, ch := range g.Choices {
+		if ch.Disabled {
+			continue
+		}
+		if part == 0 {
+			return ch.Title
+		}
+		part--
+	}
+	return ""
 }
 
 func (g *ChoiceGrid) at(p Point) int {
@@ -647,31 +680,22 @@ func (g *ChoiceGrid) Event(x *Ctx, e *Event) bool {
 		}
 	case KeyDown:
 		n := len(g.Choices)
-		if n == 0 {
+		if n == 0 || !g.radios() {
 			return false
 		}
-		cur := g.Selected
-		if g.Multi {
-			switch e.Key {
-			case KeyArrowRight, KeyArrowDown:
-				g.Selected = (cur + 1) % n
-			case KeyArrowLeft, KeyArrowUp:
-				g.Selected = (cur - 1 + n) % n
-			case KeySpace, KeyEnter:
-				g.Pick(cur)
-			default:
-				return false
-			}
-			x.Invalidate()
-			return true
-		}
+		cur, d := g.keyed(), 0
 		switch e.Key {
+		case KeySpace:
 		case KeyArrowRight, KeyArrowDown:
-			cur = (cur + 1) % n
+			d = 1
 		case KeyArrowLeft, KeyArrowUp:
-			cur = (cur - 1 + n) % n
+			d = n - 1
 		default:
 			return false
+		}
+		// An arrow goes past cards that can't be picked.
+		for k := 0; k < n && (k == 0 || g.Choices[cur].Disabled); k++ {
+			cur = (cur + d) % n
 		}
 		g.Pick(cur)
 		x.Invalidate()

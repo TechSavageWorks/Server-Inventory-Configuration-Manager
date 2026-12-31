@@ -470,6 +470,7 @@ var accTypes = map[nativeui.AccRole]int32{
 	nativeui.AccCombo: 50003, nativeui.AccSlider: 50015, nativeui.AccTabs: 50018, nativeui.AccTab: 50019,
 	nativeui.AccList: 50008, nativeui.AccRow: 50007, nativeui.AccHeader: 50035, nativeui.AccTree: 50023,
 	nativeui.AccTreeRow: 50024, nativeui.AccMenu: 50009, nativeui.AccMenuItem: 50011,
+	nativeui.AccSplit: 50038,
 }
 
 func accProperty(p, id, out uintptr) uintptr {
