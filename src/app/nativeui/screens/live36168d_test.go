@@ -68,3 +68,23 @@ func TestRoleChecksTakeAnAccount(t *testing.T) {
 		t.Error("the panel still shows an account that is gone")
 	}
 }
+
+// Eject and copy again changes the whole plan, so it asks in every style
+// and names the VM (rule 678).
+func TestEjectAlwaysAsks(t *testing.T) {
+	was := ui.ConfirmStyle
+	ui.ConfirmStyle = "tick"
+	defer func() { ui.ConfirmStyle = was }()
+	j := NewJobs(&fakeAPI{})
+	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), j)
+	u.Resize(ui.Size{W: 1366, H: 768})
+	j.ctx = &u.Ctx
+	j.ejectAndRetry("p1", "v1", "SQL01", "Wave 1")
+	o := u.Overlays()
+	if len(o) == 0 {
+		t.Fatal("no question")
+	}
+	if s := textOf(o[len(o)-1].Widget); !strings.Contains(s, "Every VM in plan Wave 1") || !strings.Contains(s, "This changes: SQL01.") {
+		t.Error(s)
+	}
+}

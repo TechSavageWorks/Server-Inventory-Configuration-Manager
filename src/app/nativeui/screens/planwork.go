@@ -577,6 +577,14 @@ func planTrackWords(v PlanVMMore, p *PlanMore, now time.Time) (short, next strin
 		if v.Seeded && v.stopped() {
 			return cutStoppedText, "Next: see the reason below, sync now, then cut over again."
 		}
+		// Nothing copies by itself while it is paused (rule 678).
+		if plan := p != nil && p.Paused; plan || v.Paused {
+			what := "the plan"
+			if v.Paused {
+				what = "this VM"
+			}
+			return "Paused", "Next: fix the cause, then Resume. Nothing is copied while " + what + " is paused."
+		}
 		if v.Seeded {
 			return "Retrying", "Next: it copies again by itself; fix the cause if it keeps failing."
 		}

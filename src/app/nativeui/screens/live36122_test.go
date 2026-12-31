@@ -25,6 +25,9 @@ func TestAStoppedCutoverIsNamedEverywhere(t *testing.T) {
 	if short, _ = planTrackWords(v, nil, time.Now()); short != "Retrying" {
 		t.Fatal("another failure since", short)
 	}
+	if short, next := planTrackWords(v, &PlanMore{Paused: true}, time.Now()); short != "Paused" || !strings.HasSuffix(next, "Nothing is copied while the plan is paused.") {
+		t.Fatal("a paused plan", short, next)
+	}
 }
 
 // Taking a moved VM out says that the plan forgets its cutover (rule 611).

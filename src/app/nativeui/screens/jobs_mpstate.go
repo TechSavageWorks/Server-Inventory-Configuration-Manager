@@ -488,7 +488,8 @@ func (j *Jobs) ejectAndRetry(plan, id, name, planName string) {
 	if j.ctx == nil {
 		return
 	}
-	cfmAsk(j.ctx, "Eject CD/DVD images", []string{"Every VM in plan " + planName + " gets its CD/DVD and floppy drives set to a client device, not connected, before its next copy. Each ISO path is recorded first, so it can be put back by hand. Only the drives change.", cfmNames([]string{name})}, "Eject and copy again", func() {
+	// It changes the whole plan from one VM's row, so it always asks (rule 678).
+	cfmAskAlways(j.ctx, "Eject CD/DVD images", []string{"Every VM in plan " + planName + " gets its CD/DVD and floppy drives set to a client device, not connected, before its next copy. Each ISO path is recorded first, so it can be put back by hand. Only the drives change.", cfmNames([]string{name})}, "Eject and copy again", func() {
 		go func() {
 			var raw json.RawMessage
 			err := discGet(j.api, "/api/plans", &raw)

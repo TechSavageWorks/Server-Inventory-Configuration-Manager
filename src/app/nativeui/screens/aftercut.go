@@ -805,7 +805,7 @@ func (c *acCtx) roleItem() *acItem {
 	}
 	if rc == nil {
 		if fx == "done" || fx == "warning" {
-			it.state, it.text, it.action = "run", "Starting the checks.", c.roleRun("Run the role checks")
+			it.state, it.text, it.action = "todo", "Not checked yet. They start by themselves after the fix-up; if they don't, run them here.", c.roleRun("Run the role checks")
 		} else {
 			it.state, it.text = "todo", "Runs after the fix-up."
 		}
