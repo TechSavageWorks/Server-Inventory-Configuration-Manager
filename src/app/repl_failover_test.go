@@ -85,6 +85,23 @@ func TestFailoverRefusesMixedUnfinishedOrBusyCopies(t *testing.T) {
 	}
 }
 
+func TestAMissingDiskOfTheServerIsNamed(t *testing.T) {
+	all := []replCopyInfo{{Name: "APP01-disk0.vhdx", Job: "a", Busy: true}, {Name: "APP01-disk1.vhdx", Job: "a"}, {Name: "SQL01-disk0.vhdx", Job: "s"}, {Name: "OLD.vhdx"}}
+	if got := replMissingCopies(all[1:2], all, nil); len(got) != 1 || got[0] != "APP01-disk0.vhdx" {
+		t.Fatalf("missing %v", got)
+	}
+	if got := replMissingCopies(all[1:2], all, []string{"app01-DISK0.vhdx"}); len(got) != 0 {
+		t.Fatalf("confirmed, still missing %v", got)
+	}
+	if got := replMissingCopies(all[:2], all, nil); len(got) != 0 {
+		t.Fatalf("all chosen, missing %v", got)
+	}
+	// Copies that name no job can't be matched.
+	if got := replMissingCopies(all[3:], all, nil); len(got) != 0 {
+		t.Fatalf("no job, missing %v", got)
+	}
+}
+
 func TestFailoverPlansTestDisksAndRemovesOnlyThem(t *testing.T) {
 	folder, tests := `D:\Received`, `D:\Received\Test failovers`
 	request := replFailoverRequest{Mode: "test", Name: "APP01-TEST", Copies: []string{"APP01-disk0.vhdx", "APP01 o'disk1.vhdx"}, Generation: 2, CPUs: 4, MemoryMB: 8191, SecureBoot: "linux", Start: true}

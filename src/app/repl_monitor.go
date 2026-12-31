@@ -647,7 +647,7 @@ func rmFailoverRequest(s rmSettings, jobName string, copies []replCopyInfo) (rep
 	if len(copies) == 0 {
 		return replFailoverRequest{}, errors.New("the job has no copy in this computer's receive folder")
 	}
-	r := replFailoverRequest{Mode: "production", Start: !s.NoStart, Switch: s.Switch, VLAN: s.VLAN, Cluster: s.Cluster, Generation: 2, CPUs: 2, MemoryMB: 4096}
+	r := replFailoverRequest{wholeJob: true, Mode: "production", Start: !s.NoStart, Switch: s.Switch, VLAN: s.VLAN, Cluster: s.Cluster, Generation: 2, CPUs: 2, MemoryMB: 4096}
 	for _, c := range copies {
 		r.Copies = append(r.Copies, c.Name)
 	}

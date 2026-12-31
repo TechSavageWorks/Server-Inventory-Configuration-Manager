@@ -2124,7 +2124,7 @@ func asFailoverRequest(row asRow, job replJobView, copies []replCopyInfo, testSw
 	for _, c := range copies {
 		byName[strings.ToLower(c.Name)] = c
 	}
-	r := replFailoverRequest{Mode: "test", Name: row.Name + "-TEST", Switch: testSwitch, Start: true, CPUs: 2, MemoryMB: 4096}
+	r := replFailoverRequest{wholeJob: true, Mode: "test", Name: row.Name + "-TEST", Switch: testSwitch, Start: true, CPUs: 2, MemoryMB: 4096}
 	chosen := []replCopyInfo{}
 	for _, d := range job.Spec.Disks {
 		c, ok := byName[strings.ToLower(d.Target)]
