@@ -25152,8 +25152,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   }
   function rpAway(j,a){var live=(a&&a.live)||{};return !!(j&&j.status&&j.status.state==='idle'&&live.reachable===false&&!live.pending);}
   function rpKeyWrong(a){var live=(a&&a.live)||{};return !live.reachable&&/agent key|console is not enrolled/i.test(live.error||'');}
-  // The cutover shuts the old server down itself: no answer is no fault then (rule 671).
-  function rpCutRuns(a){return !!a&&vmArr(a.live&&a.live.jobs).some(function(j){var cv=lcRowView(a.id,j);return !!cv&&cv.running;});}
+  // The cutover shuts the old server down itself: no answer is no fault then (rule 671),
+  // nor while the new server waits for its restart: starting the old one would end that (rule 673).
+  function rpCutRuns(a){return !!a&&vmArr(a.live&&a.live.jobs).some(function(j){var cv=lcRowView(a.id,j);return !!cv&&(cv.running||!!cv.restartName);});}
   function rpCanStart(a){var live=(a&&a.live)||{};return !!a&&!rpCutRuns(a)&&live.reachable===false&&!live.pending&&!/agent key|console is not enrolled/i.test(live.error||'')&&!/linux/i.test(String(live.platform||'')+' '+String(a.os||''));}
   // Why nothing is copied while the source agent gives no answer, and who starts it (rule 528).
   function rpAwayText(a){var live=(a&&a.live)||{};if(!a||live.reachable!==false||live.pending){return '';}
@@ -29752,7 +29753,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     rpCutSaidSync(cutDone,busy||asked||!!(lvMine&&lvCv.running));
     byId('rpCutover').disabled=rpBusy||rpCutAsking||!j||cutDone||busy||asked||!canCut||!typed;offWhy(byId('rpCutover'),(rpBusy||rpCutAsking)&&byId('rpCutForm').open?'Waiting for the servers to answer. What happens now is said beside the buttons.':'');byId('rpSchedule').disabled=byId('rpCutover').disabled||!byId('rpCutoverAt').value;
     byId('rpCutOpen').className=(lvMine&&!lvCv.done&&!lvCv.running&&done&&rpTime(lvCv.startedAgain)?'secondary-button':'primary-button')+(byId('rpCutOpen').classList.contains('hidden')?' hidden':'');
-    byId('rpCutOpen').disabled=rpBusy||!j||cutDone||busy||asked||!canCut||!!(lvMine&&lvCv.running);byId('rpCutOpen').classList.toggle('hidden',!j||cutDone||busy||asked||!canCut||!!(lvMine&&lvCv.running));byId('rpCutOpen').textContent=(lvMine&&lvCv.error&&!lvCv.running&&!lvCv.done)?(done&&rpTime(lvCv.startedAgain)?'Continue without its later changes…':'Continue the cutover…'):(resume?'Finish the cutover…':'Cut over…');byId('rpCutOpen').title=!j?'':(cutDone?'This job is cut over.':(busy?'This job is cutting over now.':(!canCut?(rdy&&rdy.decision==='blocked'?'Cutover is off: '+rdyBlockText(rdy):(fs?'Cutover is off until every drive finishes a clean copy.':'Cutover is off until the first round has finished.')):'')));
+    byId('rpCutOpen').disabled=rpBusy||!j||cutDone||busy||asked||!canCut||!!(lvMine&&lvCv.running);byId('rpCutOpen').classList.toggle('hidden',!j||cutDone||busy||asked||!canCut||!!(lvMine&&lvCv.running));byId('rpCutOpen').textContent=(lvMine&&lvCv.error&&!lvCv.running&&!lvCv.done)?(done&&rpTime(lvCv.startedAgain)?'Continue and lose changes…':'Continue the cutover…'):(resume?'Finish the cutover…':'Cut over…');byId('rpCutOpen').title=!j?'':(cutDone?'This job is cut over.':(busy?'This job is cutting over now.':(!canCut?(rdy&&rdy.decision==='blocked'?'Cutover is off: '+rdyBlockText(rdy):(fs?'Cutover is off until every drive finishes a clean copy.':'Cutover is off until the first round has finished.')):'')));
     // The window closes by itself only when its cutover runs or there is
     // nothing left to cut over. A check that fails meanwhile is said in it.
     if(byId('rpCutForm').open){if(byId('rpCutOpen').disabled&&!rpBusy&&!rpCutAsking&&(!j||cutDone||busy||asked||lvMine&&lvCv.running)){actShow(byId('rpCutForm'),false);}else{rpCutCarrySync(carries,spec);byId('rpCutTitle').textContent=(carries?'Continue the cutover of ':'Cut over ')+spec.name;rdyDraw(byId('rdyCutBox'),rdy,{issuesOnly:true,cut:true});byId('rpCutWhy').textContent=!canCut&&!done?byId('rpCutOpen').title:!typed?carries&&cfmStyle()==='tick'?(rpCutStartedAgain()?'Choose Roll back the move, or tick what is lost to continue.':'Tick that the old server stayed off to continue.'):(cfmStyle()==='tick'?'Tick "I understand" to turn on Cut over and Finish cutover by hand.':'Type the job name to turn on Cut over and Finish cutover by hand.'):(st.state==='syncing'?'Finish cutover by hand is off while a round runs: pause the job first.':'');}}
@@ -30776,7 +30777,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     }
     if(!on){return;}
     rpCutOffWords();var next=vmArr(cv.steps).filter(function(s){return s.state!=='done'&&s.state!=='skipped';})[0];
-    byId('rpCutCarryText').textContent=spec.name+' was seen off after its last copy, so nothing is copied or shut down again. The cutover carries on at "'+((next&&next.title)||'the next step')+'".';
+    byId('rpCutCarryText').textContent=(rpCutStartedAgain()?spec.name+' ran again after its last copy, and going on copies nothing more from it. The cutover would carry on':spec.name+' was seen off after its last copy, so nothing is copied or shut down again. The cutover carries on')+' at "'+((next&&next.title)||'the next step')+'".';
   }
   byId('rpCutOffStayed').addEventListener('change',function(){
     if(!byId('rpCutForm').classList.contains('carries')||cfmStyle()!=='tick'){return;}
@@ -30786,9 +30787,16 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // Rule 672: an old server that was seen started again wrote after its last
   // copy. Going on loses that, so the tick says it and the roll back leads.
   function rpCutStartedAgain(){var cv=rpDetail?rpLiveCutoverFor(rpDetail.agent,rpDetail.id):null;return cv&&!cv.done&&!rpTime(cv.rolledBack)?rpTime(cv.startedAgain):'';}
+  // The time of that last copy, of the drive copied first: what was saved later
+  // is lost. When it was seen started again says nothing about that.
+  function rpCutLastCopy(){
+    var pl=rpDetail?rpLivePlanFor(rpDetail.agent,rpDetail.id):null,first='',open=false;
+    vmArr(pl&&pl.pairs).forEach(function(p){if(!p.dest){return;}var t=p.finalOk?rpTime(p.finalAt):'';if(!t){open=true;}else if(!first||new Date(t)<new Date(first)){first=t;}});
+    return first&&!open?' ('+rpWhen(first)+')':'';
+  }
   function rpCutOffWords(){
     var at=rpCutStartedAgain();
-    byId('rpCutOffText').textContent=at?'The old server can\'t be turned on any more. Continue without what it saved after it started again ('+rpWhen(at)+')':'The old server stayed off and was not used since its last copy';
+    byId('rpCutOffText').textContent=at?'The old server can\'t be turned on any more. Continue without what was saved on it after its last copy'+rpCutLastCopy():'The old server stayed off and was not used since its last copy';
     byId('rpCutOffHelp').textContent=at?'If it can be turned on, do that instead: choose Roll back the move, resume the job and cut over again. Then nothing is lost.':'If it was used, start over: turn it on, choose Roll back the move, resume the job and cut over again.';
   }
   function rpCutOffAsk(on){rpCutOffWords();if(byId('rpCutForm').classList.contains('carries')){cfmClear(byId('rpCutoverTyped'));}byId('rpCutOffStayed').checked=false;byId('rpCutOffRow').classList.toggle('hidden',!on);if(on){byId('rpCutOffRow').scrollIntoView({block:'nearest'});byId('rpCutOffStayed').focus();}}
@@ -35741,7 +35749,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(byId('rpCutForm').classList.contains('carries')){
       if(!byId('rpCutOffStayed').checked){vmSetStatus('rpCutStatus',rpCutStartedAgain()?'Choose Roll back the move, or tick below what is lost.':'Tick that the old server stayed off, or start over as described below.',true);return;}
       var carry={typed:rpTyped(),offStayed:true};if(tid){carry.target=tid;}
-      cfmAsk({title:'Continue the cutover of '+n,text:[(rpCutStartedAgain()?'What the old server saved after it started again is lost. ':'The old server stayed off since its last copy. ')+svcLiveNames(pl||{},tgt).target+' is prepared to start as the old server.'],button:'Continue the cutover'},function(){rpJobAction('cutover',carry);});return;
+      cfmAsk({title:'Continue the cutover of '+n,text:[(rpCutStartedAgain()?'What was saved on the old server after its last copy'+rpCutLastCopy()+' is lost. ':'The old server stayed off since its last copy. ')+svcLiveNames(pl||{},tgt).target+' is prepared to start as the old server.'],button:'Continue the cutover'},function(){rpJobAction('cutover',carry);});return;
     }
     if(pl){var down=byId('rpCutShutdown').checked,restart=byId('rpCutRestart').checked,hosts=svcLiveNames(pl,tgt);
       // Rule 337: continuing a cutover whose old server was already shut
