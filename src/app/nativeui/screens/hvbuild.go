@@ -1194,7 +1194,21 @@ func (h *HvBuild) blankPlan() {
 }
 
 // readExisting is hbReadExisting.
-func (h *HvBuild) readExisting() {
+func (h *HvBuild) readExisting() { h.readExistingSoon(0) }
+
+// readExistingSoon: a press while an earlier request is still answered waits
+// for it, up to 20 seconds, instead of doing nothing (rule 674). A redraw
+// between press and release loses no press here: the button that was pressed
+// gets the release itself.
+func (h *HvBuild) readExistingSoon(waited int) {
+	if h.busy && waited < 100 {
+		if waited == 0 {
+			h.say("Waiting for the last request to finish…", false)
+			h.relayout()
+		}
+		time.AfterFunc(200*time.Millisecond, func() { h.onUI(func() { h.readExistingSoon(waited + 1) }) })
+		return
+	}
 	name := strings.TrimSpace(h.existingName())
 	if name == "" {
 		if h.mode == "join" {

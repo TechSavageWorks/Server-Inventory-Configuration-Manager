@@ -266,3 +266,28 @@ func TestNoAnswerInPlainWords(t *testing.T) {
 		t.Error(s)
 	}
 }
+
+// A press on Read the cluster is lost neither to a redraw between press and
+// release nor to a request that is still answered (rule 674).
+func TestReadTheClusterKeepsThePress(t *testing.T) {
+	h, api, u, q := newHbTest(t, `"serial":1,"plan":null`)
+	h.sections[0].Children[1].(*ui.ChoiceGrid).OnPick(2)
+	*h.existName = "hvclu.example.com"
+	h.renderEditor()
+	u.Layout()
+	b := findButton(h.editor, "Read the cluster").Bounds
+	at := ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2}
+	h.busy = true
+	u.Dispatch(&ui.Event{Kind: ui.MouseDown, Pos: at, Button: ui.ButtonLeft, Clicks: 1})
+	h.renderEditor()
+	u.Layout()
+	u.Dispatch(&ui.Event{Kind: ui.MouseUp, Pos: at, Button: ui.ButtonLeft})
+	if h.saveStatus.Text != "Waiting for the last request to finish…" {
+		t.Fatalf("the press did nothing: %q", h.saveStatus.Text)
+	}
+	if api.last("/api/hvbuild/readexisting") != nil {
+		t.Fatal("sent beside another request")
+	}
+	h.busy = false
+	q.drain(func() bool { return api.last("/api/hvbuild/readexisting") != nil })
+}
