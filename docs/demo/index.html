@@ -25564,6 +25564,19 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     request('POST','/api/repl/failover'+fvTargetQuery(false),body,function(err,data){fvBusy=false;if(err){vmSetStatus('fvStatus',err,true);}else{done(data||{});}fvLoad(false);});
   }
   function rpWhen(text){return fmtWhen(text);}
+  // When a job that copies changes as they happen copies next: the drive that
+  // waits longest decides. The pauses are those of volwatch.go (rule 684).
+  function rpFilesSlow(pl){
+    var slow=null;
+    vmArr(pl&&pl.pairs).forEach(function(p){
+      if(!p.dest||p.finalOk||p.state!=='done'||!rpTime(p.lastPass)){return;}
+      var why=p.noJournal?'its change journal can\u2019t be used':(p.fileSystem&&String(p.fileSystem).toUpperCase()!=='NTFS'?'it has no change journal':''),mode=(p.watchStatus||{}).mode;
+      var due=why?Date.parse(p.lastPass)+900000:(Number(p.failed)||p.snapMissed?Date.parse(p.lastPass)+900000:mode==='deferred'?Date.parse(p.lastPass)+120000:0);
+      if(due&&(!slow||due>slow.due)){slow={due:due,why:p.letter+': '+(why?'is compared in full every 15 minutes, because '+why+'.':Number(p.failed)||p.snapMissed?'left files behind and copies them again 15 minutes later.':'has changes that need a full pass, which starts a few minutes after the last one.')};}
+    });
+    return slow;
+  }
+  function rpFilesNext(pl){var s=rpFilesSlow(pl);return !s?'Within seconds':s.due>Date.now()?rpWhen(new Date(s.due).toISOString()):'Soon';}
   function rpIsFilesOnly(j){return !!(j&&j.spec&&j.spec.filesOnly&&!vmArr(j.spec.disks).length);}
   function rpPlanMatchesJob(pl,agentId,jobId){
     if(!pl||!agentId||!jobId){return false;}
@@ -26379,7 +26392,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
           }else{
             tr.appendChild(el('td','',fs?(fs.seeded&&fs.oldestPass&&fs.oldestSec>=0?rpAge(fs.oldestSec)+' old':'None yet'):(j.rpoSeconds>=0&&st.recoveryPoint&&!/^0001-/.test(st.recoveryPoint)?rpAge(j.rpoSeconds)+' old':'None yet')));
           }
-          tr.appendChild(el('td','',stale?'When the agent answers':st.state==='cut-over'?'None':rpCutAt(j)&&st.state!=='cutting-over'?'Cutover '+rpWhen(rpCutAt(j)):st.state==='paused'?(rpCutRunsJob(j)?'Now':'On resume'):fs&&fs.plan&&(fs.plan.paused||fs.plan.jobUnavailable)?'On hold':(fs?(fs.state==='syncing'?'Now':(fs.plan&&fs.plan.every?'Every '+fs.plan.every+' min':fs.plan&&fs.plan.agent&&fs.plan.job&&(fs.plan.watch||!fs.plan.watchOff)?'Within seconds':'When you choose')):(st.state==='syncing'?'Now':(rpWhen(st.nextRun)||'Soon')))));
+          tr.appendChild(el('td','',stale?'When the agent answers':st.state==='cut-over'?'None':rpCutAt(j)&&st.state!=='cutting-over'?'Cutover '+rpWhen(rpCutAt(j)):st.state==='paused'?(rpCutRunsJob(j)?'Now':'On resume'):fs&&fs.plan&&(fs.plan.paused||fs.plan.jobUnavailable)?'On hold':(fs?(fs.state==='syncing'?'Now':(fs.plan&&fs.plan.every?'Every '+fs.plan.every+' min':fs.plan&&fs.plan.agent&&fs.plan.job&&(fs.plan.watch||!fs.plan.watchOff)?rpFilesNext(fs.plan):'When you choose')):(st.state==='syncing'?'Now':(rpWhen(st.nextRun)||'Soon')))));
+          var slowNext=fs&&fs.plan&&!stale&&/^(Soon|.*\d.*)$/.test(tr.lastChild.textContent)&&!fs.plan.every&&st.state!=='paused'&&!rpCutAt(j)?rpFilesSlow(fs.plan):null;if(slowNext){tr.lastChild.title=slowNext.why;}
           var open=el('td','rp-open-cell'),oc=el('div','dp-cell');
           if(rmv&&rmv.canFailNow&&rmv.status&&rmv.status.state==='down'){var fb=rpButton('Fail over now…','data-rm-fail',key,true);fb.classList.add('dp-fix');fb.setAttribute('aria-haspopup','dialog');oc.appendChild(fb);}
           else if(!stale&&!untold&&rpSeeded(j)&&!rpCutAsked(j)&&!rpCutRuns(a)&&st.state!=='cut-over'&&st.state!=='cutting-over'){var cb=rpButton('Cut over','data-rp-goto-cutover',key,true);cb.classList.add('dp-fix');cb.title=fs?'':'Test failover is in the job\'s details.';oc.appendChild(cb);}

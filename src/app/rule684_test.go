@@ -50,6 +50,15 @@ func TestCheckNamesACopyWithoutWindows(t *testing.T) {
 	}
 }
 
+func TestAdaptersNamedAlikeAreToldApartInTheLog(t *testing.T) {
+	before := []vmNIC{{Label: "Network Adapter", Network: "LAN", HostPort: "p1"}, {Label: "Network Adapter", Network: "Backup", HostPort: "p2"}}
+	now := []vmNIC{{Label: "Network Adapter", MAC: "02:00:5E:00:53:01", HostPort: "p1"}, {Label: "Network Adapter", MAC: "02:00:5E:00:53:02", HostPort: "p2"}}
+	_, changes := guestSameNICs(before, now)
+	if got := strings.Join(changes, "; "); !strings.Contains(got, "Network Adapter on LAN has") || !strings.Contains(got, "Network Adapter on Backup has") {
+		t.Fatal(got)
+	}
+}
+
 func TestFailedCheckForgetsAnEarlierVerification(t *testing.T) {
 	at := time.Unix(100000, 0)
 	old := &replDiskCheckpoint{Sequence: 4, Point: at, Verified: at, VerifiedSequence: 4}

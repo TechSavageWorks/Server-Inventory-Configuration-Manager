@@ -13761,6 +13761,11 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await goTool(f,'replicate');
   const row='#rpAgents tr[data-rp-row="ag1|row-job"]',has=t=>f.page.waitForFunction(([r,x])=>document.querySelector(r)?.innerText.includes(x),[row,t],{timeout:12000});
   await has('Within seconds');
+  // Rule 684: a drive without a usable journal is copied every 15 minutes, and the row says when.
+  c.noJournal='The volume change journal is not active.';f.repl.serial++;
+  await f.page.waitForFunction(r=>{const x=[...document.querySelectorAll(r+' td')].find(t=>/change journal can.t be used/.test(t.title));return x&&/\d:\d\d/.test(x.textContent);},row,{timeout:12000});
+  assert(!(await f.page.locator(row).innerText()).includes('Within seconds'));
+  delete c.noJournal;f.repl.serial++;await has('Within seconds');
   Object.assign(c,{state:'running',stagePending:true,destUsed:5*gib,startedAt:iso(now)});f.repl.serial++;
   await has('5.0 GB there');await has('Comparing files');
   c.snapNow={file:2,files:4,name:'a.db',sent:1,startedAt:iso(now)};
