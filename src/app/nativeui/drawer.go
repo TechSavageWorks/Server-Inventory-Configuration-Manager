@@ -298,7 +298,7 @@ func (d *Drawer) SetHeadButton(b *Button) {
 func (d *Drawer) SetFootLead(lead Widget, status *Label) {
 	st := Widget(d.status)
 	if status != nil {
-		status.Grow, status.Shrink = 1, true
+		status.Grow, status.Shrink, status.Wrap = 1, true, true // a long refusal is never cut
 		st = status
 	}
 	d.foot.Children = []Widget{lead, st, d.buttons}

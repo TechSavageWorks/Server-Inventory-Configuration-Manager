@@ -71,6 +71,7 @@ type Label struct {
 	// MinLines keeps room for that many wrapped lines (CSS min-height).
 	MinLines int
 	lines    []string
+	laid     string // the words lines hold
 }
 
 // Text makes a label of size px in the muted/normal tone.
@@ -150,7 +151,8 @@ func (l *Label) spacing(s string) float64 { return l.Spacing * float64(len([]run
 func (l *Label) Layout(x *Ctx, r Rect) {
 	l.Bounds = r
 	if l.Wrap {
-		l.lines = wrapText(x, l.font(x), l.shown(), r.W)
+		l.laid = l.shown()
+		l.lines = wrapText(x, l.font(x), l.laid, r.W)
 	}
 }
 
@@ -173,6 +175,10 @@ func (l *Label) Paint(x *Ctx, c Canvas) {
 		}
 		c.Text(f, col, l.Bounds.X, l.Bounds.Y+(l.Bounds.H-lh)/2+pad, TextFits(c, f, s, l.Bounds.W+0.5))
 		return
+	}
+	if s := l.shown(); s != l.laid { // set since the last layout: never the old words
+		l.laid = s
+		l.lines = wrapText(x, f, s, l.Bounds.W)
 	}
 	y := l.Bounds.Y
 	for _, s := range l.lines {
