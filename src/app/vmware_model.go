@@ -930,7 +930,9 @@ func assessVM(vm vmMachine, target string, now time.Time) vmReadiness {
 	case vmKindPhysical:
 		add(vmSeverityInfo, "server-size", fmt.Sprintf("Needs a server with at least %d cores, %s memory and %s of disk.", vm.CPUs, vmFormatBytes(vm.MemoryMB<<20), vmFormatBytes(vm.ProvisionedBytes)), "Windows treats the new hardware as a different computer: plan reactivation and check per-core licensing.")
 	}
-	if !powered && !vm.Template {
+	if strings.EqualFold(vm.PowerState, "suspended") && !vm.Template {
+		add(vmSeverityInfo, "suspended", "The VM is suspended or saved: its programs stand still, and what they had in memory is not on its disks.", "Start it before the migration, or shut it down from inside.")
+	} else if !powered && !vm.Template {
 		text, action := "The VM is powered off: a good first test migration.", ""
 		if os.Family == "windows" && len(vm.NICs) > 0 && target == vmTargetHyperV {
 			text += " Its network settings can't be read while it is off. A recording made while it ran is kept; without one, the fix-up reads them from Windows on the new VM."
@@ -987,14 +989,30 @@ func vmPlural(count int, one, many string) string {
 	return fmt.Sprintf("%d %s", count, many)
 }
 
+// setPower puts a VM's new power state on it and checks its readiness again,
+// so no finding describes the state before (rule 680).
+func (vm *vmMachine) setPower(state string, now time.Time) {
+	vm.PowerState = state
+	// Tools that are installed start with the VM; the next read says for sure.
+	vm.ToolsRunning = state == "poweredOn" && vm.ToolsStatus != "" && vm.ToolsStatus != "guestToolsNotInstalled"
+	vm.assess(now)
+}
+
+// assess fills the VM's readiness for every target. It makes a new list,
+// because copies of the VM share the old one.
+func (vm *vmMachine) assess(now time.Time) {
+	readiness := make([]vmReadiness, 0, len(vmTargets))
+	for _, target := range vmTargets {
+		readiness = append(readiness, assessVM(*vm, target, now))
+	}
+	vm.Readiness = readiness
+}
+
 // assessInventory fills every VM's readiness for every target.
 func assessInventory(inventory *vmInventory, now time.Time) {
 	vmFixHostManagementIPs(inventory)
 	for index := range inventory.VMs {
-		inventory.VMs[index].Readiness = nil
-		for _, target := range vmTargets {
-			inventory.VMs[index].Readiness = append(inventory.VMs[index].Readiness, assessVM(inventory.VMs[index], target, now))
-		}
+		inventory.VMs[index].assess(now)
 	}
 }
 

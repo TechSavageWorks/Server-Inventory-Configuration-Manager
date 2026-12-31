@@ -144,6 +144,11 @@ func leftoverCleanUpCutsOver(t *testing.T, paused string) {
 	if err := runner.BeginLeftoverCleanup(plan.ID, "vm-app01", false); err != nil {
 		t.Fatal(err)
 	}
+	runner.mu.Lock()
+	if lo := mbFindVM(p, "vm-app01").Leftover; lo != nil && lo.Resumes != (paused != "") {
+		t.Errorf("paused %q, but resumes is %v", paused, lo.Resumes)
+	}
+	runner.mu.Unlock()
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		fake.mu.Lock()

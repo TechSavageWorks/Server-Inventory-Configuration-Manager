@@ -166,10 +166,7 @@ func vmApplyPrepareResult(inventory *vmInventory, id string, result vmPrepareRes
 		if result.PowerState == "poweredOff" {
 			vm.ToolsRunning = false
 		}
-		vm.Readiness = nil
-		for _, target := range vmTargets {
-			vm.Readiness = append(vm.Readiness, assessVM(*vm, target, now))
-		}
+		vm.assess(now)
 	}
 	return true
 }

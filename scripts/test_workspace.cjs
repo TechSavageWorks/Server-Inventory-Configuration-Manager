@@ -9819,7 +9819,17 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(await f.page.locator('.mp-chip.good',{hasText:'Waits for its sync'}).count(),0,'not green while it waits');
   vm.lastSync=ago(1);await has('test it, then cut over');assert.equal(await f.page.locator('[data-mp-test="vm-a"]').count(),1,'tested as before once it was synced');
   vm.leftover={found:ago(1),id:'n-1',name:'APP01',host:'HV02',state:'Off',ours:true,canClean:true,adoptable:true,why:'The new VM APP01 is still on HV02.'};
-  await f.page.waitForSelector('#asPane [data-lo-clean]',{timeout:15000});vm.state='cutting';
+  await f.page.waitForSelector('#asPane [data-lo-clean]',{timeout:15000});
+  // Rule 681: the VM left over is settled first, so Next step never opens a normal cutover.
+  const next=t=>f.page.waitForFunction(x=>{const l=Array.from(document.querySelectorAll('#asPane .dp-tasks .dp-task')).map(b=>b.getAttribute('data-label')),p=document.querySelector('#asPane .dp-tasks .dp-task-primary');return !l.includes('Cut over\u2026')&&(x?!!p&&p.getAttribute('data-label')===x:!p||!/cut/i.test(p.getAttribute('data-label')));},t,{timeout:15000});
+  await next('Use this VM\u2026');await f.page.setViewportSize({width:1440,height:900});await f.page.screenshot({path:out+'/leftover-row.png'});
+  await f.page.locator('#asPane .dp-tasks .dp-task-primary').click();await f.page.locator('#migrateDialog').waitFor({state:'visible'});await f.page.locator('#migrateDialogCancel').click();
+  vm.leftover.adoptable=false;await next('Clean up and cut over\u2026');vm.leftover.canClean=false;await next('Check the host again');
+  // While the clean-up of a paused VM runs, it says that the VM carries on by itself.
+  vm.paused=true;Object.assign(vm.leftover,{step:'copies',resumes:true});await has('It carries on by itself for the cutover after the clean-up');await next('');
+  assert.equal(await f.page.locator('#asPane [data-mp-resumevm]').first().isDisabled(),true,'no Resume while it carries on by itself');
+  vm.leftover.resumes=false;await has('Resume carries on with it');assert.equal(await f.page.locator('#asPane [data-mp-resumevm]').first().isDisabled(),false,'a pause during the clean-up holds');
+  vm.paused=false;vm.leftover.step='';vm.leftover.canClean=true;await f.page.waitForSelector('#asPane [data-lo-clean]',{timeout:15000});vm.state='cutting';
   await f.page.waitForFunction(()=>!document.querySelector('[data-lo-clean],[data-lo-adopt],[data-lo-check]'),null,{timeout:15000});
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
@@ -16689,6 +16699,12 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await f.page.waitForSelector('#tabHistory [data-mh-row]',{timeout:8000});
   await f.page.locator('#tabHistory [data-mh-row]').first().click();
   await f.page.waitForFunction(()=>((document.querySelector('#mhPane')||{}).textContent||'').includes('Final copy from source'));
+  // Fault 342: a rolled back migration is found by the word its row shows, and has its own state.
+  await f.page.route('**/api/history/migrations',async r=>{const x=await r.fetch(),d=await x.json();d.migrations.push(Object.assign({},d.migrations[0],{id:'plan:p9|vm-9',name:'WEB09',kind:'plan',state:'rolled-back'}));await r.fulfill({response:x,json:d});});
+  {const names=want=>f.page.waitForFunction(w=>{const l=Array.from(document.querySelectorAll('#mhRows [data-mh-row]')).map(n=>n.textContent);return l.length===w.length&&w.every((x,i)=>l[i].includes(x));},want,{timeout:8000});
+   await f.page.locator('#mhRefresh').click();await names(['APP01','WEB09']);await f.page.locator('#mhSearch').fill('rolled back');await names(['WEB09']);await f.page.locator('#mhSearch').fill('');
+   await f.page.locator('#mhStateFilter').selectOption('rolled-back');await names(['WEB09']);await f.page.locator('#mhStateFilter').selectOption('');await names(['APP01','WEB09']);}
+  await f.page.unroute('**/api/history/migrations');
   // History opens at the row chosen by hand; one without a history shows none (rule 607).
   await goTool(f,'servers');f.servers.rows=[['ag1','j1','APP01'],['ag1','j2','FILES02']].map(([agent,job,name])=>({key:'job:'+agent+'|'+job,kind:'job',method:'Agent replication',agent,job,name,state:'insync',stateText:'In sync',percent:-1,actions:['sync']}));
   // A file share move names its own history.
