@@ -71,7 +71,7 @@ func replAgentCopying(row replAgentRow) bool {
 		return false
 	}
 	for _, job := range row.Live.Jobs {
-		if job.Status.State == replStateSyncing || job.Status.State == replStateCutover {
+		if job.Status.State == replStateSyncing || job.Status.State == replStateCutover || replShuttingDown(job.Status) {
 			return true
 		}
 	}
@@ -189,6 +189,9 @@ func replAgentUpdateWhy(row replAgentRow, console string) string {
 	for _, job := range row.Live.Jobs {
 		if job.Status.State == replStateCutover {
 			return "a job is cutting over"
+		}
+		if replShuttingDown(job.Status) {
+			return "it shuts down after its cutover"
 		}
 		// Restarting the agent ends its running round and any shadow copy
 		// a drive copy reads through it, so the round starts again and the

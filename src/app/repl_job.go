@@ -438,6 +438,9 @@ type replJobStatus struct {
 	// rule 289). Cut over then means "services stopped", never "every disk
 	// verified".
 	FinalCopyByTarget bool `json:"finalCopyByTarget,omitempty"`
+	// Shutdown is the planned shutdown of this server after its cutover
+	// (rule 686): saved until it went off, and red when it stayed on.
+	Shutdown *replShutdownPlan `json:"shutdown,omitempty"`
 	// Public digest, never the private grant carried on the copied disk.
 	BootReceipt string `json:"bootReceipt,omitempty"`
 	// CutoverAsked is when a cutover was asked for that first compares
@@ -714,7 +717,7 @@ type replJob struct {
 	// attempt invalidates automatic recovery. Never return this in Jobs.
 	liveAttempt       string
 	recovering        bool
-	shutdownRequested bool // one request for this cutover, never replayed on agent startup
+	shutdownRequested bool // one request for this cutover; the saved plan is in status.Shutdown
 	// generation counts rounds, so a round the watchdog abandoned never
 	// writes into a later round's status.
 	generation int
@@ -773,17 +776,22 @@ type replAgent struct {
 	// for: that cutover waits for this server to be off, so the delay only
 	// lets the answer go out (rule 441).
 	askedShutdownDelay time.Duration
-	sourcePin          string
-	bootDevice         string // local Windows hardware pin, independent of the copied installation
-	jobsNote           string // rule 334: the job records came from an earlier copy or were lost
-	mu                 sync.Mutex
-	dir                string
-	platform           replPlatform
-	jobs               map[string]*replJob
-	alerts             []replAlert
-	alertID            int
-	now                func() time.Time
-	newSink            func(ctx context.Context, link replReceiverLink, target string) (replSink, error)
+	// resumeShutdownDelay is the shortest wait before a saved shutdown is
+	// carried out by a started agent; bootedAt, for tests, when this server
+	// started (repl_shutdown.go).
+	resumeShutdownDelay time.Duration
+	bootedAt            func() time.Time
+	sourcePin           string
+	bootDevice          string // local Windows hardware pin, independent of the copied installation
+	jobsNote            string // rule 334: the job records came from an earlier copy or were lost
+	mu                  sync.Mutex
+	dir                 string
+	platform            replPlatform
+	jobs                map[string]*replJob
+	alerts              []replAlert
+	alertID             int
+	now                 func() time.Time
+	newSink             func(ctx context.Context, link replReceiverLink, target string) (replSink, error)
 	// probeReceiver asks a receiver for its disks with the job's pin and
 	// code; reachReceiver uses it to choose between the receiver's addresses.
 	probeReceiver func(ctx context.Context, address, thumbprint, code string) (bool, []vmReceiverDisk, error)
@@ -901,7 +909,7 @@ func newReplAgent(dir string, platform replPlatform) (*replAgent, error) {
 	if err := os.MkdirAll(filepath.Join(dir, "Logs"), 0700); err != nil {
 		return nil, err
 	}
-	a := &replAgent{dir: dir, platform: platform, jobs: map[string]*replJob{}, now: time.Now, shutdownDelay: 30 * time.Second, askedShutdownDelay: 2 * time.Second}
+	a := &replAgent{dir: dir, platform: platform, jobs: map[string]*replJob{}, now: time.Now, shutdownDelay: 30 * time.Second, askedShutdownDelay: 2 * time.Second, resumeShutdownDelay: replShutdownResume}
 	a.newSink = func(ctx context.Context, link replReceiverLink, target string) (replSink, error) {
 		return newVMRemoteSink(ctx, link.Address, link.Thumbprint, link.Code, target)
 	}
@@ -1929,6 +1937,7 @@ func (a *replAgent) actionAs(caller, id, action, attempt string, finished time.T
 		}
 		job.boot = startup
 		job.status.BootReceipt = ""
+		a.dropShutdownLocked(job)
 		job.cutover = true
 		job.liveAttempt = attempt
 		job.parkedAt = time.Time{}
@@ -1978,13 +1987,15 @@ func (a *replAgent) actionAs(caller, id, action, attempt string, finished time.T
 		if job.shutdownRequested {
 			return nil
 		}
-		previous, previousAttempt := job.status.Message, job.liveAttempt
+		previous, previousAttempt, previousPlan := job.status.Message, job.liveAttempt, job.status.Shutdown
 		job.liveAttempt = ""
+		a.planShutdownLocked(job, a.askedShutdownDelay)
 		job.status.Message = replShutdownNotice(job.spec.ReturnID != "", a.askedShutdownDelay)
 		if err := a.saveLocked(); err != nil {
-			job.status.Message, job.liveAttempt = previous, previousAttempt
+			job.status.Message, job.liveAttempt, job.status.Shutdown = previous, previousAttempt, previousPlan
 			return err
 		}
+		a.clearAlertsLocked(job, replShutdownAlert)
 		a.logLocked(job, "The console asked to shut the source server down after its cutover.")
 		a.queueShutdownLocked(job, a.askedShutdownDelay)
 		return nil
@@ -2043,12 +2054,14 @@ func (a *replAgent) actionAs(caller, id, action, attempt string, finished time.T
 		job.status.State, job.status.NextRun, job.status.RescanNext = replStatePaused, time.Time{}, true
 		job.status.RescanBegun, job.status.RescanID = false, "" // its checkpoints are from before the moved server ran
 		job.status.FinalCopyByTarget = false
+		job.status.Shutdown = nil
 		job.status.Message = "Rolled back. The job is paused. Verify the source services and keep the replacement offline. Resume to compare the copies before replicating again."
 		if err := a.saveLocked(); err != nil {
 			job.status, job.recovery, job.cutover, job.spec.CutoverAt, job.liveAttempt = oldStatus, oldRecovery, oldCut, oldAt, oldAttempt
 			job.shutdownRequested = oldShutdown
 			return fmt.Errorf("could not save the rollback plan. No services were started: %w", err)
 		}
+		a.clearAlertsLocked(job, replShutdownAlert)
 		a.logLocked(job, "Rolled back after cutover. The job is paused and the next round rescans the receiver's disks.")
 		if len(services) > 0 {
 			job.recovering = true
@@ -2112,6 +2125,10 @@ func (a *replAgent) actionAs(caller, id, action, attempt string, finished time.T
 			}
 		}
 	case "clear":
+		if plan := job.status.Shutdown; plan != nil && !plan.StillOn.IsZero() {
+			job.status.Shutdown = nil // a person says that it may stay on
+			job.status.Message = "Cut over. The old server was left on: a person cleared the warning about it."
+		}
 		for i := range a.alerts {
 			if a.alerts[i].Job == id {
 				a.alerts[i].Cleared = true
@@ -2177,7 +2194,7 @@ func (a *replAgent) Tick() {
 		return
 	}
 	now := a.now()
-	changed := false
+	changed := a.tickShutdownsLocked(now)
 	for _, job := range a.jobs {
 		state := job.status.State
 		if state == replStateCutDone && a.moved[job.spec.ID] && a.tickFinishLocked(job, now) {
@@ -3494,6 +3511,7 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 	if shutdown {
 		job.liveAttempt = ""
 		job.status.Message += replShutdownNotice(spec.ReturnID != "", a.shutdownDelay)
+		a.planShutdownLocked(job, a.shutdownDelay)
 	} else if byTarget {
 		job.status.Message += "Leave this server running until the target has finished the final copy; the cutover on the target shuts it down."
 	} else {
@@ -3503,6 +3521,7 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 	// from disk and restart its services. Return to the recovery path first.
 	if err := a.saveLocked(); err != nil {
 		job.status.State, job.status.CutoverAt, job.status.BootReceipt = replStateCutover, time.Time{}, ""
+		job.status.Shutdown = nil
 		job.status.Message = "Could not save the cutover. Restoring source services."
 		job.running = true
 		a.mu.Unlock()
@@ -3552,6 +3571,7 @@ func replShutdownNotice(returning bool, delay time.Duration) string {
 
 // The copy result is durable before the timer starts. A queued shutdown
 // is not proof of isolation. Never transfer the timer to a different job.
+// The plan saved with the job outlives the timer (repl_shutdown.go).
 // Caller holds a.mu.
 func (a *replAgent) queueShutdownLocked(job *replJob, delay time.Duration) {
 	job.shutdownRequested = true
@@ -3573,10 +3593,22 @@ func (a *replAgent) queueShutdownLocked(job *replJob, delay time.Duration) {
 				return
 			}
 			job.shutdownRequested = false
+			job.status.Shutdown = nil
 			job.status.Message = "Shutdown failed after the final copy. Keep the copy offline until you confirm the source server is off."
 			a.logLocked(job, "The source server could not be shut down: %s", err)
 			if err := a.saveLocked(); err != nil {
 				a.logLocked(job, "Could not save the shutdown failure: %s", err)
+			}
+			return
+		}
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if plan := job.status.Shutdown; current() && plan != nil && plan.StillOn.IsZero() {
+			asked := *plan
+			asked.Asked = a.now().UTC()
+			job.status.Shutdown = &asked
+			if err := a.saveLocked(); err != nil {
+				a.logLocked(job, "Could not save that the shutdown was asked for: %s", err)
 			}
 		}
 	})
@@ -3626,6 +3658,9 @@ func (a *replAgent) Run(ctx context.Context) {
 	ticker := time.NewTicker(replTickInterval)
 	defer ticker.Stop()
 	a.restartInterruptedServices()
+	a.mu.Lock()
+	a.settleShutdownsLocked()
+	a.mu.Unlock()
 	go a.restoreMovedNetwork(ctx.Done())
 	a.Tick()
 	for {
