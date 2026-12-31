@@ -7802,6 +7802,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(c=>document.querySelectorAll(c+' [data-cf-finding]').length===3,card,{timeout:15000});
   assert.equal(await f.page.locator(card+' [data-cf-act="continue-anyway"]').count(),0,'a blocking finding cannot be overridden');
   assert.match(await f.page.locator(card+' [data-cf-finding="f3"]').textContent(),/Must fix/);
+  // The row has the same color as the card: it waits, it did not fail (rule 677).
+  assert.deepEqual(await f.page.evaluate(()=>Array.from(document.querySelectorAll('[data-lc-row] .dp-bar')).map(b=>b.className)),['dp-bar tone-warning']);
   await fits('blocking');
   // Dark mode keeps the card legible.
   await f.page.locator('#helpMenuButton').click();await f.page.locator('#helpSettings').click();await f.page.locator('#themeSelect').selectOption('dark');await f.page.locator('#settingsClose').click();
@@ -14722,7 +14724,7 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('A server that its own cutover shut down is not reported as a fault, and a stopped cutover says why nothing is checked ahead (rule 671)',async()=>{const f=await fixture(browser);try{
-  const p=f.page,pin='F'.repeat(64),target='birch.lab.example',iso=ms=>new Date(Date.now()-ms).toISOString();
+  const p=f.page,pin='F'.repeat(64),target='birch.lab.example',iso=ms=>new Date(Date.now()-ms).toISOString();f.state.appVersion='3.6.51';
   const job={spec:{id:'jobA',name:'OAK',filesOnly:false,receiver:{address:target+':44380',thumbprint:pin},disks:[]},status:{state:'idle',initialCopyAt:iso(9e7),rounds:9,disks:[]}};
   const plan={agent:'ag1',job:'jobA',source:'OAK',every:15,pairs:[{letter:'C',system:true,dest:'C:\\Moved server\\C\\',state:'done',finalOk:true,startedAt:iso(9e6),lastPass:iso(8e6)}]};
   const cut={agent:'ag1',job:'jobA',done:false,running:true,started:iso(6e4),steps:[{id:'shutdown',title:'Shut down the old server',state:'running'}]};
@@ -14747,14 +14749,18 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   assert.equal(await asks(),true,'asks before a cutover ten minutes away');
   // A paused job whose cutover runs does not ask for Resume: the cutover resumes it (rule 675).
   delete job.timedCutover;plan.paused=true;await p.waitForFunction(()=>/Choose Resume to continue/.test(document.querySelector('#rpDetails').textContent)&&!document.querySelector('#rpPause').classList.contains('hidden'),null,{timeout:15000});
+  // An agent that is out of date is not updated during it, and the row never waits "On resume" (rule 676).
+  f.repl.agents[0].live.version='3.0.1';await p.locator('#rpRows [data-rp-update]').first().waitFor({timeout:15000});
+  assert(/On resume/.test(await p.locator('#rpRows .rp-job-row').first().textContent()));
   Object.assign(cut,{running:true,error:'',finished:''});
   await p.waitForFunction(()=>!/Choose Resume to continue/.test(document.querySelector('#rpDetails').textContent)&&document.querySelector('#rpPause').classList.contains('hidden'),null,{timeout:15000});
+  await p.waitForFunction(()=>!/On resume/.test(document.querySelector('#rpRows .rp-job-row').textContent)&&!document.querySelector('#rpRows [data-rp-update]'),null,{timeout:15000});
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('A cutover whose old server was seen started again leads to the roll back, and a target whose start was set back never reads as finished (rule 672)',async()=>{const f=await fixture(browser);try{
   const p=f.page,pin='F'.repeat(64),target='birch.lab.example',iso=ms=>new Date(Date.now()-ms).toISOString();
   const job={spec:{id:'jobA',name:'OAK',filesOnly:false,receiver:{address:target+':44380',thumbprint:pin},disks:[]},status:{state:'cut-over',initialCopyAt:iso(9e7),cutoverDone:iso(6e5),rounds:9,disks:[]}};
-  const plan={agent:'ag1',job:'jobA',source:'OAK',every:15,shutdown:true,pairs:[{letter:'C',system:true,dest:'C:\\Moved server\\C\\',state:'done',finalOk:true,startedAt:iso(9e6),lastPass:iso(8e6)}]};
+  const plan={agent:'ag1',job:'jobA',source:'OAK',every:15,shutdown:true,pairs:[{letter:'C',system:true,dest:'C:\\Moved server\\C\\',state:'done',finalOk:true,finalAt:iso(5e5),startedAt:iso(9e6),lastPass:iso(8e6)}]};
   const cut={agent:'ag1',job:'jobA',done:false,running:false,started:iso(6e5),finished:iso(3e5),startedAgain:iso(3e5),cameBack:iso(3e5),disarmed:true,error:'the old server started again after it was asked to shut down. Choose Roll back the move, then cut over again',
    steps:[{id:'cutover',title:'Stop services',state:'done'},{id:'drives',title:'Final copy',state:'done'},{id:'shutdown',title:'Shut down the old server',state:'done'},{id:'prepare',title:'Prepare',state:'done'},{id:'restart',title:'Restart',state:'failed',detail:'the old server started again'}]};
   Object.assign(f.repl,{serial:1,local:{computer:'CONSOLE',hyperV:false,running:true,folder:'C:\\Received'},
@@ -14764,15 +14770,17 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   f.volsync.plan=plan;f.volsync.cutover=cut;await goTool(f,'replicate');
   await p.locator('#rpRows tr[data-rp-row="ag1|jobA"] td:first-child').click();
   await p.waitForSelector('[data-lc-fix="rollback"]',{timeout:15000});assert.equal(await p.locator('[data-lc-fix="continue"]').count(),0,'the card leads to the roll back');
-  const open=p.locator('#rpCutOpen');assert.equal((await open.textContent()).trim(),'Continue without its later changes…');assert(await open.evaluate(b=>b.classList.contains('secondary-button')),'not the main button');
+  const open=p.locator('#rpCutOpen');assert.equal((await open.textContent()).trim(),'Continue and lose changes…');assert(await open.evaluate(b=>b.classList.contains('secondary-button')),'not the main button');
   await viaTask(f,'#rpCutOpen');await p.waitForFunction(()=>document.querySelector('#rpCutForm').open);
-  assert.match(await p.locator('#rpCutOffRow').textContent(),/can't be turned on any more\. Continue without what it saved after it started again/);
-  assert(await p.locator('#rpCutover').isDisabled(),'nothing goes on before the tick');assert(!/stayed off/.test(await p.locator('#rpCutForm').innerText()));await p.locator('#rpCutClose').click();
+  assert.match(await p.locator('#rpCutOffRow').textContent(),/can't be turned on any more\. Continue without what was saved on it after its last copy \([^)]*\d+:\d\d[^)]*\)/);
+  assert(await p.locator('#rpCutover').isDisabled(),'nothing goes on before the tick');assert(!/stayed off|was seen off/.test(await p.locator('#rpCutForm').innerText()));await p.locator('#rpCutClose').click();
   await p.screenshot({path:out+'/cutover-started-again.png'});
   // Continued by an earlier version: done, but the next start is still the target's own Windows.
   Object.assign(cut,{done:true,error:'',startedAgain:'',steps:cut.steps.slice(0,4)});
   await p.waitForFunction(()=>{const b=document.querySelector('[data-lc-restart]');return b&&/Use this button/.test(b.textContent);},null,{timeout:15000});
   assert(!/Cutover finished/.test(await p.evaluate(()=>document.body.innerText)),'never finished before the restart');
+  // The old server is off on purpose now, so nothing offers to start it (rule 673).
+  assert.equal(await p.locator('#rpRows [data-rp-start]').count(),0,'no Start agent while the target waits for its restart');assert.equal((await p.locator('#rpRows .rp-agent-badge').first().textContent()),'In its cutover');
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('A Target Service that is too old to start drive copies is updated from the row, and a rolled back cutover never reads as finished',async()=>{const f=await fixture(browser);try{

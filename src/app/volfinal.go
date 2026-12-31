@@ -454,8 +454,19 @@ type vsFinalOps struct {
 
 func (o vsFinalOps) empty() bool { return len(o.Remove)+len(o.Mirror)+len(o.Files) == 0 }
 
+// vsNTFSOwn is a path in the folder NTFS keeps for itself at a drive's root
+// ($Extend, hidden in every listing). The journal names it, for example for a
+// file that was deleted while a program had it open (rule 677).
+func vsNTFSOwn(path string) bool {
+	path = strings.ToLower(strings.TrimLeft(path, `\`))
+	return path == "$extend" || strings.HasPrefix(path, `$extend\`)
+}
+
 // vsFinalSkip is a path no pass copies.
 func vsFinalSkip(path string, system bool) bool {
+	if vsNTFSOwn(path) {
+		return true
+	}
 	for _, name := range strings.Split(path, `\`) {
 		switch strings.ToLower(name) {
 		case "$recycle.bin", "system volume information":

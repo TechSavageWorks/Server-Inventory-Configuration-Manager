@@ -76,8 +76,8 @@ func vsCheckTreeCollect(ctx context.Context, p vsPair, source, rel string, count
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if p.System && vsIsAlias(source, rel) {
-		return nil // no pass copies it (rule 474)
+	if vsNTFSOwn(rel) || p.System && vsIsAlias(source, rel) {
+		return nil // no pass copies it (rules 474, 677)
 	}
 	dir, fixed, kind, err := vsCheckItem(p, source, rel)
 	if fixed {
@@ -126,11 +126,15 @@ func vsCheckTreeCollect(ctx context.Context, p vsPair, source, rel string, count
 
 var errLcTooMany = errors.New("too many differences")
 
-// vsFacts reads one side of a file finding.
+// vsFacts reads one side of a file finding. Only an item that Windows says is
+// missing is "not there"; one that it doesn't let us read is nil, not read.
 func vsFacts(path string) *cutFileFacts {
 	fi, err := os.Lstat(path)
-	if err != nil {
+	if vsMissing(err) {
 		return &cutFileFacts{Exists: false}
+	}
+	if err != nil {
+		return nil
 	}
 	return &cutFileFacts{Exists: true, Size: fi.Size(), Modified: fi.ModTime().UTC()}
 }
@@ -279,8 +283,12 @@ func (o *lcWindowsOps) lcPermFindings(ctx context.Context, plan *vsPlan, p vsPai
 	}
 	for _, pr := range problems {
 		path := L + `:\` + pr.Rel
-		src := vsFacts(filepath.Join(source, pr.Rel))
-		f := cfFinding(part, pr.Kind, path, pr.Err.Error(), src, vsFacts(filepath.Join(p.Dest, pr.Rel)), stopped, running)
+		src, dst := vsFacts(filepath.Join(source, pr.Rel)), vsFacts(filepath.Join(p.Dest, pr.Rel))
+		if cfGone(pr.Rel, src, dst) {
+			o.a.vsLog("%s is on neither server any more, so there is nothing to compare.", path)
+			continue
+		}
+		f := cfFinding(part, pr.Kind, path, pr.Err.Error(), src, dst, stopped, running)
 		vsSecClassify(&f, shareRoots, svcFolders)
 		// 3.6.4 (rule 299): a minor difference on an item the old server
 		// changed after this copy began (a rotating log) is expected while

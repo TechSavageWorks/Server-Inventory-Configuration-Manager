@@ -299,6 +299,9 @@ func (a *application) sfRun(job string, plan *vsPlan, p *vsPair) (*bhResult, err
 		input["dcRestore"] = "genid" // Switch-ToCopy.ps1 leaves the flag off
 	}
 	input["moveFirst"] = a.mfFilesFor(job) // rule 308
+	if a.livecut.Stopped() {
+		return check, a.livecut.StopWhy() // the script sets the next start (rule 676)
+	}
 	result, err := a.bhScript("PrepareFiles", stage, "", "", input)
 	if err != nil {
 		return result, err

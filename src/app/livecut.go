@@ -593,10 +593,10 @@ func lcCarriedState(prev *lcView, agent, job, state string, cutAt time.Time, off
 			continue
 		}
 		if state != "" {
-			return false, "The old server was started again after its last copy, so what it saved since is not on this computer. Nothing was changed. If it is needed, choose Roll back the move and resume the job, then cut over again. If it was started by mistake and saved nothing, turn it off and choose Continue the cutover."
+			return false, "The old server was started again after its last copy, so what was saved on it after that copy is not on this computer. Nothing was changed. If it is needed, choose Roll back the move and resume the job, then cut over again. If it was started by mistake and saved nothing, turn it off and choose Continue the cutover."
 		}
 		if !offStayed && !prev.StartedAgain.IsZero() {
-			return false, lcOffStarted + " (seen " + uiWhen(prev.StartedAgain) + "), so what it saved since is not on this computer. Nothing was changed. Turn it on, choose Roll back the move, resume the job and cut over again. Only if it can't be turned on any more, tick that below to continue without what it saved."
+			return false, lcOffStarted + " (seen " + uiWhen(prev.StartedAgain) + "), so what was saved on it after that copy is not on this computer. Nothing was changed. Turn it on, choose Roll back the move, resume the job and cut over again. Only if it can't be turned on any more, tick that below to continue without what was saved after that copy."
 		}
 		if !offStayed {
 			when := ""
@@ -981,6 +981,17 @@ func (r *lcRunner) Run(ops lcOps, log func(string), now func() time.Time) {
 	r.mu.Unlock()
 	finish := func(err error) {
 		r.mu.Lock()
+		if err == nil && r.stopAsked && !r.restarting && len(steps) > 0 {
+			// Rule 676: asked to stop during the last part, after which no
+			// other part looks. Decided with the end itself, so a stop that
+			// was confirmed never ends as finished.
+			last := steps[len(steps)-1]
+			r.mu.Unlock()
+			err = r.StopWhy()
+			r.endStep(last.ID, "failed", err.Error(), now())
+			log(last.Title + " stopped: " + err.Error())
+			r.mu.Lock()
+		}
 		r.view.Running, r.view.Finished = false, now()
 		if err != nil {
 			r.view.Error = err.Error()
@@ -1176,8 +1187,9 @@ func (r *lcRunner) Run(ops lcOps, log func(string), now func() time.Time) {
 			log(step.Title + ": " + note + ".")
 		}
 	}
-	log(lcFinishedText(steps))
-	finish(nil)
+	if finish(nil); r.View().Done {
+		log(lcFinishedText(steps))
+	}
 }
 
 // mhRecordLiveCut maps lcRunner's engine steps into the 4 canonical cutover
