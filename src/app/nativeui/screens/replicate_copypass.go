@@ -267,6 +267,8 @@ func (r *Replicate) paintState(x *ui.Ctx, c ui.Canvas, k string, a RpAgentRow, j
 		ink := x.Theme.Themed(hintWarn, ui.TwinText)
 		if n.Calm {
 			ink = x.Theme.Themed(hintInk, ui.TwinText)
+		} else if n.Bad {
+			ink = x.Theme.Themed(hintBad, ui.TwinText)
 		}
 		ui.TextCentered(c, hf, ink, at, cell, hint)
 		at += hw + 8

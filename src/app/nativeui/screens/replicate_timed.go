@@ -256,6 +256,8 @@ type rowNeed struct {
 	Run            func()
 	// Calm: the hint says what goes on, nothing is wrong.
 	Calm bool
+	// Bad: the hint is red.
+	Bad bool
 }
 
 // rowStale: the agent does not answer, so its rows show what it said last.
@@ -265,6 +267,9 @@ func (r *Replicate) rowNeed(a RpAgentRow, j RpJob) rowNeed {
 	id := j.Spec.ID
 	if r.rollbackUntold(a.ID, j) {
 		return rowNeed{Hint: "Rollback not finished", Fix: "Finish the rollback…", Tip: untoldTip, Run: func() { r.openRollback(a.ID, id) }}
+	}
+	if rpStillOn(a, j) {
+		return rowNeed{Hint: stillOnText, Fix: shutOffText, Tip: j.Status.Message, Bad: true, Run: func() { r.askShutOff(a.ID, id) }}
 	}
 	asked := !r.rowStale(a) && rpCutAsked(j)
 	missed := func(n rowNeed) rowNeed {

@@ -59,6 +59,9 @@ type JobRow struct {
 	// RestartReady: its cutover prepared the target and left the restart to
 	// a person (rule 478).
 	RestartReady bool `json:"restartReady"`
+	// StillOn: the old server should have shut down after its cutover and
+	// did not (rule 686).
+	StillOn bool `json:"stillOn"`
 	// CutoverMissed says why a set cutover did not happen (rule 399).
 	CutoverMissed string `json:"cutoverMissed"`
 	// OldVM is the powered-off old VMware VM that waits for a person, and
@@ -277,7 +280,7 @@ func StageOf(r JobRow) string {
 
 // NeedsYou is asNeedsYou.
 func NeedsYou(r JobRow) bool {
-	return BucketMatches("attention", r) || r.CutoverBlocked != "" || r.CutoverMissed != "" || r.Attention != "" || r.PasswordFor != "" || r.CopiesEnded || r.RestartReady
+	return BucketMatches("attention", r) || r.CutoverBlocked != "" || r.CutoverMissed != "" || r.Attention != "" || r.PasswordFor != "" || r.CopiesEnded || r.RestartReady || r.StillOn
 }
 
 // TileMatch is asTileMatchV3 for a filter value.

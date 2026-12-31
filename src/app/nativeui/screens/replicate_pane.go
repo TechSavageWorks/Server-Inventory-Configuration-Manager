@@ -598,6 +598,9 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 	} else if r.rollbackUntold(agentID, j) {
 		r.tasks.Also = append(r.tasks.Also, &ui.Task{Text: "Finish the rollback…", Icon: "rollback", Tooltip: untoldTip, OnClick: func() { r.openRollback(agentID, jobID) }})
 	}
+	if rpStillOn(a, j) {
+		r.tasks.Also = append(r.tasks.Also, &ui.Task{Text: shutOffText, Tooltip: shutOffTip, Disabled: off, OnClick: func() { r.askShutOff(agentID, jobID) }})
+	}
 	if !busy {
 		r.tasks.Danger = append(r.tasks.Danger, &ui.Task{Text: "Delete job", Icon: "delete", Disabled: off || iso != nil || held, OnClick: func() { r.askDelete(agentID, jobID, spec.Name) }})
 	}

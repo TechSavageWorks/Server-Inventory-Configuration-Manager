@@ -276,6 +276,11 @@ type RpStatus struct {
 	LogFolder         string          `json:"logFolder"`
 	Rehearsing        bool            `json:"rehearsing"`
 	RestoringServices bool            `json:"restoringServices"`
+	// Shutdown is the old server's planned shutdown after its cutover;
+	// StillOn is when it was found on although it was due (rule 686).
+	Shutdown *struct {
+		StillOn string `json:"stillOn"`
+	} `json:"shutdown"`
 	// The guided return's reverse copy (rvComparePanel).
 	Consistent   bool   `json:"consistent"`
 	RescanNext   bool   `json:"rescanNext"`
@@ -512,6 +517,9 @@ func rpJobAdvice(a RpAgentRow, j RpJob, password string, ended bool, now time.Ti
 	}
 	if s := rpCutSays(j, now, "Everything is compared while the server works. Its services stop after that, and the cutover starts by itself."); s != "" {
 		return s
+	}
+	if rpStillOn(a, j) {
+		return "The old server is still on after its cutover. Shut it down, or roll the move back."
 	}
 	if j.files != nil && b != "paused" && b != "cutover" {
 		return filesAdvice(j, b, password, ended)

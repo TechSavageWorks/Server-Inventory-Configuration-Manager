@@ -280,6 +280,8 @@ func RowHint(r JobRow) (text, tone string) {
 		return "Scheduled cutover not started", "warn"
 	case r.Check != "":
 		return r.Check, "warn"
+	case r.StillOn:
+		return stillOnText, "bad"
 	case r.RestartReady:
 		return "Restart target to finish", "warn"
 	case r.CopiesEnded:
@@ -453,7 +455,7 @@ func Now(r JobRow) NowCell {
 		n.Chip, n.ChipTone = r.StateText, rowTone(r, StateTone)
 	}
 	n.Hint, n.Tone = RowHint(r)
-	if r.CopiesEnded || r.PasswordFor != "" || r.CutoverMissed != "" || r.RestartReady {
+	if r.CopiesEnded || r.PasswordFor != "" || r.CutoverMissed != "" || r.RestartReady || r.StillOn {
 		n.HintTitle = needTitle(r)
 	}
 	if r.PlanHint != "" && (r.PlanTone != "" || n.Tone == "") {
