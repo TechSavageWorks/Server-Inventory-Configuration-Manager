@@ -476,6 +476,10 @@ type vmReceiverOpen struct {
 	// Rescan rebuilds the copy record from the target's content before any
 	// chunk is accepted (after a test failover, or for a failback).
 	Rescan bool `json:"rescan,omitempty"`
+	// RescanID names one rescan that somebody asked for: the copy is read,
+	// whatever its record says, unless this same rescan did so already (rule
+	// 683). Empty from older senders and for a resumed round.
+	RescanID string `json:"rescanId,omitempty"`
 	// Owner names the sender (a replication job's ID): the same owner may
 	// take over its own idle session at once, after a round it abandoned
 	// because a read hung, instead of waiting two minutes.
@@ -1145,7 +1149,7 @@ claim:
 			err = errVMRescanRequired
 		}
 		if err == nil {
-			if body.Rescan && state.Passes > 0 && vmReceiverTrustsRecord(before, state, body.Owner) {
+			if body.Rescan && state.Passes > 0 && (body.RescanID == "" || state.Compared == body.RescanID) && vmReceiverTrustsRecord(before, state, body.Owner) {
 				// The same sender wrote every chunk since the record was
 				// saved and nothing has written the file after it: the
 				// record already matches, so a compare of a large disk would
@@ -1251,10 +1255,10 @@ claim:
 				return
 			}
 			if err == nil && local != nil && local.state != nil {
-				local.state.Writer = body.Owner
+				local.state.Writer, local.state.Compared = body.Owner, body.RescanID
 				err = saveVMCopyState(local.state)
 				if err != nil {
-					local.state.Writer = vmReceiverComparing
+					local.state.Writer, local.state.Compared = vmReceiverComparing, ""
 				}
 			}
 			session.rescanning, session.rescanned, session.seen = false, err == nil, time.Now()
@@ -1532,6 +1536,8 @@ type vmRemoteSink struct {
 	Throttle *vmThrottle
 	// Rescan rebuilds the receiver's record from the target before copying.
 	Rescan bool
+	// RescanID names the rescan (vmReceiverOpen.RescanID).
+	RescanID string
 	// Fixed asks the receiver for a fixed-size VHDX when it creates the target.
 	Fixed bool
 	// Live opens the copy for one live capture batch (vmcopy_live.go).
@@ -1833,7 +1839,7 @@ func (s *vmRemoteSink) callTimeout(action string) time.Duration {
 func (s *vmRemoteSink) Open(source string, size, chunkSize int64) (*vmCopyState, bool, error) {
 	s.size = size
 	s.openSource, s.openChunk = source, chunkSize
-	raw, _ := json.Marshal(vmReceiverOpen{Name: s.name, Source: source, Size: size, ChunkSize: chunkSize, Rescan: s.Rescan, Owner: s.Owner, Forward: s.Forward, Fixed: s.Fixed, Live: s.Live, FinalDevice: s.finalDevice})
+	raw, _ := json.Marshal(vmReceiverOpen{Name: s.name, Source: source, Size: size, ChunkSize: chunkSize, Rescan: s.Rescan, RescanID: s.RescanID, Owner: s.Owner, Forward: s.Forward, Fixed: s.Fixed, Live: s.Live, FinalDevice: s.finalDevice})
 	var opened vmReceiverOpened
 	for {
 		err := s.call(http.MethodPost, "open", nil, raw, &opened)

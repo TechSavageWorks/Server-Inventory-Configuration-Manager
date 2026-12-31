@@ -106,3 +106,24 @@ func TestVSCatchUpDue(t *testing.T) {
 		}
 	}
 }
+
+// A drive without a usable change journal compared every file every few
+// minutes, without end (rule 683; fault 358).
+func TestVSCatchUpWithoutAJournalKeepsItsPace(t *testing.T) {
+	now := time.Now().UTC()
+	for _, c := range []struct {
+		ago   time.Duration
+		every int
+		want  bool
+	}{{3 * time.Minute, 0, false}, {16 * time.Minute, 0, true}, {16 * time.Minute, 60, true}, {16 * time.Minute, 15, false}} {
+		last := now.Add(-c.ago)
+		p := vsPair{Letter: "D", Dest: `E:\Shares`, FileSystem: "NTFS", State: "done", LastPass: last, LastOK: last, NoJournal: vsJournalOff}
+		if ok, _ := vsCatchUpDue(&vsPlan{Agent: "a", Job: "j", Every: c.every}, p, now); ok != c.want {
+			t.Errorf("%+v: %v", c, ok)
+		}
+		p.NoJournal = ""
+		if ok, _ := vsCatchUpDue(&vsPlan{Agent: "a", Job: "j", Every: c.every}, p, now); !ok {
+			t.Errorf("%+v: the position is not set again after a restart", c)
+		}
+	}
+}

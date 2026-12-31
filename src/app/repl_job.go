@@ -415,6 +415,9 @@ type replJobStatus struct {
 	// RescanBegun: a round of that rescan already started, so the next one
 	// resumes at its checkpoint instead of comparing from 0 (rule 406).
 	RescanBegun bool `json:"rescanBegun,omitempty"`
+	// RescanID names the rescan asked for, so the receiver reads the copy for
+	// it once (rule 683). Set when its first round starts.
+	RescanID string `json:"rescanId,omitempty"`
 	// KnownRounds: the round change tracking counts from and every try since
 	// (rule 412). Saved before a round writes anything.
 	KnownRounds []string `json:"knownRounds,omitempty"`
@@ -720,7 +723,9 @@ type replJob struct {
 	// cancelCutover: the operator cancelled the running cutover;
 	// stopCutover stops it, including between attempts.
 	cancelCutover bool
-	stopCutover   context.CancelFunc
+	// rescanID is the rescan the running round does (rule 683).
+	rescanID    string
+	stopCutover context.CancelFunc
 	// holdAnswer receives the person's answer to a held cutover (rule
 	// 299): true retries the final round, false rolls back.
 	holdAnswer chan bool
@@ -851,6 +856,13 @@ func (a *replAgent) recordPanic(job *replJob, r interface{}) error {
 type replSink interface {
 	vmCopySink
 	Configure(compress bool, throttle *vmThrottle, rescan bool)
+}
+
+// replNewRescanID names one rescan somebody asked for.
+func replNewRescanID() string {
+	id := make([]byte, 8)
+	rand.Read(id)
+	return hex.EncodeToString(id)
 }
 
 func (s *vmRemoteSink) Configure(compress bool, throttle *vmThrottle, rescan bool) {
@@ -1627,7 +1639,7 @@ func replStagedJob(existing *replJob, spec replJobSpec) *replJob {
 	} else {
 		job = *existing
 		if job.status.Rounds == 0 && job.spec.RescanFirst != spec.RescanFirst {
-			job.status.RescanNext, job.status.RescanBegun = spec.RescanFirst, false
+			job.status.RescanNext, job.status.RescanBegun, job.status.RescanID = spec.RescanFirst, false, ""
 		}
 		if replCopyIdentity(existing.spec) != replCopyIdentity(spec) {
 			job.status.clearCopyMilestones()
@@ -1889,7 +1901,7 @@ func (a *replAgent) actionAs(caller, id, action, attempt string, finished time.T
 		if done {
 			return errors.New("the job has been cut over")
 		}
-		job.status.RescanNext, job.status.RescanBegun = true, false
+		job.status.RescanNext, job.status.RescanBegun, job.status.RescanID = true, false, ""
 		a.logLocked(job, "The next round rescans the receiver's disks first, so only what differs is sent.")
 	case "cutover":
 		if job.cutover {
@@ -2029,7 +2041,7 @@ func (a *replAgent) actionAs(caller, id, action, attempt string, finished time.T
 		oldShutdown := job.shutdownRequested
 		job.shutdownRequested = false
 		job.status.State, job.status.NextRun, job.status.RescanNext = replStatePaused, time.Time{}, true
-		job.status.RescanBegun = false // its checkpoints are from before the moved server ran
+		job.status.RescanBegun, job.status.RescanID = false, "" // its checkpoints are from before the moved server ran
 		job.status.FinalCopyByTarget = false
 		job.status.Message = "Rolled back. The job is paused. Verify the source services and keep the replacement offline. Resume to compare the copies before replicating again."
 		if err := a.saveLocked(); err != nil {
@@ -2426,6 +2438,13 @@ func (a *replAgent) startLocked(job *replJob, cutover, verifyCopy bool) error {
 	spec.Disks = append([]replDiskMap(nil), job.spec.Disks...)
 	spec.StopServices = append([]string(nil), job.spec.StopServices...)
 	rescan := job.status.RescanNext
+	job.rescanID = ""
+	if rescan {
+		if job.status.RescanID == "" {
+			job.status.RescanID = replNewRescanID()
+		}
+		job.rescanID = job.status.RescanID
+	}
 	// From here the receiver's disks may hold parts of two recovery points.
 	job.status.Consistent = false
 	// A crash after the first write must never reload a "current" receipt
@@ -2813,6 +2832,9 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 			sink.Configure(spec.Compress, job.throttle, rescan || resuming)
 			if remote, ok := sink.(*vmRemoteSink); ok {
 				remote.Owner = spec.ID
+				if rescan {
+					remote.RescanID = job.rescanID
+				}
 				if singleFinal {
 					remote.singleAttempt = true
 					remote.retries = 1
@@ -3042,8 +3064,9 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 				a.noteLocked(job, "seeded", fmt.Sprintf("Initial copy of %s is complete: the copy is whole and ready for a test failover or cutover. Changes keep replicating.", job.spec.Name))
 			}
 		}
-		if rescan {
-			job.status.RescanNext, job.status.RescanBegun = false, false
+		// One asked for while this round ran is still to come.
+		if rescan && job.status.RescanID == job.rescanID {
+			job.status.RescanNext, job.status.RescanBegun, job.status.RescanID = false, false, ""
 		}
 		a.clearAlertsLocked(job, "failing")
 		a.clearAlertsLocked(job, "stopped")
