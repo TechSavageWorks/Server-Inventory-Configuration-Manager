@@ -112,6 +112,9 @@ type rdyResult struct {
 	// Ahead lists the checks made ahead of the cutover and the expected
 	// downtime with what would make it long (rule 306).
 	Ahead *ahView `json:"ahead,omitempty"`
+	// Tested says that a test VM of this job was made and ended, for the
+	// Tested step of its row.
+	Tested bool `json:"tested,omitempty"`
 }
 
 // rdyExcept closes one advisory check for one revision.
@@ -325,7 +328,7 @@ func rdyEvaluate(in rdyInput) rdyResult {
 	}
 	now = now.UTC()
 	spec, st := in.View.Spec, in.View.Status
-	out := rdyResult{Agent: in.Agent, Job: spec.ID, Name: spec.Name, Revision: rdyRevision(in), Evaluated: now}
+	out := rdyResult{Agent: in.Agent, Job: spec.ID, Name: spec.Name, Revision: rdyRevision(in), Evaluated: now, Tested: !in.VerificationError && vrEverTested(in.Verification)}
 	observed := in.Checked.UTC()
 	fresh := in.Reachable && !rdyZero(observed) && now.Sub(observed) <= rdyFreshFor
 	expires := time.Time{}

@@ -59,6 +59,39 @@ func TestAdaptersNamedAlikeAreToldApartInTheLog(t *testing.T) {
 	}
 }
 
+// A paired host's answers record its test VMs here, and only a whole list
+// without an error ends one.
+func TestTestVMsOnAPairedHostAreRecorded(t *testing.T) {
+	list := `{"ok":true,"failovers":[{"id":"f1","mode":"test","name":"APP01-TEST","vmId":"v1"},{"id":"f2","mode":"production","vmId":"v2"}]}`
+	tests, whole := vrRemoteTests([]byte(list))
+	if !whole || len(tests) != 1 || tests[0].VMID != "v1" {
+		t.Fatalf("list %v %+v", whole, tests)
+	}
+	if tests, whole := vrRemoteTests([]byte(`{"ok":true,"failover":{"id":"f1","mode":"test","vmId":"v1"}}`)); whole || len(tests) != 1 {
+		t.Fatalf("start %v %+v", whole, tests)
+	}
+	for _, bad := range []string{`{"ok":true,"error":"The list could not be read.","failovers":[]}`, `{"ok":true}`, `{"ok":true,"failovers":null}`, `{"ok":false,"failovers":[]}`, `x`} {
+		if tests, whole := vrRemoteTests([]byte(bad)); whole || len(tests) != 0 {
+			t.Fatalf("%s ends tests", bad)
+		}
+	}
+	v := vrRecord{Tests: []vrTest{
+		{replTargetTest: replTargetTest{ID: "f1", Remote: "t1"}, Cleanup: "running"},
+		{replTargetTest: replTargetTest{ID: "gone", Remote: "t1"}, Cleanup: "running"},
+		{replTargetTest: replTargetTest{ID: "other", Remote: "t2"}, Cleanup: "running"},
+		{replTargetTest: replTargetTest{ID: "here"}, Cleanup: "running"}}}
+	if ended := vrRemoteEnded(v, "t1", tests); len(ended) != 1 || ended[0].ID != "gone" {
+		t.Fatalf("ended %+v", ended)
+	}
+	if running := vrRemoteRunning(v); len(running) != 3 || vrEverTested(v) {
+		t.Fatalf("running %+v", running)
+	}
+	v.Tests[1].Cleanup = "removed"
+	if running := vrRemoteRunning(v); len(running) != 2 || !vrEverTested(v) {
+		t.Fatalf("after the end %+v", running)
+	}
+}
+
 // A VM that can't start is taken away again; only the VM the script made is.
 func TestFailedStartFromCopiesLeavesNoVM(t *testing.T) {
 	for _, mode := range []string{"test", "production"} {

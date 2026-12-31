@@ -16457,7 +16457,7 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   f.state.computerName='ADMIN01';f.repl.computer='ADMIN01';
   f.repl.targets=[
    {id:'t1',name:'HV-01',address:'192.0.2.50:44380',thumbprint:'AAAA1111',live:{reachable:true,info:{isHyperV:true,folder:'D:\\Replicas'}}},
-   {id:'t2',name:'HV-02',address:'192.0.2.51:44380',thumbprint:'BBBB2222',live:{reachable:true,info:{isHyperV:true,folder:'D:\\Replicas'}}}];
+   {id:'t2',name:'HV-02',address:'192.0.2.51:44380',thumbprint:'BBBB2222',live:{reachable:true,info:{isHyperV:true,computer:'HV-02',folder:'D:\\Replicas'}}}];
   const job=(id,to,tp)=>({spec:{id,name:id,rpoMinutes:15,receiver:{address:to,thumbprint:tp},disks:[]},rpoSeconds:30,status:{state:'idle',rounds:3,seeded:true,disks:[]}});
   f.repl.agents=[{id:'ag1',name:'APP01',address:'192.0.2.10:44390',os:'Windows',live:{reachable:true,version:'3.6.169',computer:'APP01',platform:'Windows Server 2022',jobs:[job('j1','192.0.2.51:44380','BBBB2222')],alerts:[]}},
    {id:'ag2',name:'SQL01',address:'192.0.2.11:44390',os:'Windows',live:{reachable:true,version:'3.6.169',computer:'SQL01',platform:'Windows Server 2022',jobs:[job('j2','192.0.2.60:44380','CCCC3333')],alerts:[]}}];
@@ -16476,6 +16476,17 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await viaTask(f,'#asPane [data-as-life="test"], #asPane [data-as-act="test"]');
   await f.page.waitForFunction(()=>!!document.querySelector('#fvTargetSelect')?.offsetParent&&document.querySelector('#fvTargetSelect').value==='t2');
   assert.equal(await f.page.evaluate(()=>!!document.querySelector('#asTestRun').offsetParent),false);
+  // The test VM's console opens on that host, not on this computer (lab fault 376).
+  f.failover.failovers=[{id:'fo1',mode:'test',name:'APP01-TEST',vmId:'66666666-2222-3333-4444-555555555555',copies:['APP01-disk0.vhdx'],started:new Date().toISOString()}];
+  await f.page.locator('#fvRefresh').click();await f.page.waitForSelector('#fvList [data-console]',{state:'attached'});
+  assert.equal(await f.page.evaluate(()=>document.querySelector('#fvList [data-console]').cnTarget.host),'HV-02');
+  // While a test VM runs from the copy, its disks are paused, not failed, and the job isn't offered a cutover (lab fault 377).
+  const j1=f.repl.agents[0].live.jobs[0];j1.spec.disks=[{source:'0',target:'APP01-disk0.vhdx'}];
+  Object.assign(j1.status,{state:'held',message:'Paused while a VM runs from the copy on the target (a test failover). Rounds resume by themselves when the test ends.',recoveryPoint:new Date().toISOString(),initialCopyAt:new Date(Date.now()-3600000).toISOString(),disks:[{source:'0',target:'APP01-disk0.vhdx',size:107374182400,chunks:100,done:100,read:107374182400,error:'APP01-disk0.vhdx is held: test failover APP01-TEST'}]});f.repl.serial++;
+  await goTool(f,'replicate');await f.page.locator('#rpAgents tr[data-rp-row="ag1|j1"] td:first-child').click();
+  await f.page.waitForFunction(()=>/Paused/.test((document.querySelector('#rpPane #rpCardsGrid .rp-card')||{}).textContent||''));
+  const paneText=await f.page.locator('#rpPane').textContent();assert(!/needs attention|Waiting for retry|Failed/.test(paneText),paneText);
+  assert.equal(await f.page.locator('#rpAgents tr[data-rp-row="ag1|j1"] [data-rp-goto-cutover]').count(),0);
  }finally{await f.close();}});
  await check('Admin console multi-target network visualizer, clean bottom header verbiage, and right-hand Job details cards',async()=>{const f=await fixture(browser);try{
   const GiB=1073741824,now=new Date().toISOString();

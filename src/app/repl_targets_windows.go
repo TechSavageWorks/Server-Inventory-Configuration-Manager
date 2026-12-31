@@ -302,6 +302,13 @@ func (a *application) proxyToTarget(response http.ResponseWriter, request *http.
 			go targets.RefreshOne(context.Background(), targetID)
 		}
 	}
+	if subPath == "failover" && status >= 200 && status < 300 && targetID != "" && targets != nil {
+		for _, row := range targets.List() {
+			if row.ID == targetID {
+				a.vrRemoteFailovers(targetID, row.Thumbprint, respBody)
+			}
+		}
+	}
 	if ct == "" {
 		ct = "application/json; charset=utf-8"
 	}

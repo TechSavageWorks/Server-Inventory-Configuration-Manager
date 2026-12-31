@@ -233,7 +233,7 @@ type asRow struct {
 	Plan    string   `json:"plan,omitempty"`
 	VM      string   `json:"vm,omitempty"`
 	Actions []string `json:"actions"`
-	// Tested is true once a test VM of this VM was ended (plan rows).
+	// Tested is true once a test VM of this VM or job was ended.
 	Tested bool `json:"tested,omitempty"`
 	// Consoles are the VMs of this row whose console can be opened in the
 	// application (rule 68): the source VM, and the new or test Hyper-V VM.
@@ -930,6 +930,7 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 	}
 	row.Actions = acts
 	if res, ok := in.Readiness[agent.ID+"/"+job.Spec.ID]; ok {
+		row.Tested = res.Tested
 		row.Readiness = &asReadiness{Decision: res.Decision, Summary: res.Summary, Blockers: res.Blockers, Open: res.Open}
 		failed := false
 		for _, c := range res.Checks {

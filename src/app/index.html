@@ -25495,7 +25495,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
         ['Open its Console here (or connect to '+f.name+' in Hyper-V Manager). It has no network unless you chose a switch for it.','Sign in and check that the server started cleanly: its services and applications run and its data is there.','Windows shows "not activated" while it is isolated: that is expected. Do not activate the test VM.','When you have seen enough, choose End test. The test VM and its test disks are removed, and replication catches up by itself.'].forEach(function(t){steps.appendChild(el('li','',t));});
         li.appendChild(steps);
       }
-      if(f.vmId){li.appendChild(consoleButton({platform:'hyperv',id:f.vmId,name:f.name,host:''},'Console'));}
+      if(f.vmId){li.appendChild(consoleButton({platform:'hyperv',id:f.vmId,name:f.name,host:fvHostName()},'Console'));}
       li.appendChild(b);list.appendChild(li);
     });
     byId('fvRunning').classList.toggle('hidden',!vmArr(s.failovers).length);
@@ -25536,6 +25536,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     byId('fvModeProd').parentNode.title=byId('fvModeProd').disabled?'Available once '+prodJob.spec.name+' is cut over, finished by hand, or its server no longer answers':'';
     Array.prototype.forEach.call(document.querySelectorAll('[data-fv-end]'),function(b){b.disabled=fvBusy;});
   }
+  // The computer that runs the VMs of this page: its name for a paired host, "" for this one.
+  function fvHostName(){var t=fvTargetId?rpTargetById(fvTargetId):null,info=t&&t.live&&t.live.info;return !t||t.isLocal?'':String((info&&info.computer)||rpTargetAddrHost(t.address)||'');}
   function fvTargetQuery(hasOther){return fvTargetId?((hasOther?'&':'?')+'target='+encodeURIComponent(fvTargetId)):'';}
   function fvPost(body,done){
     fvBusy=true;syncFv();vmSetStatus('fvStatus',body.action==='start'?'Creating the VM. This can take a minute.':'Working.',false);
@@ -26374,7 +26376,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
           var slowNext=fs&&fs.plan&&!stale&&/^(Soon|.*\d.*)$/.test(tr.lastChild.textContent)&&!fs.plan.every&&st.state!=='paused'&&!rpCutAt(j)?rpFilesSlow(fs.plan):null;if(slowNext){tr.lastChild.title=slowNext.why;}
           var open=el('td','rp-open-cell'),oc=el('div','dp-cell');
           if(rmv&&rmv.canFailNow&&rmv.status&&rmv.status.state==='down'){var fb=rpButton('Fail over now…','data-rm-fail',key,true);fb.classList.add('dp-fix');fb.setAttribute('aria-haspopup','dialog');oc.appendChild(fb);}
-          else if(!stale&&!untold&&rpSeeded(j)&&!rpCutAsked(j)&&!rpCutRuns(a)&&st.state!=='cut-over'&&st.state!=='cutting-over'){var cb=rpButton('Cut over','data-rp-goto-cutover',key,true);cb.classList.add('dp-fix');cb.title=fs?'':'Test failover is in the job\'s details.';oc.appendChild(cb);}
+          else if(!stale&&!untold&&rpSeeded(j)&&!rpCutAsked(j)&&!rpCutRuns(a)&&st.state!=='cut-over'&&st.state!=='cutting-over'&&!rpHeldByTest(st)){var cb=rpButton('Cut over','data-rp-goto-cutover',key,true);cb.classList.add('dp-fix');cb.title=fs?'':'Test failover is in the job\'s details.';oc.appendChild(cb);}
           open.appendChild(oc);tr.appendChild(open);
           tr.setAttribute('data-rp-row',key);tr.setAttribute('data-dp-id',key);tbody.appendChild(tr);
         });
@@ -28478,7 +28480,11 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       liveDetail:!!s.detail
     };
   }
+  // A VM started from the copy holds it; the moved server's own hold is another case (rule 344).
+  function rpHeldByTest(st){return st.state==='held'&&!/as the moved server/.test(st.message||'');}
   function driveDiskMetrics(d,specId,st,away){
+    // The host keeps the copy for a VM that runs from it: a planned pause, not a failed disk.
+    var held=st.state==='held';if(held&&d.error){d=Object.assign({},d,{error:''});}
     var syncing=st.state==='syncing'||st.state==='cutting-over',key=specId+'|'+d.source,speed='',left='';
     var byData=syncing&&!d.error&&d.workTotal>0;
     if(byData){var mw=rpMeasure(key,d.workDone||0,d.workDone||0,d.workTotal);speed=mw.speed;left=mw.left||(d.workDone<d.workTotal?'Working it out':'');}
@@ -28489,6 +28495,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var badgeTone='muted',badgeText='Not copied yet';
     if(d.error){badgeTone='danger';badgeText='Failed';}
     else if(diskActive){badgeTone='active';badgeText='Copying';}
+    else if(held){badgeTone='muted';badgeText='Paused';}
     else if(away){badgeTone='muted';badgeText=st.rounds>0?'Last known':'Not copying';}
     else if(d.verified){badgeTone='good';badgeText='Verified';}
     else if(dp>=100||(!syncing&&st.rounds>0)){badgeTone='good';badgeText='Up to date';}
@@ -28918,6 +28925,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(item.badgeTone==='active'){
       return {tone:'',title:'Copying disk '+d.source,text:item.amountText?(item.amountText+(item.rateText&&!item.rateMuted?' at '+item.rateText:'')+'.'):'Reading and sending changed disk blocks.'};
     }
+    if(item.badgeText==='Paused'){return {tone:'',title:'Disk '+d.source+' is paused',text:'A VM runs from this copy, so nothing is written into it. It goes on by itself when that ends.'};}
     if(item.badgeTone==='good'){
       return {tone:'good',title:'Disk '+d.source+' is healthy and up to date',text:'All replicated blocks are current as of the latest recovery point.'};
     }
@@ -29829,6 +29837,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(ownOther){reasons.push(own.stale?own.console+' started this cutover but has not been heard from for '+Math.round((own.quietSeconds||0)/60)+' minutes. Press Take over to carry on from this console.':own.console+' is running this cutover. Wait for it to finish, or use that console.');}
     byId('rpTakeOver').classList.toggle('hidden',!(ownOther&&own.stale));byId('rpTakeOver').disabled=rpBusy||!(ownOther&&own.stale);
     var rdy=j?rdyFor(rpDetail.agent,spec.id):null;
+    if(j&&!done&&!busy&&canCut&&rpHeldByTest(st)){canCut=false;reasons.push('Cutover is off while a test VM runs from the copy. End the test first.');}
     if(j&&!done&&!busy&&canCut&&rdy&&rdy.decision==='blocked'){canCut=false;reasons.push('Cutover is off: '+rdyBlockText(rdy));}
 
     byId('rpButtonsReason').textContent=reasons.join(' ');byId('rpButtonsReason').classList.toggle('hidden',!reasons.length);
