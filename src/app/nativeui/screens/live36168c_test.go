@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	ui "serverinventory/src/app/nativeui"
 	"serverinventory/src/app/nativeui/nativeuitest"
@@ -78,5 +79,19 @@ func TestPausedJobInItsCutover(t *testing.T) {
 	j.cutRuns = true
 	if w, m := rpFileHold(j); w != "" || m != "" {
 		t.Fatal(w, m)
+	}
+	// Nor does it say Paused or On resume (rule 676).
+	if s := rpNextRound(j, false, time.Now()); s != "Now" {
+		t.Error(s)
+	}
+	if p := rpProgressOf(j, nil, time.Now()); p.Word != "Cutting over" || p.Line != "The cutover runs." {
+		t.Error(p.Word, p.Line)
+	}
+	a := RpAgentRow{Live: RpLive{Reachable: true, Version: "3.0.1"}}
+	if !rpNeedsUpdate(a, "3.6.51") {
+		t.Fatal("an old agent needs no update")
+	}
+	if a.cutRuns = true; rpNeedsUpdate(a, "3.6.51") {
+		t.Error("an agent is updated during its cutover")
 	}
 }

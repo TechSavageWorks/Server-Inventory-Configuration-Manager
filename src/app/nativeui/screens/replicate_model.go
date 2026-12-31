@@ -835,6 +835,8 @@ func rpProgressOf(j RpJob, meter *RateMeter, now time.Time) rpProgress {
 			p.Line += ": " + st.LastError
 		}
 		p.Line += ". Retries on its own."
+	case st.State == "paused" && j.cutRuns:
+		p.Line = "The cutover runs."
 	case st.State == "paused" || st.State == "held":
 		p.Line = "Paused"
 		if st.Rounds > 0 {
@@ -864,6 +866,8 @@ func rpProgressOf(j RpJob, meter *RateMeter, now time.Time) rpProgress {
 		p.Word = "Failed, retries on its own"
 	case st.State == "held":
 		p.Word = "Held on the target"
+	case st.State == "paused" && j.cutRuns:
+		p.Word = "Cutting over"
 	case st.State == "paused":
 		p.Word = "Paused"
 	case st.State == "cut-over":
@@ -981,6 +985,8 @@ func rpNextRound(j RpJob, stale bool, now time.Time) string {
 		return "None"
 	case rpCutAt(j) != "" && st.State != "cutting-over":
 		return "Cutover " + FmtWhen(rpCutAt(j), now, false)
+	case st.State == "paused" && j.cutRuns:
+		return "Now"
 	case st.State == "paused":
 		return "On resume"
 	case j.files != nil:
@@ -1092,9 +1098,10 @@ func rpOlder(v, console string) bool {
 	return false
 }
 
-// rpNeedsUpdate is rpNeedsUpdate.
+// rpNeedsUpdate is rpNeedsUpdate. Not during its cutover: an update restarts
+// the agent, which would end the final copy (rule 676).
 func rpNeedsUpdate(a RpAgentRow, console string) bool {
-	return a.Live.Reachable && rpOlder(a.Live.Version, console) && !rpIsLinux(a)
+	return a.Live.Reachable && !a.cutRuns && rpOlder(a.Live.Version, console) && !rpIsLinux(a)
 }
 
 // rpCanDirectUpdate is rpCanDirectUpdate.

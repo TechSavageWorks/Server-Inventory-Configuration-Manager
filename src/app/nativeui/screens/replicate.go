@@ -1617,7 +1617,7 @@ func (r *Replicate) paintProgress(x *ui.Ctx, c ui.Canvas, p rpProgress, cell ui.
 		w = math.Min(cell.W, math.Max(w, stackLeast(x)))
 		stack := cell
 		stack.W = w
-		paintStack(x, c, n, p.Tone == "danger", stack)
+		paintStack(x, c, n, p.Tone, stack)
 		at := cell.X + w + 8
 		ui.TextCentered(c, f, t.Themed(hintInk, ui.TwinText), at, cell, ui.TextFits(c, f, p.Side, math.Max(0, cell.Right()-at)))
 		return

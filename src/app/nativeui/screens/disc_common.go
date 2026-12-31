@@ -401,7 +401,7 @@ func (s *stackView) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
 }
 
 func (s *stackView) Layout(_ *ui.Ctx, r ui.Rect)   { s.Bounds = r }
-func (s *stackView) Paint(x *ui.Ctx, c ui.Canvas)  { paintStack(x, c, s.N, false, s.Bounds) }
+func (s *stackView) Paint(x *ui.Ctx, c ui.Canvas)  { paintStack(x, c, s.N, "", s.Bounds) }
 func (s *stackView) Event(*ui.Ctx, *ui.Event) bool { return false }
 
 // detailErr is errLine in a .migrate-detail.

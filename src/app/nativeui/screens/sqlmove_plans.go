@@ -628,7 +628,7 @@ func (s *SqlMove) columns(planID string) []*ui.ListColumn {
 		}
 		if d.working() {
 			if room := cell.Right() - at; room > 60 {
-				paintStack(x, c, NowCell{Top: sqStepShort(d.Step), Sub: "Working…", Busy: true, Hint: hint}, false, ui.Rect{X: at, Y: cell.Y, W: room, H: cell.H})
+				paintStack(x, c, NowCell{Top: sqStepShort(d.Step), Sub: "Working…", Busy: true, Hint: hint}, "", ui.Rect{X: at, Y: cell.Y, W: room, H: cell.H})
 			}
 			return
 		}

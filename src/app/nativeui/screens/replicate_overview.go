@@ -730,7 +730,7 @@ func (r *Replicate) rpHeroTiles(a RpAgentRow, j RpJob, tr rpTransfers, offline b
 		cutVal, cutTone = "Check connection", "warning"
 	case st.State == "error":
 		cutVal, cutTone = "Not ready", "danger"
-	case eff == "cutting-over":
+	case eff == "cutting-over" || j.cutRuns:
 		cutVal, cutTone = "In progress", "active"
 	case eff == "paused" || eff == "held":
 		cutVal, cutTone = "Paused", "warning"

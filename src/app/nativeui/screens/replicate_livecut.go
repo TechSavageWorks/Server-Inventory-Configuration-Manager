@@ -1753,7 +1753,7 @@ func (r *Replicate) progressFor(agent string, j RpJob, meter *RateMeter) rpProgr
 	step := "Step " + itoa(pr.Index+1) + " of " + itoa(pr.Total)
 	switch {
 	case waits:
-		p.Word, p.Tone = "Cutover needs you", "danger"
+		p.Word, p.Tone = "Cutover needs you", "warning" // it waits, it did not fail (rule 677)
 	case stopped:
 		p.Word, p.Tone = "Cutover stopped", "danger"
 	default:

@@ -483,11 +483,12 @@ var (
 	barFill  = ui.Hex("#2563eb")
 	barCheck = ui.Hex("#0f7f74")
 	barBad   = ui.Hex("#c2413a")
+	barWarn  = ui.Hex("#d08a14")
 )
 
 // paintStack draws a running step in one row (dpStack): its label, a thin
 // bar and what is left under it.
-func paintStack(x *ui.Ctx, c ui.Canvas, n NowCell, failed bool, cell ui.Rect) {
+func paintStack(x *ui.Ctx, c ui.Canvas, n NowCell, tone string, cell ui.Rect) {
 	t, fs := x.Theme, math.Max(10.5, 12*x.Fz())
 	small := t.SansFont(10.5, ui.WeightNormal)
 	top := t.SansFont(math.Max(10.5, 11.5*x.Fz()), ui.WeightSemibold)
@@ -510,8 +511,10 @@ func paintStack(x *ui.Ctx, c ui.Canvas, n NowCell, failed bool, cell ui.Rect) {
 	switch {
 	case n.Verify:
 		fill = barCheck
-	case failed:
+	case tone == "danger":
 		fill = barBad
+	case tone == "warning":
+		fill = barWarn
 	}
 	if n.Busy {
 		// The page's bar without animation: a piece of it would read as 30%.
@@ -555,7 +558,11 @@ func paintNow(x *ui.Ctx, c ui.Canvas, r JobRow, cell ui.Rect, fix string) (ui.Re
 	n := Now(r)
 	fs := math.Max(10.5, 12*x.Fz())
 	if n.Stack {
-		paintStack(x, c, n, r.State == "failed", cell)
+		tone := ""
+		if r.State == "failed" {
+			tone = "danger"
+		}
+		paintStack(x, c, n, tone, cell)
 		return ui.Rect{}, false
 	}
 	xx := cell.X

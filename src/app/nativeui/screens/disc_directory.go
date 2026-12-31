@@ -688,7 +688,7 @@ func (d *Directory) columns() []*ui.ListColumn {
 // paintWorkCell draws a running step in a row (dpWork): the short label,
 // a thin bar and the percentage (rule 152).
 func paintWorkCell(x *ui.Ctx, c ui.Canvas, cell ui.Rect, label, bits string, pct int) {
-	paintStack(x, c, workStack(label, bits, pct), false, cell)
+	paintStack(x, c, workStack(label, bits, pct), "", cell)
 }
 
 const dxReading = "Reading the saved sources…"
