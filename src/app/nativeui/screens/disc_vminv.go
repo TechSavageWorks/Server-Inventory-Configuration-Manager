@@ -1781,7 +1781,7 @@ func (v *vmInv) readVMs(ids []string) {
 	} else if left > 1 {
 		text += fmt.Sprintf(" %d VMs are left out (off, not Windows or no address).", left)
 	}
-	cfmAsk(v.s.ctx, title, []string{text, strings.Join(names, ", ")}, "Read", func() { v.s.ReadServers(names) })
+	cfmAsk(v.s.ctx, title, []string{text, cfmNames(names)}, "Read", func() { v.s.ReadServers(names) })
 }
 
 // vmWarnBox is .restore-alert.warning.

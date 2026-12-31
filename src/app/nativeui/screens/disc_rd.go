@@ -1231,7 +1231,7 @@ func (s *ServerList) remove(names []string) {
 	if len(names) == 0 {
 		return
 	}
-	cfmAsk(s.ctx, "Remove from the list?", []string{"The servers leave this list. Packages already read stay in the output folder, and nothing changes on the servers.", strings.Join(names, ", ")}, "Remove", func() {
+	cfmAsk(s.ctx, "Remove from the list?", []string{"The servers leave this list. Packages already read stay in the output folder, and nothing changes on the servers.", cfmNames(names)}, "Remove", func() {
 		s.postOut(map[string]any{"action": "remove", "names": names}, func(err error, out map[string]any) {
 			if err != nil {
 				discSay(s.errLine, err.Error())

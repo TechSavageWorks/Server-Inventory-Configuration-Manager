@@ -176,7 +176,7 @@ func (j *Jobs) testCheckBox(p *PlanMore, v *PlanVMMore) ui.Widget {
 		kids = append(kids, mvNote(strings.Join(pg.bits, " · ")))
 	}
 	if st == "account" && v.Test != nil && j.after != nil {
-		kids = append(kids, NewGuestAutoPanel(j.api, j.Post, j.after.GuestAuto, j.after.SignedInAccount))
+		kids = append(kids, j.guestPanel("tcGa|"+v.Name))
 	}
 	if rc != nil && len(rc.Checks) > 0 && pg == nil {
 		kids = append(kids, rcCheckTable(rc, nil))

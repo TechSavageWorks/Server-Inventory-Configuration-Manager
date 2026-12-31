@@ -567,6 +567,7 @@ func optText(opts []ui.Option, v string) string {
 func (s *Settings) buildStorage() ui.Widget {
 	s.outStatus = newSetStatus()
 	s.outRoot = setInput(`C:\Reports`, nil)
+	s.outRoot.Label = "Save everything in"
 	s.outRoot.OnChange = func(v string) {
 		if s.x != nil && s.x.UI != nil && s.x.UI.Focus() != ui.Widget(s.outRoot) {
 			s.saveOutRoot() // filled by Browse

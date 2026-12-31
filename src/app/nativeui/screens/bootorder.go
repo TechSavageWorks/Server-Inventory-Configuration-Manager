@@ -524,7 +524,19 @@ func (b *BootOrder) start(mode string) {
 	if mode == "test" {
 		text, title, button = "Each group's test VMs start one group after another, isolated from the network as Test does for one VM. Your own VMs keep running.", "Test ", "Test in this order"
 	}
-	cfmAsk(b.s.ctx, title+p.Name+" in this order?", []string{text}, button, func() {
+	var names []string
+	for _, g := range b.groups {
+		for _, id := range g.VMs {
+			name := id
+			for _, v := range p.VMs {
+				if v.ID == id {
+					name = v.Name
+				}
+			}
+			names = append(names, name)
+		}
+	}
+	cfmAsk(b.s.ctx, title+p.Name+" in this order?", []string{text, cfmNames(names)}, button, func() {
 		b.busy = true
 		b.why.Text, b.why.Tone = "Starting…", ui.ToneMuted
 		b.render()

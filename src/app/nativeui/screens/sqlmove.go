@@ -1333,7 +1333,7 @@ func (s *SqlMove) doStart() {
 	for _, d := range i["databases"].([]map[string]any) {
 		names = append(names, d["name"].(string))
 	}
-	cfmAsk(s.ctx, "Start "+name+"?", []string{"The chosen databases start copying from the old server. Nothing stops there until each database is cut over.", strings.Join(names, ", ")}, "Start", func() {
+	cfmAsk(s.ctx, "Start "+name+"?", []string{"The chosen databases start copying from the old server. Nothing stops there until each database is cut over.", cfmNames(names)}, "Start", func() {
 		s.post("create", i, sqSay(s.startStatus), func(err error, raw json.RawMessage) {
 			if f, ok := sqFindingsOf(raw); ok {
 				s.renderFindings(f)

@@ -337,8 +337,8 @@ func (j *Jobs) confirmTo(path, title, button string, paras []string, understand 
 // planAsk is cfmAsk before a post: it asks only when Settings' style is a
 // question in a dialog, else the button is enough. A failure shows as the
 // list's error.
-func (j *Jobs) planAsk(path, title, button, text string, body map[string]any) {
-	cfmAsk(j.ctx, title, []string{text}, button, func() {
+func (j *Jobs) planAsk(path, title, button, text string, body map[string]any, names ...string) {
+	cfmAsk(j.ctx, title, []string{text, cfmNames(names)}, button, func() {
 		api := j.api
 		go func() {
 			ctx, c := context.WithTimeout(context.Background(), 2*time.Minute)

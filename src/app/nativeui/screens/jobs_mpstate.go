@@ -358,7 +358,7 @@ func (j *Jobs) planStateLines(r JobRow) []ui.Widget {
 				acts = append(acts, vd)
 			}
 			of := ui.SecondaryButton("Copy at cutover, while shut down", "", func() {
-				j.planAsk("/api/plans", "Copy "+name+" at cutover", "Copy at cutover", name+" is no longer copied while it runs. At its cutover the guest is shut down through VMware Tools, the whole VM is copied and checked while it is off, and the Hyper-V VM is created. It stays off for that whole copy. Nothing changes until the cutover, and you can switch back.", map[string]any{"action": "method", "id": plan, "vmIds": []string{id}, "method": "offline"})
+				j.planAsk("/api/plans", "Copy "+name+" at cutover", "Copy at cutover", name+" is no longer copied while it runs. At its cutover the guest is shut down through VMware Tools, the whole VM is copied and checked while it is off, and the Hyper-V VM is created. It stays off for that whole copy. Nothing changes until the cutover, and you can switch back.", map[string]any{"action": "method", "id": plan, "vmIds": []string{id}, "method": "offline"}, name)
 			})
 			of.Tooltip = name + " is copied only when it is cut over, while it is off"
 			acts = append(acts, of)
@@ -488,7 +488,7 @@ func (j *Jobs) ejectAndRetry(plan, id, name, planName string) {
 	if j.ctx == nil {
 		return
 	}
-	cfmAsk(j.ctx, "Eject CD/DVD images", []string{"Every VM in plan " + planName + " gets its CD/DVD and floppy drives set to a client device, not connected, before its next copy. Each ISO path is recorded first, so it can be put back by hand. Only the drives change."}, "Eject and copy again", func() {
+	cfmAsk(j.ctx, "Eject CD/DVD images", []string{"Every VM in plan " + planName + " gets its CD/DVD and floppy drives set to a client device, not connected, before its next copy. Each ISO path is recorded first, so it can be put back by hand. Only the drives change.", cfmNames([]string{name})}, "Eject and copy again", func() {
 		go func() {
 			var raw json.RawMessage
 			err := discGet(j.api, "/api/plans", &raw)

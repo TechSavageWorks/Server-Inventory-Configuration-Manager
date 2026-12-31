@@ -1126,7 +1126,11 @@ func (j *Jobs) acPanelOf(c *acCtx) ui.Widget {
 		if tip == "" {
 			tip = acStateText[i.state]
 		}
-		steps.Children = append(steps.Children, newAcStep(i.state, i.label, tip, col, btns, n == len(items)-1))
+		step := newAcStep(i.state, i.label, tip, col, btns, n == len(items)-1)
+		if i.key == "roles" && i.account {
+			step.below(j.guestPanel("rcGa|" + c.name))
+		}
+		steps.Children = append(steps.Children, step)
 	}
 	kids = append(kids, steps)
 	if c.extra != nil {

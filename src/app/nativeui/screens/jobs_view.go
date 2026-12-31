@@ -208,6 +208,7 @@ type Jobs struct {
 	after         *AfterCutover
 	// acBusy holds the after-cutover buttons whose request is out.
 	acBusy map[string]bool
+	guests map[string]*guestSlot
 	// rbWin is the open Roll back window (tests); confirmStyle is Help >
 	// Settings' confirmation style (none hides the tick box).
 	rbWin *RBWindow

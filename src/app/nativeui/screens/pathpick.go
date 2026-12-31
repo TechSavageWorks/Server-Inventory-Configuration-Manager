@@ -104,7 +104,11 @@ func PathBrowse(api API, post func(func()), field *ui.TextField, note *ui.Label,
 	b.PadX = 7 // .path-pick-button
 	b.Tooltip = o.Title
 	if !strings.HasPrefix(o.Title, "Choose") {
-		b.Tooltip = "Browse for " + o.Title
+		t := o.Title
+		if len(t) > 1 && t[1] >= 'a' && t[1] <= 'z' {
+			t = strings.ToLower(t[:1]) + t[1:] // a word, not a name such as RMM
+		}
+		b.Tooltip = "Browse for " + t
 	}
 	if o.Remote != nil {
 		b.Tooltip = "Opens the host's drives (C$, D$ ...) with your Windows account. Explorer on this computer cannot show the host's own disks any other way."

@@ -272,7 +272,7 @@ func (w *planCutWin) ask(at time.Time) {
 		send = at.UTC().Format(time.RFC3339)
 		when, button = " at "+FmtWhen(send, w.j.Now(), false), "Schedule cutover"
 	}
-	cfmAsk(w.j.ctx, "Cut over "+plural(len(rows), "VM"), cutParas(append(append([]string{"Each chosen VM's guest is shut down" + when + ", its last changes are copied and the Hyper-V VM is created. The old VM is left off so you can roll back by starting it."}, w.off...), held)...), button, func() {
+	cfmAsk(w.j.ctx, "Cut over "+plural(len(rows), "VM"), cutParas(append(append([]string{"Each chosen VM's guest is shut down" + when + ", its last changes are copied and the Hyper-V VM is created. The old VM is left off so you can roll back by starting it."}, w.off...), held, cfmNames(rowNames(rows)))...), button, func() {
 		if w.busy || w.closed {
 			return
 		}

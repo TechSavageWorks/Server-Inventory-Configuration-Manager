@@ -249,7 +249,7 @@ func (j *Jobs) askOldVM(r JobRow) {
 	j.askRowAct(oldVMLabel(r)+"?", oldVMLabel(r),
 		"Changes the powered-off old VMware VM "+r.OldVM+" as the plan chose. "+r.Name+" was cut over before this version was installed, so nothing is changed without you. Records are saved first, so a rollback puts it back.",
 		"", "", // the page always asks this one, without a box
-		map[string]any{"action": "oldvm", "keys": []string{r.Key}})
+		map[string]any{"action": "oldvm", "keys": []string{r.Key}}, formHelp(cfmNames([]string{r.OldVM})))
 }
 
 // askRowAct asks before a row's action is posted: with a tick box, or, when

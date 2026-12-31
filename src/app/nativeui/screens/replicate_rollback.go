@@ -199,7 +199,7 @@ func (r *Replicate) openRollback(agent, job string) *lmWin {
 	})
 	w.powerOffline = ui.SecondaryButton("Start it without its network", "", func() {
 		review := w.review()
-		w.r.ask("Start the original server without its network?", []string{"Its network adapters could not be connected again. It starts with them disconnected; connect them in vSphere once you are ready.", "Keep the replacement isolated.", w.computer}, "Start without network", false, func() {
+		w.r.ask("Start the original server without its network?", []string{"Its network adapters could not be connected again. It starts with them disconnected; connect them in vSphere once you are ready.", "Keep the replacement isolated.", cfmNames([]string{w.computer})}, "Start without network", false, func() {
 			if w.closed {
 				return
 			}
@@ -340,7 +340,7 @@ func (w *lmWin) confirm(action, title, detail, button string) {
 	b := map[string]*ui.Button{"leave": w.leave, "power": w.power, "rollback": w.rollb}[action]
 	// Rule 672: the question closes when its step is no longer needed.
 	w.askedBy = b
-	w.askDlg = cfmAskAlert(w.r.ctx, title, "", []string{detail, "Changes on the replacement will not be copied back.", w.computer}, button, func() {
+	w.askDlg = cfmAskAlert(w.r.ctx, title, "", []string{detail, "Changes on the replacement will not be copied back.", cfmNames([]string{w.computer})}, button, func() {
 		w.askDlg = nil
 		if w.closed {
 			return

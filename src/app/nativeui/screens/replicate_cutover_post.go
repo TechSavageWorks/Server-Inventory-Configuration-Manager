@@ -584,7 +584,7 @@ func (c *rpcoCtx) acRenameBox() ui.Widget {
 		if user != "" {
 			acct = " and its domain account"
 		}
-		c.r.ask("Rename the moved server to "+to+"?", []string{"Windows renames the moved server" + acct + ", then restarts it in about a minute. Clients that used the old name need DNS or an alias."}, "Rename and restart", true, func() {
+		c.r.ask("Rename the moved server to "+to+"?", []string{"Windows renames the moved server" + acct + ", then restarts it in about a minute. Clients that used the old name need DNS or an alias.", cfmNames([]string{to})}, "Rename and restart", true, func() {
 			b.Disabled = true
 			p.renameMsg.Text, p.renameMsg.Tone = "Renaming...", ui.ToneMuted
 			c.r.relayout()

@@ -1234,7 +1234,7 @@ func (s *SqlMove) openCut(planID, act string) {
 		}
 		ask := map[string]string{"cutover": "Cut over now?", "schedule": "Schedule the cutover?", "rollback": "Roll back?"}[act]
 		btn := map[string]string{"cutover": "Cut over", "schedule": "Schedule", "rollback": "Roll back"}[act]
-		cfmAsk(s.ctx, ask, []string{sqCutText(act, p, names), strings.Join(names, ", ")}, btn, func() {
+		cfmAsk(s.ctx, ask, []string{sqCutText(act, p, names), cfmNames(names)}, btn, func() {
 			s.post("action", body, sqSay(status), func(err error, data json.RawMessage) {
 				if err != nil {
 					return

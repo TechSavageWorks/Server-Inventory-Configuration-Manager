@@ -19,6 +19,8 @@ type acStep struct {
 	text  ui.Widget
 	btns  []ui.Widget
 	last  bool
+	// under goes below the step in its text column (.rc-account).
+	under ui.Widget
 }
 
 func newAcStep(state, name, tip string, text ui.Widget, btns []ui.Widget, last bool) *acStep {
@@ -29,6 +31,12 @@ func newAcStep(state, name, tip string, text ui.Widget, btns []ui.Widget, last b
 }
 
 const acStepPad = 4.0
+
+// below puts a form under the step.
+func (s *acStep) below(w ui.Widget) {
+	s.under = w
+	s.Children = append(s.Children, w)
+}
 
 // place lays the step out in w and tells its height; with at it sets the
 // children there.
@@ -78,7 +86,14 @@ func (s *acStep) place(x *ui.Ctx, w float64, at *ui.Point) float64 {
 			px += z.W + 8
 		}
 	}
-	return y + line + acStepPad + 1
+	y += line
+	if s.under != nil {
+		in := 12.4 * em
+		z := ui.MeasureOf(x, s.under, ui.Size{W: math.Max(1, w-in), H: math.Inf(1)})
+		put(s.under, in, y+4, math.Max(1, w-in), z.H)
+		y += 4 + z.H
+	}
+	return y + acStepPad + 1
 }
 
 func (s *acStep) Measure(x *ui.Ctx, a ui.Size) ui.Size {

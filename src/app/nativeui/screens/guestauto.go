@@ -214,3 +214,32 @@ func (g *GuestAutoPanel) Layout(x *ui.Ctx, r ui.Rect) {
 }
 func (g *GuestAutoPanel) Paint(x *ui.Ctx, c ui.Canvas)  { ui.PaintChildren(x, c, &g.Node) }
 func (g *GuestAutoPanel) Event(*ui.Ctx, *ui.Event) bool { return false }
+
+// guestSlot is a kept account panel and the state it was made from.
+type guestSlot struct {
+	panel *GuestAutoPanel
+	from  GuestAutoState
+}
+
+// guestPanel is vmGuestAutoPanel at a role check that needs the account. It
+// is kept while the pane is drawn again, so what is typed in it stays, and
+// made anew when the account the server holds changes elsewhere.
+func (j *Jobs) guestPanel(slot string) *GuestAutoPanel {
+	now := j.after.GuestAuto
+	if g := j.guests[slot]; g != nil && (g.from == now || g.panel.Held() == now) {
+		g.from = now
+		return g.panel
+	}
+	p := NewGuestAutoPanel(j.api, func(f func()) { j.onUI(f) }, now, j.after.SignedInAccount).Stack()
+	p.Changed = func() {
+		if j.after != nil {
+			j.after.GuestAuto = p.Held()
+		}
+		j.relayout()
+	}
+	if j.guests == nil {
+		j.guests = map[string]*guestSlot{}
+	}
+	j.guests[slot] = &guestSlot{panel: p, from: now}
+	return p
+}
