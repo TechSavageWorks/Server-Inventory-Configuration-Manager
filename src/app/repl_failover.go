@@ -138,6 +138,29 @@ func replCheckCopies(chosen []replCopyInfo) error {
 	return nil
 }
 
+// replMissingCopies names the copies of the chosen disks' job that are not
+// chosen: a VM started without one of its disks doesn't start, or runs
+// without its data (rule 685). without names those the operator confirmed.
+func replMissingCopies(chosen, all []replCopyInfo, without []string) []string {
+	jobs, known := map[string]bool{}, map[string]bool{}
+	for _, info := range chosen {
+		if info.Job != "" {
+			jobs[info.Job] = true
+		}
+		known[strings.ToLower(info.Name)] = true
+	}
+	for _, name := range without {
+		known[strings.ToLower(strings.TrimSpace(name))] = true
+	}
+	missing := []string{}
+	for _, info := range all {
+		if jobs[info.Job] && !known[strings.ToLower(info.Name)] {
+			missing = append(missing, info.Name)
+		}
+	}
+	return missing
+}
+
 type replFailoverRequest struct {
 	Mode       string   `json:"mode"` // test or production
 	Name       string   `json:"name"`
@@ -168,6 +191,12 @@ type replFailoverRequest struct {
 	// the page sends it unless the job's migration plan keeps it on).
 	// Never for a test VM.
 	TimeSyncOff bool `json:"timeSyncOff,omitempty"`
+	// Without names the copies of the same job that the operator confirmed
+	// the VM starts without (replMissingCopies).
+	Without []string `json:"without,omitempty"`
+	// wholeJob marks a request built from the job's own list of disks, so
+	// an old file of a disk that left the job doesn't stop it.
+	wholeJob bool
 }
 
 // replAdapterNetwork is one adapter's switch ("" is not connected) and

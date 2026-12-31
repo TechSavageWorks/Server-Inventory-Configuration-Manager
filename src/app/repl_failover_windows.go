@@ -242,6 +242,9 @@ func (a *application) replStartFromCopiesLocked(r replFailoverRequest, list []re
 	if err := replCheckCopies(chosen); err != nil {
 		return replFailover{}, http.StatusConflict, errors.New(err.Error() + ".")
 	}
+	if missing := replMissingCopies(chosen, all, r.Without); len(missing) > 0 && !r.wholeJob {
+		return replFailover{}, http.StatusConflict, errors.New("The VM would start without " + strings.Join(missing, ", ") + ", which belongs to the same server. Choose every disk of the server, or confirm that the VM starts without it.")
+	}
 	idBytes := make([]byte, 8)
 	rand.Read(idBytes)
 	record := replFailover{ID: hex.EncodeToString(idBytes), Mode: r.Mode, Name: plan.Name, Copies: r.Copies, Children: children, Folder: folder, Switch: strings.Join(replTestSwitches(r), ", "), RecoveryPoint: chosen[0].RecoveryPoint, Started: time.Now().UTC()}
