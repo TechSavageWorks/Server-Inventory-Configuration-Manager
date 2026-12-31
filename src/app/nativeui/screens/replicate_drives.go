@@ -258,7 +258,7 @@ func rpTone(j RpJob) string {
 // target cannot confirm, keeps from starting.
 func rpFileHold(j RpJob) (label, message string) {
 	d, state := j.drives(), j.Status.State
-	if d == nil {
+	if d == nil || j.cutRuns {
 		return "", ""
 	}
 	if state == "paused" {

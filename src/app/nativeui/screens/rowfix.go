@@ -158,7 +158,7 @@ func (j *Jobs) errFix(r JobRow, fix string) func() {
 	switch fix {
 	case "consolidate", "snapshots":
 		if j.OpenMove != nil {
-			return func() { j.OpenMove(r.VM) }
+			return func() { j.OpenMove(r.VM, r.Name) }
 		}
 	case "decrypt":
 		if j.MigrateVMs != nil {

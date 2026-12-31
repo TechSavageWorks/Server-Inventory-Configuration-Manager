@@ -145,7 +145,9 @@ func (h *vmToolHead) sync(state json.RawMessage, busy bool) {
 	if h.saveErr != "" {
 		h.Message.Text = h.saveErr
 	}
-	h.Message.Hidden = h.Message.Text == ""
+	// Compare before and after needs no connection, so it doesn't show the
+	// last one's result (rule 675).
+	h.Message.Hidden = h.Message.Text == "" || h.tool == "compare" && h.saveErr == "" && !v.b("running") && (v.s("status") == "connectfailed" || mvReadMessage.MatchString(h.Message.Text))
 	h.Message.Tone = ui.ToneMuted
 	muted := ui.Hex("#52647c")
 	h.Message.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(muted, ui.TwinText) }

@@ -98,7 +98,7 @@ func (x *mvTest) open(name string) {
 	x.t.Helper()
 	for _, vm := range x.s.m.vms() {
 		if vm.s("name") == name {
-			x.s.OpenMove(vm.s("id"))
+			x.s.OpenMove(vm.s("id"), name)
 			x.u.Layout()
 			return
 		}

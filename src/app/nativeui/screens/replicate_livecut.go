@@ -781,7 +781,7 @@ func (r *Replicate) lcTimeline(cv *LcView, o lcOpts) ui.Widget {
 			nb.Children = append(nb.Children, lcNote("Rolled back "+FmtWhen(cv.RolledBack, now, false)+": the old server runs again. The next Cut over runs every step from the start."))
 		} else if run.State == "failed" && cv.Error != "" && !cv.Running {
 			msg := "Cut over stopped: " + cv.Error
-			if !strings.Contains(cv.Error, "Continue the cutover") {
+			if !strings.Contains(cv.Error, "Continue the cutover") && !strings.Contains(cv.Error, "Choose Roll back the move") {
 				msg += " Fix it and choose Continue the cutover: done steps are skipped."
 			}
 			nb.Children = append(nb.Children, lcBad(msg))

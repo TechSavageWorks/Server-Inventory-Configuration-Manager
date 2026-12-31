@@ -78,7 +78,7 @@ type Jobs struct {
 	// OpenAgent and OpenMove are the page's Open on an agent row (Replicate
 	// servers, with a new job when it has none) and on a Move VMs row.
 	OpenAgent func(agent string, newJob bool)
-	OpenMove  func(vm string)
+	OpenMove  func(vm, name string)
 	// MigrateVMs starts New migration with these VMs, OpenTool opens a Build
 	// & Move tool, and Elevate restarts the app as administrator: what an
 	// explained error's button may need (vmErrorFixes).
@@ -97,7 +97,7 @@ type Jobs struct {
 	// Loaded runs after each read, before the screen is drawn again.
 	Loaded func()
 	// OpenInDiscovery shows a VM in Virtualization Platforms.
-	OpenInDiscovery func(name string)
+	OpenInDiscovery func(id, name string)
 	// InventoryID finds a VM in the inventory read in Discovery
 	// (VmPlatforms.InventoryID).
 	InventoryID func(id, name, moved string) string
@@ -844,8 +844,20 @@ func (j *Jobs) refresh() {
 			working++
 		}
 	}
-	j.fbar.Hidden = !(j.filter != "" || j.method != "" || j.text != "" || j.pickKeys != nil)
-	if !j.fbar.Hidden {
+	if j.fbar.Hidden = !(j.filter != "" || j.method != "" || j.text != "" || j.pickKeys != nil); !j.fbar.Hidden {
+		// The Servers view follows the filter; a server whose job matches
+		// keeps the facts of all its rows.
+		shown := map[string]bool{}
+		for _, k := range j.keys {
+			shown[strings.ToLower(j.byKey[k].Name)] = true
+		}
+		kept := j.groups[:0]
+		for _, g := range j.groups {
+			if shown[g.Key] {
+				kept = append(kept, g)
+			}
+		}
+		j.groups = kept
 		label := j.pickLabel
 		if label == "" {
 			label = "Filtered"
@@ -1301,9 +1313,9 @@ func (j *Jobs) openTask(r JobRow) *ui.Task {
 	case r.Kind == "agent" && j.OpenAgent != nil:
 		return &ui.Task{Text: "Open", Tooltip: "Open " + r.Name + " in Replicate servers", OnClick: func() { j.OpenAgent(r.Agent, r.State == "agent") }}
 	case r.Kind == "move" && j.OpenMove != nil:
-		return &ui.Task{Text: "Open in Move VMs", Tooltip: "Open " + r.Name + " in Move VMs", OnClick: func() { j.OpenMove(r.VM) }}
+		return &ui.Task{Text: "Open in Move VMs", Tooltip: "Open " + r.Name + " in Move VMs", OnClick: func() { j.OpenMove(r.VM, r.Name) }}
 	case r.Kind == "vm" && j.OpenInDiscovery != nil:
-		return &ui.Task{Text: "Open VM", Tooltip: "Open " + r.Name + " in Virtualization Platforms", OnClick: func() { j.OpenInDiscovery(r.VM) }}
+		return &ui.Task{Text: "Open VM", Tooltip: "Open " + r.Name + " in Virtualization Platforms", OnClick: func() { j.OpenInDiscovery(r.VM, r.Name) }}
 	}
 	which := strings.TrimPrefix(r.Key, "task:")
 	if r.Kind != "task" || j.OpenTask == nil || TaskTool(which) == "" {

@@ -94,6 +94,8 @@ func (r *Replicate) attachFlows() {
 		text := rpAwayText(*a)
 		for k := range a.Live.Jobs {
 			j := &a.Live.Jobs[k]
+			cv := r.lcRowView(a.ID, *j)
+			j.cutRuns = cv != nil && cv.Running
 			j.flow, j.away, j.awayText = a.flow, rpAway(*a, j.Status.State), text
 		}
 	}

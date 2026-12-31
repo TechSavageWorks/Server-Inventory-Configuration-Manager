@@ -383,7 +383,7 @@ func (j *Jobs) vmTasks(r JobRow) []paneTask {
 		add("This VM", "Read this server", "Reads the inventory of "+name+" through PowerShell remoting, as This server does, in Other servers", nil, func() { j.ReadServer(vm) })
 	}
 	if j.OpenInDiscovery != nil && inv != "" {
-		add("This VM", "Open in Discovery", "Shows "+name+" in the inventory read in Discovery", nil, func() { j.OpenInDiscovery(inv) })
+		add("This VM", "Open in Discovery", "Shows "+name+" in the inventory read in Discovery", nil, func() { j.OpenInDiscovery(inv, "") })
 	}
 	return out
 }

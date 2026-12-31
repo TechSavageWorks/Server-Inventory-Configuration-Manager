@@ -498,11 +498,15 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 		tip := "Starts a round within a few seconds"
 		text, icon := "Pause", "pause"
 		if paused {
-			tip = "The job is paused. Press Resume first."
+			if tip = "The job is paused. Press Resume first."; j.cutRuns {
+				tip = "The cutover resumes this job itself."
+			}
 			text, icon = "Resume", "play"
 		}
-		add(&ui.Task{Text: "Sync now", Icon: "sync", Disabled: off || held || paused, Tooltip: tip, OnClick: func() { r.syncAll(agentID, jobID) }},
-			&ui.Task{Text: text, Icon: icon, Disabled: off || held, OnClick: func() { r.pauseOrResume(agentID, jobID) }})
+		add(&ui.Task{Text: "Sync now", Icon: "sync", Disabled: off || held || paused, Tooltip: tip, OnClick: func() { r.syncAll(agentID, jobID) }})
+		if !j.cutRuns { // the cutover resumes a paused job itself (rule 675)
+			add(&ui.Task{Text: text, Icon: icon, Disabled: off || held, OnClick: func() { r.pauseOrResume(agentID, jobID) }})
+		}
 	}
 	if ownOther && own.Stale {
 		add(&ui.Task{Text: "Take over", Disabled: off, OnClick: func() { r.takeOver(agentID, jobID) }})

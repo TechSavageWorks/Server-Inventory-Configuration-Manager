@@ -625,6 +625,12 @@ func (v *vmInv) openRef(ref vmRef, tab string, reveal bool) {
 	v.s.relayout()
 }
 
+// openRoot leaves the page that is open for the inventory's own.
+func (v *vmInv) openRoot() {
+	v.stack = nil
+	v.openRef(vmRef{kind: "root"}, "", true)
+}
+
 func vmTabKey(ref vmRef) string { return ref.kind }
 
 // tabKey keeps Move VMs' own last tab of a VM.

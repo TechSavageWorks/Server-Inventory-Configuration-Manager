@@ -841,7 +841,7 @@ func (v *RollbackView) vmActions(r RBRecord) []*ui.Button {
 	}
 	if inv != "" && v.Jobs != nil && v.Jobs.OpenInDiscovery != nil {
 		name := r.Name
-		b := ui.SecondaryButton("Open in Discovery", "", func() { v.Jobs.OpenInDiscovery(inv) })
+		b := ui.SecondaryButton("Open in Discovery", "", func() { v.Jobs.OpenInDiscovery(inv, "") })
 		b.Tooltip = "Shows " + name + " in the server read in Discovery"
 		out = append(out, b)
 	}

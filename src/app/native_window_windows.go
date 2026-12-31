@@ -483,7 +483,7 @@ func (app *application) openNativeWindow(address string) bool {
 	}
 	wizard.OpenMoveVM = func(id string) {
 		toMove()
-		mv.OpenMove(id)
+		mv.OpenMove(id, "")
 	}
 	wizard.OpenConsole = func(x *ui.Ctx, t screens.ConsoleTarget) {
 		if c := jobs.Consoles(); c != nil && x != nil {
@@ -514,7 +514,7 @@ func (app *application) openNativeWindow(address string) bool {
 	}
 	disc.MoveVMs = func(id string) {
 		toMove()
-		mv.OpenMove(id)
+		mv.OpenMove(id, "")
 	}
 	disc.PrepareVMs = vp.MoveVMs
 	// A finding's ways out and a disk's Convert (screens/disc_vmways.go).
@@ -534,7 +534,11 @@ func (app *application) openNativeWindow(address string) bool {
 		}
 	}
 	wizard.GuestFor = disc.Vm.GuestFor
-	jobs.OpenMove, jobs.MigrateVMs, jobs.OpenTool, jobs.Elevate = disc.MoveVMs, disc.MigrateVMs, mv.OpenTool, restartAsAdmin
+	jobs.OpenMove = func(id, name string) {
+		toMove()
+		mv.OpenMove(id, name)
+	}
+	jobs.MigrateVMs, jobs.OpenTool, jobs.Elevate = disc.MigrateVMs, mv.OpenTool, restartAsAdmin
 	// Jobs' VM tasks: Open in Roll back and Open in Discovery (vaFor).
 	jobs.OpenRollback = func(id string) {
 		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "rollback"
@@ -546,10 +550,10 @@ func (app *application) openNativeWindow(address string) bool {
 		show()
 	}
 	jobs.InventoryID = rb.InventoryID
-	jobs.OpenInDiscovery = func(name string) {
+	jobs.OpenInDiscovery = func(id, name string) {
 		st.Area, st.Tool[shell.AreaDiscovery] = shell.AreaDiscovery, "environment"
 		show()
-		disc.Vm.OpenVMNamed(name)
+		disc.Vm.OpenVMNamed(id, name)
 	}
 	jobs.CanReadServer = disc.Vm.CanReadVM
 	jobs.SourceConsole = disc.Vm.SourceConsole

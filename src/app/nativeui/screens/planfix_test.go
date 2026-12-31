@@ -36,7 +36,7 @@ func TestPlanRowFix(t *testing.T) {
 	api := &planFixAPI{fakeAPI{rows: rows}}
 	j := NewJobs(api)
 	moved := ""
-	j.OpenMove = func(id string) { moved = id }
+	j.OpenMove = func(id, _ string) { moved = id }
 	q := make(uiThread, 32)
 	j.Post = q.post
 	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), j)

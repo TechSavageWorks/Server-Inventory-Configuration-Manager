@@ -181,14 +181,7 @@ func (s *VmPlatforms) renderMove() {
 
 // OpenMove shows a VM's page at its Move tab (Move this VM), once the
 // inventory is read.
-func (s *VmPlatforms) OpenMove(id string) {
-	if s.m.inv == nil || s.m.find(id) == nil {
-		s.pendingMove = id
-		return
-	}
-	s.pendingMove = ""
-	s.inv.openRef(vmRef{kind: "vm", id: id}, "move", true)
-}
+func (s *VmPlatforms) OpenMove(id, name string) { s.ask(vmAsk{id: id, name: name, tab: "move"}) }
 
 // GoPrepare is vmGoPrepare: the VM's Move tab, at its Prepare section.
 func (s *VmPlatforms) GoPrepare(id string) {

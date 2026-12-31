@@ -92,7 +92,6 @@ type VmPlatforms struct {
 	head        *vmMoveHead
 	log         *vmToolLog
 	other       vmOtherRuns
-	pendingMove string
 	pendingPrep bool
 
 	ctx  *ui.Ctx
@@ -126,9 +125,8 @@ type VmPlatforms struct {
 	read             *vmReadUI
 	conn             *vmConnTabs
 	errLine          *ui.Label
-	// pendingVM is a VM another tool asked to show (OpenVMNamed) before
-	// the inventory was read.
-	pendingVM   string
+	// asked is a VM another tool asked to show before the inventory was read.
+	asked       *vmAsk
 	pendingSel  []string
 	message     *ui.Label
 	readNotice  *vmNotice
@@ -409,18 +407,9 @@ func (s *VmPlatforms) setInventory(inv, plan jv, attention []string) {
 	}
 	s.inv.refresh(fresh)
 	s.render()
-	if s.pendingVM != "" && inv != nil {
-		s.OpenVMNamed(s.pendingVM)
-	}
+	s.settleAsk(true)
 	if s.pendingSel != nil && inv != nil {
 		s.SelectVMs(s.pendingSel)
-	}
-	if s.pendingMove != "" && inv != nil {
-		id := s.pendingMove
-		s.pendingMove = ""
-		if s.m.find(id) != nil {
-			s.OpenMove(id)
-		}
 	}
 }
 
@@ -1056,24 +1045,67 @@ func (s *VmPlatforms) SourceConsole(name string) (t ConsoleTarget, why string, o
 	return t, why, true
 }
 
-// OpenVMNamed shows a VM's page found by id or name (Jobs' Open in
-// Discovery, vaFor's open-discovery). Before the inventory is read it
-// waits for it; a VM the inventory lacks says so.
-func (s *VmPlatforms) OpenVMNamed(idOrName string) {
-	if s.inv == nil || s.m.inv == nil {
-		s.pendingVM = idOrName
+// vmAsk is a VM another tool asked to show, until the inventory is read.
+type vmAsk struct{ id, name, tab string }
+
+// OpenVMNamed shows a VM's page (Jobs' Open VM). name is the VM's own, where
+// the caller knows it: an id can belong to another VM on another server.
+func (s *VmPlatforms) OpenVMNamed(id, name string) { s.ask(vmAsk{id: id, name: name}) }
+
+// ask opens the VM at once. One that the inventory here doesn't hold never
+// leaves another VM's page open, with that VM's actions on it (rule 675); the
+// state is read once more first, since a newer read may hold it.
+func (s *VmPlatforms) ask(a vmAsk) {
+	s.asked = &a
+	if s.inv == nil || s.m.inv == nil || s.settleAsk(false) {
 		return
 	}
-	s.pendingVM = ""
-	for _, v := range s.m.vms() {
-		if v.s("id") == idOrName || strings.EqualFold(v.s("name"), idOrName) {
-			s.inv.openRef(vmRef{kind: "vm", id: v.s("id")}, "", true)
-			s.relayout()
-			return
+	s.inv.openRoot()
+	s.relayout()
+	go func() {
+		s.load()
+		s.onUI(func() { s.settleAsk(true) })
+	}()
+}
+
+// settleAsk opens the VM asked for, or, with last, says that the read doesn't
+// hold it. It reports whether nothing is asked any more.
+func (s *VmPlatforms) settleAsk(last bool) bool {
+	a := s.asked
+	if a == nil || s.inv == nil || s.m.inv == nil {
+		return a == nil
+	}
+	if vm := s.m.find(a.id); a.id != "" && vm != nil && (a.name == "" || vmSameName(vm, a.name)) {
+		s.asked = nil
+		s.inv.openRef(vmRef{kind: "vm", id: a.id}, a.tab, true)
+		s.relayout()
+		return true
+	}
+	if !last || s.loading {
+		return false
+	}
+	s.asked = nil
+	s.inv.openRoot()
+	text := firstNonEmpty(a.name, "That VM") + " is not in the last read of " + firstNonEmpty(s.m.inv.s("server"), "this server") + ". Read the server it runs on now, then open it again."
+	if s.ctx != nil && s.ctx.UI != nil && s.ctx.UI.Notice != nil {
+		s.ctx.UI.Notice(text, true)
+	} else {
+		discSay(s.errLine, text)
+	}
+	s.relayout()
+	return true
+}
+
+// vmSameName is vmSameName: the VM or its guest goes by name, also after it
+// was renamed around it.
+func vmSameName(vm jv, name string) bool {
+	n := strings.ToLower(name)
+	for _, k := range []string{"name", "guestHostName"} {
+		if x := strings.ToLower(vm.s(k)); x != "" && (strings.Contains(x, n) || strings.Contains(n, x)) {
+			return true
 		}
 	}
-	discSay(s.errLine, idOrName+" is not in the inventory read here. Read the virtualization platform it runs on to see it.")
-	s.relayout()
+	return false
 }
 
 // OpenObject is vmDrawerOpen: shows an object's page in the inventory and
