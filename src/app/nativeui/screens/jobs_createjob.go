@@ -260,7 +260,7 @@ func (j *Jobs) openCreateJob(x *ui.Ctx, rows []JobRow) *createJobForm {
 	}
 	j.mu.Unlock()
 	f := &createJobForm{rows: rows, choices: map[string]string{}, decisions: map[string]bool{}}
-	status := ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
+	status := formStatus()
 	var d *ui.Drawer
 	mc := newMCFold(j.relayout)
 	sync := func() {

@@ -47,6 +47,14 @@ func (j *Jobs) postForm(d *ui.Drawer, status *ui.Label, run *ui.Button, body map
 	}()
 }
 
+// formStatus is a form's line for why it was refused, whole on as many lines
+// as it needs: the end of it often says what to do.
+func formStatus() *ui.Label {
+	l := ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
+	l.Wrap = true
+	return l
+}
+
 func formHelp(s string) *ui.Label {
 	l := ui.Text(s, 12, ui.WeightNormal, ui.ToneMuted)
 	l.Wrap = true
@@ -106,7 +114,7 @@ func (j *Jobs) openWave(x *ui.Ctx, rows []JobRow) {
 	num := ui.NewTextField("", nil)
 	num.SetValue("1")
 	num.Height, num.MaxW = 28, 260
-	status := ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
+	status := formStatus()
 	body := ui.VBox(12, formHelp("Cut over in waves uses these numbers: wave 1 first, then wave 2 after the gap you choose. VMs in a Migration plan keep the wave in their plan; agent replication jobs keep it on this console. 0 takes them out of any wave."),
 		formField("Wave (0 to 99)", upTo(260, num)), status)
 	run := ui.PrimaryButton("Set wave", nil)
@@ -150,7 +158,7 @@ func (j *Jobs) openTest(x *ui.Ctx, act string, rows []JobRow) {
 		what = "I understand the test VMs of " + plural(n, "server") + " are removed"
 	}
 	tick := typedAs(ui.NewConfirmTick(what, nil), strconv.Itoa(n), countLabel(n, "servers"))
-	status := ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
+	status := formStatus()
 	kids := []ui.Widget{formHelp(help)}
 	if test {
 		kids = append(kids, formField("Network for the test VMs from replication copies", sw))
@@ -258,7 +266,7 @@ func (j *Jobs) openInstall(x *ui.Ctx, rows []JobRow) *installForm {
 	port := ui.NewTextField("", nil)
 	port.SetValue("44390")
 	port.Height, port.FixedW = 28, 90
-	status := ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
+	status := formStatus()
 	userF, passF := formField("Account", user), formField("Password", pass)
 	userF.Base().Grow, passF.Base().Grow = 1, 1
 	sign := &installSignIn{key: "asInstall", user: user, pass: pass, userF: userF, passF: passF, platform: platform, relayout: j.relayout}

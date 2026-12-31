@@ -398,7 +398,7 @@ func (w *SdWin) render() {
 			host := w.o.Remote
 			pick = PathPick{Remote: func() string { return host }, Title: "Choose the folder of the restored copy"}
 		}
-		note := ui.Text("", 12, ui.WeightNormal, ui.ToneBad)
+		note := formStatus()
 		note.Hidden = true
 		browse := PathBrowse(w.api, w.onUI, p.from, note, pick)
 		browse.Disabled = w.busy

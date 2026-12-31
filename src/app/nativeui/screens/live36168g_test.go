@@ -1,9 +1,14 @@
 package screens
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
+
+	ui "serverinventory/src/app/nativeui"
+	"serverinventory/src/app/nativeui/nativeuitest"
 )
 
 // Late and paused copies are named (rule 682).
@@ -96,5 +101,35 @@ func TestRemovingATargetPicksNoOther(t *testing.T) {
 	r.refresh()
 	if r.takenOff != "" || len(r.tasks.Danger) != 1 {
 		t.Fatal("a row the user picks shows as before")
+	}
+}
+
+type testRefusingAPI struct{ fakeAPI }
+
+const testRefused = "Test failovers from replication copies run on the Hyper-V host that receives them; this computer has no Hyper-V role or module. Run this on that host, or use Start VMs from copies there."
+
+func (a *testRefusingAPI) Post(context.Context, string, any, any) error {
+	return errors.New(testRefused)
+}
+
+// A form shows the whole reason for a refusal, also its end, which says what
+// to do (migration lab).
+func TestAFormShowsTheWholeRefusal(t *testing.T) {
+	withStyle(t, "none")
+	api := &testRefusingAPI{fakeAPI{rows: sampleRows()}}
+	j := NewJobs(api)
+	q := make(uiThread, 64)
+	j.Post = q.post
+	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), j)
+	u.Resize(ui.Size{W: 1366, H: 768})
+	j.ctx = &u.Ctx
+	j.openTest(&u.Ctx, "test", sampleRows()[:1])
+	u.Layout()
+	form := u.Overlays()[0].Widget
+	findButton(form, "Start test VMs").OnClick()
+	q.drain(func() bool { return strings.Contains(textOf(form), testRefused) })
+	u.Layout()
+	if svg := nativeuitest.SVG(u, ui.Size{W: 1366, H: 768}); !strings.Contains(svg, "copies there.") {
+		t.Fatal("the end of the refusal is cut off")
 	}
 }
