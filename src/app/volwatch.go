@@ -97,6 +97,15 @@ func vsCatchUpDue(plan *vsPlan, p vsPair, now time.Time) (bool, string) {
 	if since < gap {
 		return false, ""
 	}
+	if p.NoJournal != "" {
+		// Its last pass could not read the journal, so each pass compares
+		// every file and sets no position to follow. Without this it did so
+		// every few minutes without end (rule 683; lab, 2026-12-31).
+		if since >= vsRetryEvery && (plan.Every == 0 || time.Duration(plan.Every)*time.Minute > vsRetryEvery) {
+			return true, "copying again: the change journal of this drive can't be used, so every file is compared"
+		}
+		return false, ""
+	}
 	if p.Recompare {
 		return true, "every file is compared once, because the moved server used this drive"
 	}

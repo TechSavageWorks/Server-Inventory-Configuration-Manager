@@ -52,6 +52,10 @@ type vmCopyState struct {
 	// wrote the copy through a receiver, so the receiver can trust its own
 	// record when that sender asks to compare again (vmReceiverTrustsRecord).
 	Writer string `json:"writer,omitempty"`
+	// Compared names the rescan (vmReceiverOpen.RescanID) that last compared
+	// the whole copy with its record, so an interrupted round of the same
+	// rescan doesn't compare it again and a new rescan always does.
+	Compared string `json:"compared,omitempty"`
 	// Seed says the copy started from a restored copy already on this side
 	// (vmseed.go): its hashes are what that file holds, and the first round
 	// that opens it adopts its source and sends only chunks that differ.

@@ -3,8 +3,12 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -179,5 +183,121 @@ func TestStartingARescanKeepsOnlyWhatTurnedTrackingOff(t *testing.T) {
 	}
 	if _, err := store.LoadBitmap("v2", 1); err == nil {
 		t.Fatal("an old bitmap was kept")
+	}
+}
+
+// Lab, 2026-12-31, fault 360: a file in the received disk was changed, a
+// normal round saved the copy's record again, and Rescan the receiver then
+// took that record for the copy. A rescan somebody asks for reads the copy
+// (rule 683), once.
+func TestARescanAskedForAlwaysReadsTheCopy(t *testing.T) {
+	agent, base, _, receiver, folder := replTestSetup(t)
+	agent.platform = &replPassPlatform{replFakePlatform: base, root: t.TempDir()}
+	spec := replTestSpec(receiver)
+	spec.Disks = spec.Disks[:1]
+	view, err := agent.SaveJob(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := view.Spec.ID
+	rand.Read(base.disks["0"][20<<20 : 20<<20+512]) // found once in the copy
+	agent.Tick()
+	replWaitIdle(t, agent, id)
+	file := filepath.Join(folder, spec.Disks[0].Target)
+	want := append([]byte(nil), base.disks["0"][20<<20:20<<20+512]...)
+	at := func() int {
+		t.Helper()
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return bytes.Index(data, want)
+	}
+	where := at()
+	if where < 0 {
+		t.Fatal("the copy doesn't hold the source's data")
+	}
+	disk, err := os.OpenFile(file, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := disk.WriteAt(make([]byte, 200), int64(where)); err != nil {
+		t.Fatal(err)
+	}
+	disk.Close()
+	round := func(action string) replJobView {
+		t.Helper()
+		if err := agent.Action(id, action); err != nil {
+			t.Fatal(err)
+		}
+		agent.Tick()
+		view := replWaitIdle(t, agent, id)
+		if view.Status.State != replStateIdle {
+			t.Fatalf("%s: %+v", action, view.Status)
+		}
+		return view
+	}
+	round("sync")
+	if at() >= 0 {
+		t.Fatal("the normal round repaired it, so this test proves nothing")
+	}
+	if err := agent.Action(id, "rescan"); err != nil {
+		t.Fatal(err)
+	}
+	if view := round("sync"); view.Status.RescanNext || view.Status.RescanID != "" {
+		t.Errorf("the rescan is still asked for: %+v", view.Status)
+	}
+	if at() < 0 {
+		t.Error("the rescan left the changed copy as it was")
+	}
+	state, err := loadVMCopyState(file)
+	if err != nil || state.Compared == "" || state.Writer != id {
+		t.Fatalf("record: %+v, %v", state, err)
+	}
+	// The next one has a name of its own, so it reads the copy again.
+	first := state.Compared
+	if err := agent.Action(id, "rescan"); err != nil {
+		t.Fatal(err)
+	}
+	round("sync")
+	if state, _ = loadVMCopyState(file); state == nil || state.Compared == first {
+		t.Error("a second rescan did not read the copy")
+	}
+}
+
+// An interrupted round of the same rescan doesn't compare a disk twice.
+func TestTheSameRescanComparesACopyOnce(t *testing.T) {
+	folder := t.TempDir()
+	logs, mu := []string{}, sync.Mutex{}
+	receiver, err := startVMReceiverWith("127.0.0.1:0", vmReceiverConfig{Folder: folder}, func(text string) { mu.Lock(); logs = append(logs, text); mu.Unlock() })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer receiver.Stop()
+	copied := func(rescan bool, name string) int {
+		t.Helper()
+		sink, err := newVMRemoteSink(context.Background(), "127.0.0.1:"+strconv.Itoa(receiver.Port()), receiver.Thumbprint(), receiver.Code(), "disk0.vhdx")
+		if err != nil {
+			t.Fatal(err)
+		}
+		sink.Owner, sink.Rescan, sink.RescanID, sink.delay = "job-1", rescan, name, 10*time.Millisecond
+		mu.Lock()
+		logs = nil
+		mu.Unlock()
+		if _, err := vmCopyTo(context.Background(), &vmBytesSource{data: vmTestDiskBytes(8 << 20), name: "disk 0"}, sink, vmCopyOptions{ChunkSize: 1 << 20}); err != nil {
+			t.Fatal(err)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		return strings.Count(strings.Join(logs, "\n"), "Rescanned disk0.vhdx")
+	}
+	copied(false, "")
+	for i, c := range []struct {
+		name string
+		want int
+	}{{"one", 1}, {"one", 0}, {"two", 1}, {"", 0}} {
+		if got := copied(true, c.name); got != c.want {
+			t.Errorf("%d: rescan %q compared the copy %d times, want %d", i, c.name, got, c.want)
+		}
 	}
 }
