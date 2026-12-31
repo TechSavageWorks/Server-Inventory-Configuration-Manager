@@ -212,6 +212,17 @@ func (p *Places) save() {
 	}
 }
 
+// Flush saves a change that still waits for its moment: the window closes
+// (a tool opened just before was forgotten; migration lab, point 354).
+func (p *Places) Flush() {
+	p.mu.Lock()
+	waits := p.timer != nil && p.timer.Stop()
+	p.mu.Unlock()
+	if waits {
+		p.post()
+	}
+}
+
 func (p *Places) post() {
 	p.mu.Lock()
 	body := map[string]json.RawMessage{}

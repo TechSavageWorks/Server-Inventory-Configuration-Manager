@@ -19,6 +19,8 @@ type SegSwitch struct {
 	Tips []string
 	// Solid fills the picked item in blue (the page's .dx-mode).
 	Solid bool
+	// Tight takes less room in a window up to 1100 px wide (.sd-view-switch).
+	Tight bool
 	rects []Rect
 	hover int
 	press int
@@ -36,11 +38,15 @@ func (s *SegSwitch) look(x *Ctx, i int) (f Font, pad, h float64) {
 	if s.Solid {
 		return x.Theme.SansFont(x.FzSize(13, 10.5), WeightNormal), 14 * x.Sp(), 12*x.Sp() + math.Ceil(1.45*x.FzSize(13, 10.5))
 	}
-	f = x.Theme.SansFont(12, WeightMedium)
+	size, pad := 12.0, 10.0
+	if w := x.WindowSize().W; s.Tight && w > 0 && w <= 1100 {
+		size, pad = 11.5, 5
+	}
+	f = x.Theme.SansFont(size, WeightMedium)
 	if i == s.Active {
 		f.Weight = WeightSemibold
 	}
-	return f, 10, 26
+	return f, pad, 26
 }
 
 func (s *SegSwitch) itemW(x *Ctx, i int) float64 {

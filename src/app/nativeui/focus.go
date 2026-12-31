@@ -357,7 +357,7 @@ func (u *UI) paintLayer(x *Ctx, c Canvas, layer Widget) {
 	for w := Parent(layer, u.focus); w != nil; w = Parent(layer, w) {
 		switch v := w.(type) {
 		case scroller, *HScroll:
-			clip = clip.Intersect(w.Base().Bounds.Inset(Uniform(-5)))
+			clip = clip.Intersect(ringClip(w.Base().Bounds, m.r.Inset(Uniform(3)), 5))
 		case viewer:
 			clip = clip.Intersect(v.ViewRect().Inset(Uniform(-2)))
 		}
@@ -365,6 +365,26 @@ func (u *UI) paintLayer(x *Ctx, c Canvas, layer Widget) {
 	c.PushClip(clip)
 	c.StrokeRoundRect(m.r, m.rad, 2, m.color)
 	c.PopClip()
+}
+
+// ringClip is what shows of a ring in a scrolling box: room for the ring
+// beside a control that is whole there, and nothing past the edge a control
+// is scrolled out of, where another one stands (tools lab, point 353).
+func ringClip(box, at Rect, room float64) Rect {
+	out := box
+	if at.Y >= box.Y-1 && at.Y < box.Bottom() {
+		out.Y, out.H = out.Y-room, out.H+room
+	}
+	if at.Bottom() <= box.Bottom()+1 && at.Bottom() > box.Y {
+		out.H += room
+	}
+	if at.X >= box.X-1 && at.X < box.Right() {
+		out.X, out.W = out.X-room, out.W+room
+	}
+	if at.Right() <= box.Right()+1 && at.Right() > box.X {
+		out.W += room
+	}
+	return out
 }
 
 // notice reports a pop-up notice, which nobody opened from a control.

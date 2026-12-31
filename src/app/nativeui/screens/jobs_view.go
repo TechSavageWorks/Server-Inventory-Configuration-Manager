@@ -199,6 +199,8 @@ type Jobs struct {
 	// role checks behind plan VM rows (asMpVm, rowWork, mpRowHint).
 	plansMore *PlansMore
 	planBtn   *ui.Button
+	colBtn    *ui.Button
+	repBtn    *ui.Button
 	// none is what stands under the list's header while no row shows:
 	// noneCard before anything was read, noneText while a filter hides all.
 	none, noneBox *ui.Box
@@ -245,6 +247,7 @@ func NewJobs(api API) *Jobs {
 		j.refresh()
 	}
 	j.view = ui.NewSegSwitch([]string{"Jobs", "Servers"}, func(i int) { j.setMode(i == 1) })
+	j.view.Tight = true
 	j.view.Tips = []string{"Every configured migration and replication job", "Every server any job uses, or that has an agent or was read in, with its connection"}
 	j.search = ui.NewTextField("Filter servers", func(s string) { j.text = strings.TrimSpace(s); j.refresh() })
 	j.search.Search, j.search.FixedW = true, 200
@@ -260,8 +263,9 @@ func NewJobs(api API) *Jobs {
 	history.Tooltip = "Every migration that ran, with its steps, times and report"
 	columns := ui.SecondaryButton("Columns…", "", func() { j.openColumns() })
 	columns.Tooltip = "Choose the columns this list shows"
+	j.colBtn, j.repBtn = columns, reportsBtn(func() { j.openReports() })
 	bar := ui.HBox(6, j.view, j.search, j.stateSel, j.movedSel, j.planBtn, history,
-		ui.Spacer(), columns, reportsBtn(func() { j.openReports() }))
+		ui.Spacer(), columns, j.repBtn)
 	bar.Align = ui.AlignCenter
 	// Wrap is only for a window narrower than the page's own toolbar needs.
 	bar.Wrap, bar.RowGap = true, 6
@@ -1434,8 +1438,12 @@ func (j *Jobs) Layout(x *ui.Ctx, r ui.Rect) {
 // less (the page's rule), and less still before a button would be cut off.
 func (j *Jobs) fitBar(x *ui.Ctx, w float64) {
 	want := 200.0
-	if ww := x.WindowSize().W; ww > 0 && ww <= 1024 {
-		want = 84
+	j.colBtn.PadX, j.repBtn.PadX = 9, 9
+	if ww := x.WindowSize().W; ww > 0 && ww <= 1599 {
+		j.colBtn.PadX = 7
+		if ww <= 1024 {
+			want, j.repBtn.PadX = 84, 7
+		}
 	}
 	used, n := 0.0, 0
 	for _, c := range j.bar.Children {

@@ -1191,6 +1191,7 @@ func (app *application) openNativeWindow(address string) bool {
 		app.nativeWindowOpen = false
 		app.nativeWindowHWND, app.nativeWindowClose = 0, nil
 		app.mu.Unlock()
+		jobs.Places.Flush()
 		if err != nil {
 			app.logUpdate("The native window could not open: %v", err)
 			select {
