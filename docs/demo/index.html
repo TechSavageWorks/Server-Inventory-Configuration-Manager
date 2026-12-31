@@ -48940,6 +48940,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     }
     var activeEl = document.activeElement;
     var hadFocus = !!(activeEl && t.contains(activeEl));
+    // An open More menu stays open when the list changes under it (rule 684).
+    var moreOpen = !!t.querySelector('details.dp-task-more[open]'), onMore = hadFocus && activeEl.classList.contains('dp-task-moreb');
     var reuse = {};
     Array.prototype.forEach.call(t.querySelectorAll('button.dp-task, button.dp-task-main'), function (eb) {
       var rk = (eb.hasAttribute('data-dp-sel') ? '1|' : '0|') + (eb.getAttribute('data-label') || '');
@@ -49027,6 +49029,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
           }, true);
         }
         t.appendChild(more);
+        if (moreOpen) { more.open = true; }
+        if (onMore) { try { sm.focus({ preventScroll: true }); } catch (e) {} }
       }
       if (hadFocus && t.contains(activeEl) && document.activeElement !== activeEl) {
         try { activeEl.focus({ preventScroll: true }); } catch (e) {}

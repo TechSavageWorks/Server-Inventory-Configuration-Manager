@@ -11410,6 +11410,13 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await p.locator('[data-dx-row="dx1"] .link-button').click();
   await p.waitForSelector('#dxPane [data-dx-finding="bad"]');
   assert(/repadmin/.test(await p.locator('#dxPane').textContent()));
+  // An open More menu stays open when the task list changes under it (rule 684).
+  await p.locator('#dxPane .dp-tasks details.dp-task-more>summary').click();
+  await p.locator('#dxPane [data-dx-report]').first().evaluate(b=>{b.title='A changed tip';b.setAttribute('data-off-title','1');b.disabled=!b.disabled;});
+  await p.waitForFunction(()=>{const b=[...document.querySelectorAll('#dxPane .dp-tasks .dp-task')].find(x=>/^Write report/.test(x.getAttribute('data-label')||''));return b&&b.disabled;},null,{timeout:8000});
+  assert(await p.locator('#dxPane .dp-tasks details.dp-task-more[open]').isVisible(),'More closed by itself');
+  await p.locator('#dxPane [data-dx-report]').first().evaluate(b=>{b.title='';b.removeAttribute('data-off-title');b.disabled=false;});
+  await p.waitForFunction(()=>{const b=[...document.querySelectorAll('#dxPane .dp-tasks .dp-task')].find(x=>/^Write report/.test(x.getAttribute('data-label')||''));return b&&!b.disabled;},null,{timeout:8000});
   // Write report opens its own window: nothing ticked, then the web page,
   // Word and PDF written and listed with Open and Save as.
   await viaTask(f,'#dxPane [data-dx-report]');
