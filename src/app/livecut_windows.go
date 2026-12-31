@@ -1129,6 +1129,9 @@ func (o *lcWindowsOps) Prepare() error {
 	if err := o.a.lcDropOldPreparationNow(o.job); err != nil {
 		return err
 	}
+	if o.a.livecut.Stopped() {
+		return o.a.livecut.StopWhy() // before anything sets the next start (rule 676)
+	}
 	if vsFilesSystem(o.plan) {
 		stop := lcTicker(o.prepareStage)
 		defer stop()

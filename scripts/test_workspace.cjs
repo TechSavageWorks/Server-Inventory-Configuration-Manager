@@ -14722,7 +14722,7 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('A server that its own cutover shut down is not reported as a fault, and a stopped cutover says why nothing is checked ahead (rule 671)',async()=>{const f=await fixture(browser);try{
-  const p=f.page,pin='F'.repeat(64),target='birch.lab.example',iso=ms=>new Date(Date.now()-ms).toISOString();
+  const p=f.page,pin='F'.repeat(64),target='birch.lab.example',iso=ms=>new Date(Date.now()-ms).toISOString();f.state.appVersion='3.6.51';
   const job={spec:{id:'jobA',name:'OAK',filesOnly:false,receiver:{address:target+':44380',thumbprint:pin},disks:[]},status:{state:'idle',initialCopyAt:iso(9e7),rounds:9,disks:[]}};
   const plan={agent:'ag1',job:'jobA',source:'OAK',every:15,pairs:[{letter:'C',system:true,dest:'C:\\Moved server\\C\\',state:'done',finalOk:true,startedAt:iso(9e6),lastPass:iso(8e6)}]};
   const cut={agent:'ag1',job:'jobA',done:false,running:true,started:iso(6e4),steps:[{id:'shutdown',title:'Shut down the old server',state:'running'}]};
@@ -14747,8 +14747,12 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   assert.equal(await asks(),true,'asks before a cutover ten minutes away');
   // A paused job whose cutover runs does not ask for Resume: the cutover resumes it (rule 675).
   delete job.timedCutover;plan.paused=true;await p.waitForFunction(()=>/Choose Resume to continue/.test(document.querySelector('#rpDetails').textContent)&&!document.querySelector('#rpPause').classList.contains('hidden'),null,{timeout:15000});
+  // An agent that is out of date is not updated during it, and the row never waits "On resume" (rule 676).
+  f.repl.agents[0].live.version='3.0.1';await p.locator('#rpRows [data-rp-update]').first().waitFor({timeout:15000});
+  assert(/On resume/.test(await p.locator('#rpRows .rp-job-row').first().textContent()));
   Object.assign(cut,{running:true,error:'',finished:''});
   await p.waitForFunction(()=>!/Choose Resume to continue/.test(document.querySelector('#rpDetails').textContent)&&document.querySelector('#rpPause').classList.contains('hidden'),null,{timeout:15000});
+  await p.waitForFunction(()=>!/On resume/.test(document.querySelector('#rpRows .rp-job-row').textContent)&&!document.querySelector('#rpRows [data-rp-update]'),null,{timeout:15000});
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('A cutover whose old server was seen started again leads to the roll back, and a target whose start was set back never reads as finished (rule 672)',async()=>{const f=await fixture(browser);try{

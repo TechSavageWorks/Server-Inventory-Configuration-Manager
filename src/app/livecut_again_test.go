@@ -300,6 +300,28 @@ func TestAPersonStopsTheCutoverBeforeTheRestart(t *testing.T) {
 			t.Fatal("it cannot be continued:", err)
 		}
 	}
+	// Rule 676: with the restart left to a person, Prepare is the last part.
+	// A stop confirmed during it never ends as finished.
+	for _, back := range []bool{false, true} {
+		plan := lcTestPlan()
+		plan.Restart = false
+		var r lcRunner
+		_ = r.Begin("a1", "j1", plan, now)
+		f := &lcHoldFake{r: &r, at: "prepare", back: back}
+		var said []string
+		r.Run(f, func(s string) { said = append(said, s) }, clock)
+		v := r.View()
+		last := v.Steps[len(v.Steps)-1]
+		if !f.held || v.Running || v.Done || r.RolledBackNow() != back || last.State != "failed" || last.Detail != r.StopWhy().Error() || lcWaitsForRestart(v) {
+			t.Fatalf("stopped in the last part (roll back %v): %+v", back, v)
+		}
+		if strings.Contains(strings.Join(said, "\n"), lcFinishedText(v.Steps)) {
+			t.Fatalf("the log says it finished: %q", said)
+		}
+		if r.Hold("j1", now) {
+			t.Fatal("a stop after the end was confirmed")
+		}
+	}
 	var r lcRunner
 	_ = r.Begin("a1", "j1", lcTestPlan(), now)
 	f := &lcHoldFake{r: &r, at: "restart"}
@@ -320,12 +342,15 @@ type lcHoldFake struct {
 	r    *lcRunner
 	at   string
 	held bool
+	back bool // the move is rolled back instead
 }
 
 func (f *lcHoldFake) step(name string) error {
 	f.calls = append(f.calls, name)
 	if name == f.at {
-		f.held = f.r.Hold("j1", time.Now())
+		if f.held = f.r.Hold("j1", time.Now()); f.back {
+			f.held = f.r.StopFor("j1")
+		}
 	}
 	return nil
 }

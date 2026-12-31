@@ -981,6 +981,17 @@ func (r *lcRunner) Run(ops lcOps, log func(string), now func() time.Time) {
 	r.mu.Unlock()
 	finish := func(err error) {
 		r.mu.Lock()
+		if err == nil && r.stopAsked && !r.restarting && len(steps) > 0 {
+			// Rule 676: asked to stop during the last part, after which no
+			// other part looks. Decided with the end itself, so a stop that
+			// was confirmed never ends as finished.
+			last := steps[len(steps)-1]
+			r.mu.Unlock()
+			err = r.StopWhy()
+			r.endStep(last.ID, "failed", err.Error(), now())
+			log(last.Title + " stopped: " + err.Error())
+			r.mu.Lock()
+		}
 		r.view.Running, r.view.Finished = false, now()
 		if err != nil {
 			r.view.Error = err.Error()
@@ -1176,8 +1187,9 @@ func (r *lcRunner) Run(ops lcOps, log func(string), now func() time.Time) {
 			log(step.Title + ": " + note + ".")
 		}
 	}
-	log(lcFinishedText(steps))
-	finish(nil)
+	if finish(nil); r.View().Done {
+		log(lcFinishedText(steps))
+	}
 }
 
 // mhRecordLiveCut maps lcRunner's engine steps into the 4 canonical cutover
