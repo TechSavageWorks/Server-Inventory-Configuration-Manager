@@ -126,6 +126,31 @@ func TestKeptSettingsAreReadTheSameTwice(t *testing.T) {
 	}
 }
 
+// Hyper-V refuses a memory buffer while Dynamic Memory is off, so it is named
+// (rule 682; fault 350), and set when the plan turns Dynamic Memory on.
+func TestTheMemoryBufferOfFixedMemoryIsNamed(t *testing.T) {
+	for _, c := range []struct {
+		buffer  int
+		dynamic bool
+		want    string
+	}{{35, false, "the memory buffer of 35%, which counts only with Dynamic Memory"}, {20, false, ""}, {0, false, ""}, {35, true, ""}} {
+		vm := keptVM(t)
+		vm.MemoryBuffer, vm.DynamicMemory = c.buffer, c.dynamic
+		got := ""
+		for _, text := range hypervNotCarried(vm) {
+			if strings.Contains(text, "buffer") {
+				got = text
+			}
+		}
+		if got != c.want {
+			t.Errorf("%+v: %q", c, got)
+		}
+		if _, dyn := mbSized(vm, &mbSize{Dynamic: true}); dyn == nil || dyn.Buffer != c.buffer {
+			t.Errorf("%+v with Dynamic Memory in the plan: %+v", c, dyn)
+		}
+	}
+}
+
 // The settings read before the cutover reach the VM the plan is made from.
 func TestKeptSettingsOfNowReplaceOlderOnes(t *testing.T) {
 	old := keptVM(t)

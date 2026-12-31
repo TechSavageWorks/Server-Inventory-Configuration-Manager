@@ -238,3 +238,56 @@ func TestAnAdapterAddedAfterTheReadIsNotLost(t *testing.T) {
 		t.Errorf("the notes don't name it: %s", notes)
 	}
 }
+
+// The lab's VM was planned before its first start, so its adapter had no MAC
+// address. It got one later, but Windows in it reported nothing: the new VM got
+// another address, although the plan keeps it (rule 682; fault 355).
+func TestTheMACAddressIsTheHostsToSay(t *testing.T) {
+	const port, other = "2B0C7A11-0000-4000-8000-00000000000A", "2B0C7A11-0000-4000-8000-00000000000B"
+	planned := vmMachine{Name: "APP03", ID: "vm-3", Source: vmSourceHyperV, Firmware: "efi", CPUs: 2, MemoryMB: 1024, NICs: []vmNIC{{Label: "Network Adapter", Network: "LAN", HostPort: port}}}
+	now := hypervGuestNow(planned, hypervGuestReport{PowerState: "poweredOff", NICs: []hypervNICReport{{Name: "Network Adapter", MAC: "00155D0A0003", Port: port, Kept: &hypervKeptPort{MACSpoofing: true}}}, Kept: &hypervKeptReport{}})
+	if use, _, _ := guestRoundSettings(planned, now, nil, guestKeptFile{}, time.Now()); use != nil {
+		t.Fatal("a VM that is off gave its network settings")
+	}
+	fields := vmConnFields{inventory: &vmInventory{VMs: []vmMachine{planned}}}
+	fields.setHardware("vm-3", now, nil)
+	fields.setKept("vm-3", now)
+	vm := fields.inventory.VMs[0]
+	if len(vm.NICs) != 1 || vm.NICs[0].MAC != "00:15:5d:0a:00:03" || vm.NICs[0].Network != "LAN" || vm.NICs[0].Added || vm.NICs[0].Kept == nil || planned.NICs[0].MAC != "" {
+		t.Fatalf("adapters: %+v", vm.NICs)
+	}
+	plan, err := vmHyperVPlanFor(vm, nil, vmHyperVOptions{Disks: []string{`C:\VMs\app03.vhdx`}, Switches: map[string]string{"LAN": "External"}, KeepMAC: true})
+	if err != nil || plan.Adapters[0].MAC != "00155D0A0003" || strings.Contains(strings.Join(plan.Warnings, " "), "no MAC address") {
+		t.Errorf("plan: %+v, %v", plan, err)
+	}
+	if fix, err := guestAutoFixPlan(vm, guestAutoFixDefaults()); err != nil || !strings.Contains(string(fix), "Network Adapter 1") {
+		t.Errorf("the fix-up doesn't know the adapter: %s, %v", fix, err)
+	}
+
+	nic := func(label, mac, port string) vmNIC { return vmNIC{Label: label, MAC: mac, HostPort: port} }
+	one, two := "00:15:5d:0a:00:01", "00:15:5d:0a:00:02"
+	for name, c := range map[string]struct {
+		before, now   []vmNIC
+		macs, changes string
+	}{
+		"the same":            {[]vmNIC{nic("A", one, port)}, []vmNIC{nic("A", strings.ToUpper(one), port)}, one, ""},
+		"not read":            {[]vmNIC{nic("A", one, port)}, nil, one, ""},
+		"still without":       {[]vmNIC{nic("A", one, port)}, []vmNIC{nic("A", "", port)}, one, ""},
+		"another address":     {[]vmNIC{nic("A", one, port)}, []vmNIC{nic("A", two, port)}, two, "its adapter A has the MAC address " + two},
+		"an older read":       {[]vmNIC{nic("A", "", ""), nic("B", one, "")}, []vmNIC{nic("B", one, other), nic("A", two, port)}, two + " " + one, "its adapter A has the MAC address " + two},
+		"other order":         {[]vmNIC{nic("N", "", port), nic("N", "", other)}, []vmNIC{nic("N", two, other), nic("N", one, port)}, one + " " + two, "its adapter N has the MAC address " + one + "; its adapter N has the MAC address " + two},
+		"can't be told apart": {[]vmNIC{nic("N", "", ""), nic("N", "", "")}, []vmNIC{nic("N", one, port), nic("N", two, other)}, " ", ""},
+		"replaced":            {[]vmNIC{nic("A", one, port)}, []vmNIC{nic("B", two, other)}, two, "its adapter A has the MAC address " + two},
+		"one removed":         {[]vmNIC{nic("A", one, port), nic("B", two, other)}, []vmNIC{nic("B", two, other)}, two, "its adapter A was removed"},
+		"one added beside it": {[]vmNIC{nic("A", "", port)}, []vmNIC{nic("A", one, port), nic("A", two, other)}, one, "its adapter A has the MAC address " + one},
+	} {
+		got, changes := guestSameNICs(c.before, c.now)
+		macs := []string{}
+		for _, nic := range got {
+			macs = append(macs, nic.MAC)
+		}
+		if strings.Join(macs, " ") != c.macs || strings.Join(changes, "; ") != c.changes {
+			t.Errorf("%s: %q, %q", name, macs, changes)
+		}
+	}
+}
