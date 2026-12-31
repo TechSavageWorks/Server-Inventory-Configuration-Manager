@@ -1115,14 +1115,53 @@ func (a *application) installBlockReasonLocked() string {
 	return ""
 }
 
+// installCutoverText refuses an update while a server or VM is cut over.
+const installCutoverText = "A cutover is running; install the update when it has finished."
+
+// installServerReason says which server cutover keeps an update from
+// installing now, or "" (rule 686): one this application runs, one it takes
+// part in, and one a server's agent runs. The plans of VMs are counted by
+// installBlockReasonLocked. Takes a.mu itself.
+func (a *application) installServerReason() string {
+	if running, _ := a.livecut.Running(); running {
+		return installCutoverText
+	}
+	a.mu.Lock()
+	console := a.repl.console // only when already open
+	a.mu.Unlock()
+	if console != nil && console.CuttingOver() {
+		return installCutoverText
+	}
+	return ""
+}
+
+// installRunnerReason is the same for the runners that keep their own
+// state, asked only when someone presses Install and restart.
+func (a *application) installRunnerReason() string {
+	switch {
+	case a.sqlBusy():
+		return "A SQL Server cutover, test or roll back is running; install the update when it has finished."
+	case a.fileJobsBusy():
+		return "A file server failover or its undo is running; install the update when it has finished."
+	case a.dcBusy():
+		return "A domain controller step is running; install the update when it has finished."
+	case a.bhBusy():
+		return "This computer is being switched to or from a copy; install the update when that has finished."
+	}
+	return a.installServerReason()
+}
+
 // updateSnapshotLocked is the update state for the window, with the step that
 // is in the way of an installation. Copies of migration plans alone are not:
 // the window offers to stop those. Caller holds a.mu.
-func (a *application) updateSnapshotLocked() updateStateResponse {
+func (a *application) updateSnapshotLocked(serverCutover string) updateStateResponse {
 	state := a.updateSnapshot()
 	copiesOnly := a.plans.copying != nil && !a.plans.copying.Cutover && !a.state.Running && a.criticalOperations == 1
 	if !a.installing && !copiesOnly {
 		state.InstallBlocked = a.installBlockReasonLocked()
+	}
+	if !a.installing && state.InstallBlocked == "" {
+		state.InstallBlocked = serverCutover
 	}
 	return state
 }
@@ -1148,7 +1187,7 @@ func (a *application) stopPlanCopiesForInstall(stop bool) (func(), error) {
 	}
 	rounds, cutovers := runner.CopyActivity()
 	if cutovers > 0 {
-		return none, errors.New("A cutover is running; install the update when it has finished.")
+		return none, errors.New(installCutoverText)
 	}
 	if rounds == 0 {
 		return none, errors.New(reason)
@@ -1165,7 +1204,7 @@ func (a *application) stopPlanCopiesForInstall(stop bool) (func(), error) {
 	stopped, cutting := runner.StopCopyRounds()
 	if len(cutting) > 0 {
 		release()
-		return none, errors.New("A cutover is running; install the update when it has finished.")
+		return none, errors.New(installCutoverText)
 	}
 	a.vmwareLog("Stopping copy rounds of %s to install the update; they carry on after the restart.", strings.Join(stopped, ", "))
 	deadline := time.Now().Add(installStopCopiesWait)
@@ -1192,12 +1231,20 @@ func (a *application) installReadyUpdate() error {
 // first stops running migration plan copy rounds (they resume after the
 // restart, rule 132).
 func (a *application) installReadyUpdateWith(stopCopies bool) error {
+	if reason := a.installRunnerReason(); reason != "" {
+		return errors.New(reason)
+	}
 	release, err := a.stopPlanCopiesForInstall(stopCopies)
 	if err != nil {
 		return err
 	}
+	// Stopping the copies can take minutes: a cutover may have begun since.
+	late := a.installServerReason()
 	a.mu.Lock()
 	reason := a.installBlockReasonLocked()
+	if reason == "" {
+		reason = late
+	}
 	if reason == "" {
 		a.installing = true
 	}

@@ -100,6 +100,9 @@ func replAgentBusyReason(agent *replAgent) string {
 			if job.Status.State == replStateSyncing {
 				return "a job is copying now; the update waits until that round ends"
 			}
+			if replShuttingDown(job.Status) {
+				return "this server shuts down after its cutover; the update waits until that has happened"
+			}
 		}
 	}
 	if replSnaps.activeCount() > 0 {
