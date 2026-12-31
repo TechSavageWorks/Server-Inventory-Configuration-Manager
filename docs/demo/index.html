@@ -31275,6 +31275,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function lcStopDraw(){if(rpDetail){renderRpLive();}lmSync();}
   // lcStopPart is what the button's place shows now: the button, or why
   // there is none, and the last answer. Null when there is nothing to say.
+  // Without a restart step a person restarts the target later.
+  function lcRestarts(cv){return vmArr(cv&&cv.steps).some(function(x){return x.id==='restart';});}
   function lcStopPart(agent,cv){
     var s=agent&&cv?lcStopSay(agent,cv):null,j=agent&&cv?rpJob(agent,cv.job):null,at=j?rpTargetForJob(agent,j):null,who=(at&&(at.name||at.address))||'This computer';
     var late=who+' was already restarting as the moved server. To undo the move, keep the old server off and choose Roll back the move.';
@@ -31282,7 +31284,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var t=lcStopTarget(agent,cv);if(!t){return null;}s=s||{};
     if(rpTime(cv.stopAsked)||s.ok){return {told:true,text:t.name+' confirmed: it does not restart as the moved server. The cutover ends after the part it works on now.'};}
     if(vmArr(cv.steps).some(function(x){return x.id==='restart'&&x.state==='running';})){return {bad:!!(s.err||s.busy),text:s.err||s.busy?'Stop the cutover came too late: '+late:t.name+' restarts as the moved server now, so the cutover cannot be stopped any more.'};}
-    return {target:t,busy:!!s.busy,bad:!!s.err,text:/too late/.test(s.err||'')?s.err:s.err?'Not confirmed as stopped: '+s.err+' '+t.name+' may still restart as the moved server.':t.away?t.name+' does not answer now. It may be restarting as the moved server.':'Ends it before '+t.name+' restarts. You can continue or roll back afterwards.'};
+    return {target:t,busy:!!s.busy,bad:!!s.err,text:/too late/.test(s.err||'')?s.err:s.err?'Not confirmed as stopped: '+s.err+' '+t.name+' may still restart as the moved server.':t.away?t.name+' does not answer now. It may be restarting as the moved server.':'Ends it before '+(t.name==='This computer'?'this computer':t.name)+(lcRestarts(cv)?' restarts':' is set to start as the moved server')+'. You can continue or roll back afterwards.'};
   }
   function lcStopButton(agent,cv,part){
     var b=el('button','secondary-button danger-button',part.busy?'Stopping…':'Stop the cutover');b.type='button';b.disabled=part.busy;b.title=part.text;b.setAttribute('data-lc-stop-go','');
@@ -35428,14 +35430,14 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(cv&&cv.job!==lm.job){cv=null;}
     return {cv:cv,runs:!!(cv&&cv.running),done:!!(cv&&cv.done),silent:!!(t&&!t.isLocal&&t.live&&!t.live.reachable)};
   }
-  function lmLiveSig(){var x=lmLive();return JSON.stringify([lmTelling(),rpRollbackUntold(lm.agent,rpJob(lm.agent,lm.job)),x.runs,x.done,x.silent,x.cv&&rpTime(x.cv.stopAsked),x.cv?lcStopSay(lm.agent,x.cv):null]);}
+  function lmLiveSig(){var x=lmLive();return JSON.stringify([lmTelling(),rpRollbackUntold(lm.agent,rpJob(lm.agent,lm.job)),x.runs,x.done,x.silent,lcRestarts(x.cv),x.cv&&rpTime(x.cv.stopAsked),x.cv?lcStopSay(lm.agent,x.cv):null]);}
   function lmSync(){if(lm.agent&&byId('lmDialog').open&&lm.liveSig!==lmLiveSig()){lmDraw();}}
   function lmDraw(){
     lm.liveSig=lmLiveSig();
     var busy=lm.busy&&!lm.quiet,live=lmLive(),stopBox=byId('lmStop'),stopIn=live.runs?lcStopPart(lm.agent,live.cv):null;
     stopBox.textContent='';stopBox.classList.toggle('hidden',!stopIn);
     if(stopIn){
-      if(stopIn.target){stopBox.appendChild(el('strong','','The cutover still runs and restarts the target as the moved server when it is ready.'));var stopRow=el('div','about-actions');stopRow.appendChild(lcStopButton(lm.agent,live.cv,stopIn));stopBox.appendChild(stopRow);}
+      if(stopIn.target){stopBox.appendChild(el('strong','',lcRestarts(live.cv)?'The cutover still runs and restarts the target as the moved server when it is ready.':'The cutover still runs and prepares the target to start as the moved server.'));var stopRow=el('div','about-actions');stopRow.appendChild(lcStopButton(lm.agent,live.cv,stopIn));stopBox.appendChild(stopRow);}
       stopBox.appendChild(lcStopNote(stopIn));
     }
     var box=byId('lmSteps'),st=lm.st,stat=byId('lmStatus');box.textContent='';
@@ -35448,6 +35450,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var untold=retell&&rpRollbackUntold(lm.agent,rpJob(lm.agent,lm.job));lm.untold=untold;byId('lmRollback').textContent=untold?'Finish the rollback':'Restore services';
     // Only while nothing says otherwise: a target that is silent, still cuts over or finished may be the moved server by now (rule 447).
     var never=!!(verified&&st.neverStarted&&!moved&&!live.runs&&!live.done&&!live.silent),settled=never&&!!st.settled;
+    // The roll back removes the preparation, and with it what the target knew. What was shown before it still holds.
+    if(never){lm.neverRan=true;}else if(lm.neverRan&&lm.sent==='rollback'&&old&&!live.runs){never=settled=true;}
     var reviewed=never||!!byId('lmWrites').value,isolated=settled||byId('lmIsolated').checked,canAct=verified&&reviewed&&!busy&&!st.restoring;
     var svc=old&&vmArr(st.services).length?vmArr(st.services).map(function(n){return n+' '+((st.serviceStates||{})[n]||'unknown');}).join(', '):'';
     rpcoRow(box,'1. Switch the replacement back',moved?'Replacement is running':old?'Original server answers':off?'Nothing answers, as expected until the original server is on':missing,moved?'check':old?'ok':'auto');
