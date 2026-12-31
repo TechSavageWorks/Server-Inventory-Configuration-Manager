@@ -185,3 +185,24 @@ func TestOldRepairLogIsNotTheCause(t *testing.T) {
 		t.Error("the date of the log is not said")
 	}
 }
+
+// Migration lab, fault 347: an old VM that didn't answer was going off. One
+// reading in between knew nothing, and for half a minute the roll back said
+// only that the VM was started, without its advice and Check now.
+func TestAReadingThatKnowsNothingKeepsWhatWasFound(t *testing.T) {
+	at := time.Date(2026, 12, 31, 3, 40, 0, 0, time.UTC)
+	rec := rbRecord{State: rbStateDone, Finished: at, Source: rbSource{Kind: "hyperv", Name: "APP01"}, Message: "APP01 is rolled back: the new VM is off and disconnected, and " + rbOldStarting}
+	watched := rec
+	for _, step := range []struct{ answer, want string }{
+		{rbAnswerNo, rbOldSilent}, {rbAnswerUnknown, rbOldSilent}, {rbAnswerOff, rbOldOffNow}, {rbAnswerUnknown, rbOldOffNow}, {rbAnswerYes, rbOldBack},
+	} {
+		if err := rbSetAnswer(&rec, &watched, step.answer); err != nil || !strings.Contains(rec.Message, step.want) {
+			t.Fatalf("%s: %q (%v), want %q", step.answer, rec.Message, err, step.want)
+		}
+	}
+	// A roll back whose old VM was never read still ends with what is known.
+	fresh := watched
+	if err := rbSetAnswer(&fresh, &watched, rbAnswerUnknown); err != nil || !strings.Contains(fresh.Message, rbOldStarted) {
+		t.Fatalf("%q %v", fresh.Message, err)
+	}
+}

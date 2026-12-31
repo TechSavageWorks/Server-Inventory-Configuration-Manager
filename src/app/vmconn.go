@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 )
 
 // Discovery connections (rules 91 and 101). Discovery keeps any number of
@@ -288,7 +289,7 @@ func (v *vmConnFields) markVMPoweredOff(vmID string) {
 	for _, inventory := range v.inventories() {
 		for index := range inventory.VMs {
 			if inventory.VMs[index].ID == vmID {
-				inventory.VMs[index].PowerState, inventory.VMs[index].ToolsRunning = "poweredOff", false
+				inventory.VMs[index].setPower("poweredOff", time.Now())
 			}
 		}
 	}
