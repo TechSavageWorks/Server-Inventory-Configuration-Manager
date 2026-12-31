@@ -117,6 +117,11 @@ func hypervKeptItems(vm vmMachine, clusterRole, timeSyncOff bool) []hypervKeptIt
 	if k.CPUWeight > 0 && k.CPUWeight != 100 && k.CPUWeight <= 10000 {
 		cpu("weight", fmt.Sprintf("processor weight %d", k.CPUWeight), "RelativeWeight", "RelativeWeight", fmt.Sprint(k.CPUWeight))
 	}
+	// The new host gives every VM a buffer of 20%. With Dynamic Memory it is
+	// set with the range (vmHyperVPlan.DynamicBuffer).
+	if n := vm.MemoryBuffer; !vm.DynamicMemory && n >= 5 && n <= 2000 && n != 20 {
+		add("buffer", fmt.Sprintf("memory buffer %d%%", n), fmt.Sprintf("Hyper-V\\Set-VMMemory -VM $vm -Buffer %d", n), fmt.Sprintf("[int](Hyper-V\\Get-VMMemory -VM $vm).Buffer -eq %d", n))
+	}
 	if k.CPUCompatible {
 		cpu("compatible", "processor compatibility for moves", "CompatibilityForMigrationEnabled", "CompatibilityForMigrationEnabled", "$true")
 	}

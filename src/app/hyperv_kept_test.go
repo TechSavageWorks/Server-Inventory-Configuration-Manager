@@ -126,6 +126,28 @@ func TestKeptSettingsAreReadTheSameTwice(t *testing.T) {
 	}
 }
 
+// A memory buffer set on the old VM is taken over with fixed memory too (rule
+// 682; fault 350), and never set twice.
+func TestTheMemoryBufferOfFixedMemoryIsTakenOver(t *testing.T) {
+	for _, c := range []struct {
+		buffer  int
+		dynamic bool
+		want    string
+	}{{35, false, "memory buffer 35%"}, {20, false, ""}, {0, false, ""}, {35, true, ""}} {
+		vm := keptVM(t)
+		vm.MemoryBuffer, vm.DynamicMemory = c.buffer, c.dynamic
+		got := ""
+		for _, item := range hypervKeptItems(vm, false, false) {
+			if item.Key == "buffer" {
+				got = item.Text
+			}
+		}
+		if got != c.want {
+			t.Errorf("%+v: %q", c, got)
+		}
+	}
+}
+
 // The settings read before the cutover reach the VM the plan is made from.
 func TestKeptSettingsOfNowReplaceOlderOnes(t *testing.T) {
 	old := keptVM(t)

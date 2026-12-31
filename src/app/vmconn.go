@@ -295,8 +295,8 @@ func (v *vmConnFields) markVMPoweredOff(vmID string) {
 	}
 }
 
-// setHardware gives a VM the processors and memory of now, and the adapters it
-// got after its host was last read. It builds a new list of adapters, because
+// setHardware gives a VM the processors and memory of now, the MAC addresses
+// its adapters have now, and the adapters it got after its host was last read. It builds a new list of adapters, because
 // copies of the VM share the old one.
 func (v *vmConnFields) setHardware(vmID string, now vmMachine, added []vmNIC) {
 	for _, inventory := range v.inventories() {
@@ -308,23 +308,27 @@ func (v *vmConnFields) setHardware(vmID string, now vmMachine, added []vmNIC) {
 				vm.CPUs, vm.CoresPerSocket, vm.MemoryMB, vm.DynamicMemory = now.CPUs, now.CoresPerSocket, now.MemoryMB, now.DynamicMemory
 				vm.MemoryMinMB, vm.MemoryMaxMB = now.MemoryMinMB, now.MemoryMaxMB
 				vm.MemoryBuffer, vm.MemoryWeight = now.MemoryBuffer, now.MemoryWeight
-				fresh := guestAddedNICs(vm.NICs, append(append([]vmNIC{}, vm.NICs...), added...))
-				vm.NICs = append(append([]vmNIC{}, vm.NICs...), fresh...)
+				same, _ := guestSameNICs(vm.NICs, now.NICs)
+				fresh := guestAddedNICs(same, append(append([]vmNIC{}, same...), added...))
+				vm.NICs = append(same, fresh...)
 			}
 		}
 	}
 }
 
 // setKept gives a VM the Hyper-V settings it has now (hyperv_kept.go). The
-// adapters are told apart by their MAC address, in a new list like above.
+// adapters are told apart by their port and MAC address, in a new list like
+// above.
 func (v *vmConnFields) setKept(vmID string, now vmMachine) {
 	if now.Kept == nil {
 		return
 	}
 	ports := map[string]*hypervKeptPort{}
 	for _, nic := range now.NICs {
-		if key := guestMACKey(nic.MAC); key != "" && nic.Kept != nil {
-			ports[key] = nic.Kept
+		for _, key := range []string{guestMACKey(nic.MAC), nic.HostPort} {
+			if key != "" && nic.Kept != nil {
+				ports[key] = nic.Kept
+			}
 		}
 	}
 	for _, inventory := range v.inventories() {
@@ -333,7 +337,9 @@ func (v *vmConnFields) setKept(vmID string, now vmMachine) {
 				vm.Kept = now.Kept
 				vm.NICs = append([]vmNIC{}, vm.NICs...)
 				for i := range vm.NICs {
-					if port := ports[guestMACKey(vm.NICs[i].MAC)]; port != nil {
+					if port := ports[vm.NICs[i].HostPort]; port != nil {
+						vm.NICs[i].Kept = port
+					} else if port := ports[guestMACKey(vm.NICs[i].MAC)]; port != nil {
 						vm.NICs[i].Kept = port
 					}
 				}

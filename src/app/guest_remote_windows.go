@@ -137,8 +137,9 @@ func (a *application) readSourceNow(ctx context.Context, inventory *vmInventory,
 	if err != nil {
 		return now, err
 	}
-	added := guestAddedNICs(vm.NICs, now.NICs)
-	changes := hardwareChanges(vm, now)
+	same, renewed := guestSameNICs(vm.NICs, now.NICs)
+	added := guestAddedNICs(same, now.NICs)
+	changes := append(hardwareChanges(vm, now), renewed...)
 	if len(added) == 0 && len(changes) == 0 {
 		a.mu.Lock()
 		a.vmware.setKept(vm.ID, now)
@@ -176,7 +177,8 @@ func (t *mbHostTarget) RefreshSource(ctx context.Context, plan *mbPlan, vm *mbVM
 }
 
 // withAddedNICs returns the VM with the adapters its last copy round found on
-// the old host and the last read of that host did not have.
+// the old host: the ones the last read of that host did not have, and the MAC
+// addresses they have now.
 func (a *application) withAddedNICs(vm vmMachine) vmMachine {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -185,10 +187,9 @@ func (a *application) withAddedNICs(vm vmMachine) vmMachine {
 			if known.ID != vm.ID {
 				continue
 			}
-			if added := guestAddedNICs(vm.NICs, known.NICs); len(added) > 0 {
-				vm.NICs = append(append([]vmNIC{}, vm.NICs...), added...)
-				return vm
-			}
+			same, _ := guestSameNICs(vm.NICs, known.NICs)
+			vm.NICs = append(same, guestAddedNICs(same, known.NICs)...)
+			return vm
 		}
 	}
 	return vm
