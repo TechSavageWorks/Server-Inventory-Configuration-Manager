@@ -7981,6 +7981,13 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await fits('#rdyBox','card at 1024x768');
   if(process.env.SIMM_AHEAD_PREVIEW){await f.page.locator('#ivDialog #rdyBox').screenshot({path:out+'/ahead-card.png'});}
   // Run a refresh pass now and Check before cutover send their actions.
+  // A refused press says why in the window where it was pressed, in view (rule 679).
+  const refuse=r=>r.fulfill({status:409,json:{error:'A cutover of OAK runs or stopped part way, so nothing more is checked ahead of it.'}});
+  await f.page.route('**/api/repl/readiness',refuse);
+  await f.page.locator(dt+' [data-ah-flag="journal-E"] [data-rdy-act]').click();
+  await f.page.waitForFunction(()=>{const n=document.getElementById('rdyStatus'),r=n.getBoundingClientRect();if(!/runs or stopped part way/.test(n.textContent)||!n.classList.contains('error')||!r.height){return false;}return n.contains(document.elementFromPoint(r.left+4,r.top+r.height/2));},null,{timeout:8000});
+  if(process.env.SIMM_AHEAD_PREVIEW){await f.page.screenshot({path:out+'/ahead-refused.png'});}
+  await f.page.unroute('**/api/repl/readiness',refuse);
   await f.page.locator(dt+' [data-ah-flag="journal-E"] [data-rdy-act]').click();
   for(let i=0;i<60&&!calls.length;i++){await f.page.waitForTimeout(50);}
   assert.deepEqual([calls[0].action,calls[0].agent,calls[0].id],['refreshpass','ag1','job-files']);
