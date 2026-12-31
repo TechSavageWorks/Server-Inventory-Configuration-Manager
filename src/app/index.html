@@ -26312,7 +26312,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
           }else{
             tr.appendChild(el('td','',fs?(fs.seeded&&fs.oldestPass&&fs.oldestSec>=0?rpAge(fs.oldestSec)+' old':'None yet'):(j.rpoSeconds>=0&&st.recoveryPoint&&!/^0001-/.test(st.recoveryPoint)?rpAge(j.rpoSeconds)+' old':'None yet')));
           }
-          tr.appendChild(el('td','',stale?'When the agent answers':st.state==='cut-over'?'None':rpCutAt(j)&&st.state!=='cutting-over'?'Cutover '+rpWhen(rpCutAt(j)):st.state==='paused'?'On resume':fs&&fs.plan&&(fs.plan.paused||fs.plan.jobUnavailable)?'On hold':(fs?(fs.state==='syncing'?'Now':(fs.plan&&fs.plan.every?'Every '+fs.plan.every+' min':fs.plan&&fs.plan.agent&&fs.plan.job&&(fs.plan.watch||!fs.plan.watchOff)?'Within seconds':'When you choose')):(st.state==='syncing'?'Now':(rpWhen(st.nextRun)||'Soon')))));
+          tr.appendChild(el('td','',stale?'When the agent answers':st.state==='cut-over'?'None':rpCutAt(j)&&st.state!=='cutting-over'?'Cutover '+rpWhen(rpCutAt(j)):st.state==='paused'?(rpCutRunsJob(j)?'Now':'On resume'):fs&&fs.plan&&(fs.plan.paused||fs.plan.jobUnavailable)?'On hold':(fs?(fs.state==='syncing'?'Now':(fs.plan&&fs.plan.every?'Every '+fs.plan.every+' min':fs.plan&&fs.plan.agent&&fs.plan.job&&(fs.plan.watch||!fs.plan.watchOff)?'Within seconds':'When you choose')):(st.state==='syncing'?'Now':(rpWhen(st.nextRun)||'Soon')))));
           var open=el('td','rp-open-cell'),oc=el('div','dp-cell');
           if(rmv&&rmv.canFailNow&&rmv.status&&rmv.status.state==='down'){var fb=rpButton('Fail over now…','data-rm-fail',key,true);fb.classList.add('dp-fix');fb.setAttribute('aria-haspopup','dialog');oc.appendChild(fb);}
           else if(!stale&&!untold&&rpSeeded(j)&&!rpCutAsked(j)&&!rpCutRuns(a)&&st.state!=='cut-over'&&st.state!=='cutting-over'){var cb=rpButton('Cut over','data-rp-goto-cutover',key,true);cb.classList.add('dp-fix');cb.title=fs?'':'Test failover is in the job\'s details.';oc.appendChild(cb);}
@@ -26476,7 +26476,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // connection when supported (3.5.54+), or through the ordinary install
   // (rule 123), keeping its port, key and jobs.
   function rpUpdateButton(a){var b=rpRepairButton(a);b.textContent='Update agent';b.setAttribute('data-rp-update','1');var direct=rpCanDirectUpdate(a);if(direct){b.setAttribute('data-rp-direct','1');}b.title='Installs this console\'s version ('+((latestState&&latestState.appVersion)||'')+') on '+(String(a.address||'').replace(/:\d+$/,''))+(direct?' over its paired connection (no Windows password needed)':'')+'. Its port, key and jobs are kept, and replication carries on after.';return b;}
-  function rpNeedsUpdate(a){var live=a.live||{};return !!live.reachable&&rpOlder(live.version)&&!/linux/i.test(String(live.platform||'')+' '+String(a.os||''));}
+  // Not during its cutover: an update restarts the agent, which would end the
+  // final copy (rule 676).
+  function rpNeedsUpdate(a){var live=a.live||{};return !!live.reachable&&!rpCutRuns(a)&&rpOlder(live.version)&&!/linux/i.test(String(live.platform||'')+' '+String(a.os||''));}
   function rpRepairButton(a){var live=a.live||{},found=rpFoundFor(a),addr=String(a.address||''),pb=rpButton('Pair again','data-rp-repair',a.id,true);pb.setAttribute('data-host',addr.replace(/:\d+$/,''));pb.setAttribute('data-port',(addr.match(/:(\d+)$/)||[])[1]||'');pb.setAttribute('data-os',(found&&found.os)||(live.platform?(/linux/i.test(live.platform)?'linux':'windows'):(/linux/i.test(String(a.os||''))?'linux':'windows')));return pb;}
   // A Windows agent whose port refuses connections: its service stopped
   // (rule 288). Start agent starts it remotely without reinstalling it; the
@@ -27908,6 +27910,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(running&&byData){var md=meter();line=(first?'Initial copy: ':(st.state==='cutting-over'?'Final round: ':'Round '+((st.rounds||0)+1)+': '))+pct+'%, '+formatBytesShort(wd)+' of '+formatBytesShort(wt)+' in use copied ('+formatBytesShort(sent)+' sent after compression), '+md.speed+(md.left?', about '+md.left+' left':'');}
     else if(running){var m=meter();line=first?'Initial copy: '+pct+'%, '+formatBytesShort(read)+(size?' of '+formatBytesShort(size):'')+' copied ('+formatBytesShort(sent)+' sent after compression and skipping empty space), '+m.speed+(m.left?', '+m.left+' left':''):((st.state==='cutting-over'?'Final round: ':'Round '+((st.rounds||0)+1)+': ')+pct+'% compared, '+formatBytesShort(read)+(size?' of '+formatBytesShort(size):'')+' checked for changes, '+formatBytesShort(sent)+' of changes sent, '+m.speed+(m.left?', '+m.left+' left':''));}
     else if(st.state==='error'){line='Failed'+(st.lastError?': '+st.lastError:'')+'. Retries on its own.';}
+    else if(rpCutRunsJob(j)&&st.state==='paused'){line='The cutover runs.';}
     else if(st.state==='paused'||st.state==='held'){line='Paused'+(st.rounds?' after '+vmPlural(st.rounds,'round'):'')+'.';}
     else if(away){line='Nothing is copied until the agent answers.'+(st.rounds?' The copy is from the recovery point.':'');}
     else if(st.rounds){line='Last round sent '+(st.lastSent!=null?formatBytesShort(st.lastSent)+' of changes':'its changes')+(st.lastDurationSeconds?' in '+rpAge(st.lastDurationSeconds):'')+'. The copy matches the source as of the recovery point.';}
@@ -27917,7 +27920,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       // One line in the list (rule 137): a thin bar, a few words and the
       // percentage and time left kept whole; the full line is in the details.
       td.textContent='';var cell=el('div','dp-cell');bar.classList.add('rp-bar-thin');cell.appendChild(bar);
-      var word=running?(first?'Initial copy':(st.state==='cutting-over'?'Final round':'Round '+((st.rounds||0)+1))):st.state==='error'?'Failed, retries on its own':st.state==='held'?'Held on the target':st.state==='paused'?'Paused':st.state==='cut-over'?'Cut over':away?'Not copying':rpHalfText(rpHybridDriveSummary(j))?'Copy not finished':rpSeeded(j)?'Ready to cut over':st.rounds?'Last round '+(st.lastSent!=null?formatBytesShort(st.lastSent):'done'):'Waiting for the first round';
+      var word=running?(first?'Initial copy':(st.state==='cutting-over'?'Final round':'Round '+((st.rounds||0)+1))):st.state==='error'?'Failed, retries on its own':st.state==='held'?'Held on the target':st.state==='paused'?(rpCutRunsJob(j)?'Cutting over':'Paused'):st.state==='cut-over'?'Cut over':away?'Not copying':rpHalfText(rpHybridDriveSummary(j))?'Copy not finished':rpSeeded(j)?'Ready to cut over':st.rounds?'Last round '+(st.lastSent!=null?formatBytesShort(st.lastSent):'done'):'Waiting for the first round';
       var keep=[];if(running){keep.push(pct+'%');var mm=meter(),fl=rpRecvFlow(rpAgentOfJob(j));if(byData){keep.push(formatBytesShort(wd)+' of '+formatBytesShort(wt));}if(mm.speed!=='measuring speed'){keep.push(mm.speed);}else if(fl&&fl.bps>=1024){keep.push(formatBytesShort(fl.bps)+'/s at the receiver');}if(mm.left){keep.push(mm.left+' left');}}
       if(measure){
         word=measure.name+' · '+measure.phase;keep=[];
@@ -29420,6 +29423,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     else if(offline){cutVal='Check connection';cutTone='warning';}
     else if(st.state==='error'){cutVal='Not ready';cutTone='danger';}
     else if(effState==='cutting-over'){cutVal='In progress';cutTone='active';}
+    else if(rpCutRunsJob(j)){cutVal='In progress';cutTone='active';}
     else if(effState==='paused'||effState==='held'){cutVal='Paused';cutTone='warning';}
     else if(transfers.waiting||late){cutVal='Sync first';cutTone='warning';cutTitle=transfers.waiting||'Recovery point exceeds the job limit.';}
     else if(seeded&&hasRP){cutVal='Review';cutTone='';cutTitle='Review the cutover checks before switching servers.';}
@@ -31424,7 +31428,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var waits=!!(cv.paused&&stopped&&!cv.done),sub=pr.run&&!stopped?lcStageOf(pr.run):null,label=waits?'Cutover needs you':stopped?'Cutover stopped':'Cutover: '+(pr.run?lcShort(pr.run):'starting'),text=stopped?'Stopped at '+(pr.run?pr.run.title:'a step')+'. '+(cv.error||''):(pr.run?pr.run.title+(sub?' · '+sub.label:'')+(sub&&sub.detail?': '+sub.detail:pr.run.detail?': '+pr.run.detail:''):'Starting the cutover');
     var bits=['Step '+(pr.index+1)+' of '+pr.total];if(sub){bits.push(sub.label);var sf=lcStageFrac(sub);if(sf>=0){bits.push(lcOf(sub));}}if(!stopped&&pr.eta>0){bits.push(xferDuration(pr.eta)+' left');}
     var cell=el('div','dp-cell');cell.setAttribute('data-lc-row','');
-    dpStack(cell,{short:label,title:text,pct:pr.pct,busy:false,cls:stopped?'danger':'',label:lbl,bits:bits.concat([pr.pct+'%']),work:true});
+    dpStack(cell,{short:label,title:text,pct:pr.pct,busy:false,cls:waits?'tone-warning':stopped?'danger':'',label:lbl,bits:bits.concat([pr.pct+'%']),work:true});
     var t=el('span','rp-progress-text'+(short?' lc-row-text':''),short?'Step '+(pr.index+1)+' of '+pr.total+(sub?' · '+sub.label:''):stopped?text:'Step '+(pr.index+1)+' of '+pr.total+(sub?' · '+sub.label:'')+' · '+pr.pct+'%');t.setAttribute('data-lc-row-stage',sub?sub.name||'':'');cell.appendChild(t);
     td.appendChild(cell);td.title=text;return td;
   }

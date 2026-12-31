@@ -185,6 +185,36 @@ func TestVSUsnRecordsBuildTheChangeSet(t *testing.T) {
 	}
 }
 
+// Rule 677: a file that was deleted while a program had it open is moved to
+// NTFS's own folder, which nobody can read. No pass and no check takes it.
+func TestWhatNTFSKeepsForItselfIsNeverCopiedOrChecked(t *testing.T) {
+	for path, want := range map[string]bool{
+		`$Extend`: true, `$Extend\$Deleted\0003000000001234ABCD`: true, `\$EXTEND\$RmMetadata`: true,
+		`$Extended\a.txt`: false, `docs\$Extend\a.txt`: false, `docs`: false, ``: false,
+	} {
+		if vsNTFSOwn(path) != want || vsFinalSkip(path, false) != want {
+			t.Fatalf("%q: own %v, skipped %v, want %v", path, vsNTFSOwn(path), vsFinalSkip(path, false), want)
+		}
+	}
+	changes := []vsChange{{Path: `$Extend\$Deleted\0003000000001234ABCD`, Reason: 0x2000}, {Path: `docs\a.txt`, Reason: 1}}
+	if got, err := vsSecJournalPaths(changes, true, 10); err != nil || len(got) != 1 || got[0] != `docs\a.txt` {
+		t.Fatal(got, err)
+	}
+	ops, err := vsFinalPlanOps(changes, nil, true, func(rel string) (vsEntryKind, vsEntryKind, error) {
+		if vsNTFSOwn(rel) {
+			t.Fatal("it was read")
+		}
+		return vsEntryFile, vsEntryFile, nil
+	})
+	if err != nil || ops.Skipped != 1 || len(ops.Files) != 1 {
+		t.Fatalf("%+v, %v", ops, err)
+	}
+	gone, there := &cutFileFacts{}, &cutFileFacts{Exists: true}
+	if !cfGone(`a`, gone, gone) || cfGone(`a`, there, gone) || cfGone(`a`, gone, there) || cfGone(`a`, nil, gone) || cfGone(`a`, gone, nil) || cfGone(``, gone, gone) {
+		t.Fatal("only an item that is certainly on neither server needs nobody")
+	}
+}
+
 func TestVSFinalPlanOpsHandlesRenamesDeletesAndFolders(t *testing.T) {
 	type sides struct{ src, dst vsEntryKind }
 	world := map[string]sides{

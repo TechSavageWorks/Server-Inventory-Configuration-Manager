@@ -337,6 +337,9 @@ func vsParseChanges(buf []byte, end int64, resolve func(uint64) (string, error),
 		if dir != "" {
 			path = dir + "\\" + name
 		}
+		if vsNTFSOwn(path) {
+			continue // under its old name it is listed too (rule 677)
+		}
 		if !vsJournalPath(path) {
 			return errVSJournal
 		}
