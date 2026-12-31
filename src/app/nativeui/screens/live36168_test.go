@@ -52,6 +52,11 @@ func TestADisarmedTargetWaitsForTheButton(t *testing.T) {
 	if name == "" {
 		t.Fatal("it says the cutover is finished")
 	}
+	// Starting the old server would end the wait (rule 673).
+	r.attachFlows()
+	if !r.state.Agents[0].cutRuns {
+		t.Error("the old server can be started meanwhile")
+	}
 	if s := textOf(r.lcRestartBox("a1", cv, name)); !strings.Contains(s, "Use this button: a restart in Windows alone would start its own Windows.") || strings.Contains(s, "does the same") {
 		t.Error(s)
 	}
@@ -99,8 +104,19 @@ func TestAnOldServerThatStartedAgain(t *testing.T) {
 	}
 	w := &cutWin{r: r, agent: "a1", job: "j1", stayed: ui.NewCheckbox("", false, nil), offHelp: formHelp("")}
 	w.offWords()
-	if !strings.HasPrefix(w.stayed.Text, "The old server can't be turned on any more. Continue without what it saved after it started again (") || !strings.HasSuffix(w.offHelp.Text, "Then nothing is lost.") {
+	if !strings.HasPrefix(w.stayed.Text, "The old server can't be turned on any more. Continue without what was saved on it after its last copy") || strings.HasSuffix(w.stayed.Text, ")") || !strings.HasSuffix(w.offHelp.Text, "Then nothing is lost.") {
 		t.Error(w.stayed.Text, w.offHelp.Text)
+	}
+	// With every drive copied it names the first of those copies.
+	pairs := []VSPair{{Letter: "C", Dest: "C:", FinalOK: true, FinalAt: "2026-12-21T15:50:00Z"}, {Letter: "D", Dest: "D:", FinalOK: true, FinalAt: "2026-12-21T15:40:00Z"}, {Letter: "E"}}
+	tg.Live.Info.VolSyncPlan.Pairs = pairs
+	want := " (" + FmtWhen("2026-12-21T15:40:00Z", r.Now(), false) + ")"
+	if w.offWords(); !strings.HasSuffix(w.stayed.Text, want) {
+		t.Error(w.stayed.Text, want)
+	}
+	pairs[0].FinalOK = false
+	if w.lastCopy() != "" {
+		t.Error("a drive without a last copy has a time")
 	}
 	cv.StartedAgain = "0001-01-01T00:00:00Z"
 	w.offWords()

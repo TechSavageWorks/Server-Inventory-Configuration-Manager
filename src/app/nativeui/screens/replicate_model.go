@@ -107,7 +107,8 @@ type RpAgentRow struct {
 	// flow is what this computer's receiver takes in from it (attachFlows).
 	flow *rpFlow
 	// cutRuns: a cutover of one of its jobs runs, which shuts it down itself,
-	// so no answer is no fault then (attachFlows, rule 671).
+	// so no answer is no fault then (attachFlows, rule 671), nor while the
+	// new server waits for its restart: starting the old one ends that.
 	cutRuns bool
 }
 

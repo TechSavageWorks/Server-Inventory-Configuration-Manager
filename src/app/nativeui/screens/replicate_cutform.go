@@ -102,7 +102,7 @@ type cutWin struct {
 
 // cutLosing continues a cutover whose old server ran again after its last
 // copy (rule 672): never the main button, as the roll back loses nothing.
-const cutLosing = "Continue without its later changes…"
+const cutLosing = "Continue and lose changes…"
 
 // cutOpenText is rpCutOpen's text: Continue or Finish a live cutover that
 // stopped or is waiting for its restart, otherwise Cut over….
@@ -560,12 +560,43 @@ func (w *cutWin) sync() {
 // its last copy, and going on loses that.
 func (w *cutWin) startedAgain() string { return lcStartedAgain(w.r.rpLiveCutoverFor(w.agent, w.job)) }
 
+// lastCopy is rpCutLastCopy: the time of the last copy, of the drive copied
+// first, since what was saved later is lost. When the old server was seen
+// started again says nothing about that. "" while a drive has none.
+func (w *cutWin) lastCopy() string {
+	_, j, ok := w.r.job(w.agent, w.job)
+	if !ok {
+		return ""
+	}
+	pl := w.r.net.livePlanFor(w.agent, j)
+	if pl == nil {
+		return ""
+	}
+	first := ""
+	for _, p := range pl.Pairs {
+		if p.Dest == "" {
+			continue
+		}
+		t := rpTime(p.FinalAt)
+		if !p.FinalOK || t == "" {
+			return ""
+		}
+		if first == "" || bootWhen(t).Before(bootWhen(first)) {
+			first = t
+		}
+	}
+	if first == "" {
+		return ""
+	}
+	return " (" + FmtWhen(first, w.r.Now(), false) + ")"
+}
+
 // offWords is rpCutOffWords: what the tick confirms.
 func (w *cutWin) offWords() {
 	w.stayed.Text = "The old server stayed off and was not used since its last copy"
 	w.offHelp.Text = "If it was used, start over: turn it on, choose Roll back the move, resume the job and cut over again."
-	if at := w.startedAgain(); at != "" {
-		w.stayed.Text = "The old server can't be turned on any more. Continue without what it saved after it started again (" + FmtWhen(at, w.r.Now(), false) + ")"
+	if w.startedAgain() != "" {
+		w.stayed.Text = "The old server can't be turned on any more. Continue without what was saved on it after its last copy" + w.lastCopy()
 		w.offHelp.Text = "If it can be turned on, do that instead: choose Roll back the move, resume the job and cut over again. Then nothing is lost."
 	}
 }
@@ -602,7 +633,11 @@ func (w *cutWin) carry(cv *LcView, spec RpSpec) {
 			break
 		}
 	}
-	w.carryText.Text = spec.Name + " was seen off after its last copy, so nothing is copied or shut down again. The cutover carries on at \"" + next + "\"."
+	lead := " was seen off after its last copy, so nothing is copied or shut down again. The cutover carries on"
+	if w.startedAgain() != "" {
+		lead = " ran again after its last copy, and going on copies nothing more from it. The cutover would carry on"
+	}
+	w.carryText.Text = spec.Name + lead + " at \"" + next + "\"."
 }
 
 // waitText is rpCutWaitText: a press is answered at once (rule 379). A
@@ -1021,7 +1056,7 @@ func (w *cutWin) doCut() {
 		_, tName := r.cutHosts(w.agent, j, pl)
 		lead := "The old server stayed off since its last copy. "
 		if w.startedAgain() != "" {
-			lead = "What the old server saved after it started again is lost. "
+			lead = "What was saved on the old server after its last copy" + w.lastCopy() + " is lost. "
 		}
 		r.askCfm("Continue the cutover of "+name, []string{lead + tName + " is prepared to start as the old server."}, "Continue the cutover", true, func() {
 			if !w.closed {

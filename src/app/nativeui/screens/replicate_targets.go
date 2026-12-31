@@ -86,7 +86,7 @@ func (r *Replicate) attachFlows() {
 		a.flow = rpFlowOf(r.rx, *a, r.Now())
 		a.cutRuns = false
 		for _, j := range a.Live.Jobs {
-			if cv := r.lcRowView(a.ID, j); cv != nil && cv.Running {
+			if cv := r.lcRowView(a.ID, j); cv != nil && (cv.Running || r.lcRestartOf(a.ID, cv) != "") {
 				a.cutRuns = true
 			}
 		}
