@@ -98,6 +98,9 @@ func rbSetAnswer(saved, watched *rbRecord, answer string) error {
 	if saved.State != rbStateDone || !saved.Finished.Equal(watched.Finished) {
 		return errors.New("this roll back is not the latest any more")
 	}
+	if answer == rbAnswerUnknown && rbAnswerBad(*saved) {
+		return nil // What was found before stands until something else is known (rule 661).
+	}
 	saved.Message = rbAnswerMessage(saved.Message, answer)
 	for i := range saved.Steps {
 		if saved.Steps[i].Key == "start" && saved.Steps[i].State == rbStepOK && answer == rbAnswerYes {
