@@ -264,6 +264,8 @@ func RowHint(r JobRow) (text, tone string) {
 		return "Server may be down", "bad"
 	case r.RolledBack != nil && r.Kind == "plan":
 		return rbOldHint(r.RolledBack)
+	case r.Placement != nil && r.Kind == "plan" && r.Placement.Chosen == "":
+		return noRoomText(r.Paused), "bad"
 	case r.Down != nil && r.Kind == "plan":
 		return downHint(r.Down)
 	case r.CutoverBlocked != "":

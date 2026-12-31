@@ -86,7 +86,9 @@ type JobRow struct {
 	Down *PlanDown `json:"down"`
 	// Placement is where a plan VM can start when no host had room;
 	// Rebalance is a Make room run on it.
-	Placement *Placement    `json:"placement"`
+	Placement *Placement `json:"placement"`
+	// Paused: its plan or the row itself is paused (rule 682).
+	Paused    bool          `json:"paused"`
 	Rebalance *RebalanceRun `json:"rebalance"`
 	// Work, PlanHint, PlanTone and PlanTitle are a plan VM's own running
 	// work and few words (rowWork, mpRowHint), filled from /api/plans.

@@ -256,7 +256,10 @@ func (j *Jobs) rowTrackStates(r JobRow) []string {
 	switch r.State {
 	case "seeding":
 		m = []string{trkCurrent}
-	case "behind", "insync", "syncing":
+	case "behind":
+		// Amber, as its chip (rule 682).
+		m = []string{trkDone, trkWarn}
+	case "insync", "syncing":
 		m = []string{trkDone, trkCurrent}
 	case "paused":
 		m = []string{first}
@@ -349,7 +352,7 @@ func planTrackStates(v *PlanVMMore, p *PlanMore, a *AfterCutover) []string {
 			st[3], st[4] = trkFailed, trkTodo
 		}
 	}
-	if v.State == "ready" && (p != nil && p.Blocked != "" || when(v.CutoverAt) && (v.Paused || p != nil && p.Paused) || !when(v.CutoverAt) && v.awaitsSync()) {
+	if v.State == "ready" && (v.Late || p != nil && p.Blocked != "" || when(v.CutoverAt) && (v.Paused || p != nil && p.Paused) || !when(v.CutoverAt) && v.awaitsSync()) {
 		st[1] = trkWarn
 	}
 	if v.RolledBack != nil && !when(v.RolledBack.Again) {

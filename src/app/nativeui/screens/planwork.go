@@ -29,7 +29,9 @@ type PlanVMMore struct {
 	Wave    int    `json:"wave"`
 	// The last round (mpReadInfo) and where the copies are.
 	readRound
-	LastSync   string `json:"lastSync"`
+	LastSync string `json:"lastSync"`
+	// Late: its newest copy is older than its syncs allow (rule 682).
+	Late       bool   `json:"late"`
 	CutOver    string `json:"cutOver"`
 	CopyFolder string `json:"copyFolder"`
 	Volumes    []struct {
@@ -464,7 +466,7 @@ func PlanRowHint(v PlanVMMore, p *PlanMore, after *AfterCutover, now time.Time) 
 		return text, tone, ""
 	}
 	if v.Placement != nil && v.Placement.Chosen == "" && v.State == "failed" && !v.isDown() {
-		return "No host has room", "bad", ""
+		return noRoomText(p != nil && p.Paused || v.Paused), "bad", ""
 	}
 	if v.isDown() {
 		text, tone = downHint(v.Down)
@@ -554,8 +556,32 @@ func PlanRowHint(v PlanVMMore, p *PlanMore, after *AfterCutover, now time.Time) 
 	return short, "", next
 }
 
+// noRoomText adds that nothing is copied meanwhile (rule 682).
+func noRoomText(paused bool) string {
+	if paused {
+		return "No host has room, paused"
+	}
+	return "No host has room"
+}
+
+// lagOf is how many seconds ago a copy was made.
+func lagOf(at string, now time.Time) float64 {
+	t, err := time.Parse(time.RFC3339, rpTime(at))
+	if err != nil {
+		return 0
+	}
+	return now.Sub(t).Seconds()
+}
+
 // planTrackWords is planTrack's short words and its Next line.
 func planTrackWords(v PlanVMMore, p *PlanMore, now time.Time) (short, next string) {
+	// held names what is paused: nothing copies by itself (rules 678, 682).
+	held := ""
+	if v.Paused {
+		held = "this VM"
+	} else if p != nil && p.Paused {
+		held = "the plan"
+	}
 	if v.isHalfBack() {
 		return bothOffText, "Partly rolled back: both VMs are off. Next: Roll back again."
 	}
@@ -572,18 +598,17 @@ func planTrackWords(v PlanVMMore, p *PlanMore, now time.Time) (short, next strin
 	switch v.State {
 	case "failed":
 		if v.refused() {
-			return "Cutover did not start", "Next: see the reason below, then cut over again. The copy carries on by itself."
+			next = "The copy carries on by itself."
+			if held != "" {
+				next = "Nothing is copied while " + held + " is paused."
+			}
+			return "Cutover did not start", "Next: see the reason below, then cut over again. " + next
 		}
 		if v.Seeded && v.stopped() {
 			return cutStoppedText, "Next: see the reason below, sync now, then cut over again."
 		}
-		// Nothing copies by itself while it is paused (rule 678).
-		if plan := p != nil && p.Paused; plan || v.Paused {
-			what := "the plan"
-			if v.Paused {
-				what = "this VM"
-			}
-			return "Paused", "Next: fix the cause, then Resume. Nothing is copied while " + what + " is paused."
+		if held != "" {
+			return "Paused", "Next: fix the cause, then Resume. Nothing is copied while " + held + " is paused."
 		}
 		if v.Seeded {
 			return "Retrying", "Next: it copies again by itself; fix the cause if it keeps failing."
@@ -605,17 +630,24 @@ func planTrackWords(v PlanVMMore, p *PlanMore, now time.Time) (short, next strin
 		}
 		if w := FmtWhen(v.CutoverAt, now, false); w != "" {
 			// A set time does not start a paused VM (rule 581).
-			if plan := p != nil && p.Paused; plan || v.Paused {
-				what := "the plan"
-				if v.Paused {
-					what = "this VM"
-				}
-				return "Cutover waits: paused", "The cutover at " + w + " does not start while " + what + " is paused. Next: Resume."
+			if held != "" {
+				return "Cutover waits: paused", "The cutover at " + w + " does not start while " + held + " is paused. Next: Resume."
 			}
 			return "Cutover " + w, "Next: cutover " + w + "."
 		}
 		if v.awaitsSync() {
 			return awaitsSyncText, "Its copies still hold what the new VM wrote. Next: its first sync after Migrate again, then test it."
+		}
+		if v.Late {
+			next = "Next: sync now, then "
+			if !when(v.TestedAt) {
+				next += "test it and "
+			}
+			next += "cut over."
+			if held != "" {
+				next = "Nothing is copied while " + held + " is paused. Next: Resume."
+			}
+			return "Behind", "Its newest copy is " + mpDuration(lagOf(v.LastSync, now)) + " old. " + next
 		}
 		if when(v.TestedAt) {
 			return "Ready to cut over", "Next: cut over when you are ready."

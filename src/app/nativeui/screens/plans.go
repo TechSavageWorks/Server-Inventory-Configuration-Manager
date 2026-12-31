@@ -455,6 +455,14 @@ func GoChecks(p Plan, vms []PlanVM, now time.Time, rf ...RoleFinder) []GoCheck {
 	if len(failed) > 0 {
 		add("block", plural(len(failed), "VM")+" failed: "+names(failed)+". Read the message in the list.")
 	}
+	still := pick(func(v PlanVM) bool { return (p.Paused || v.Paused) && v.State != "done" && v.State != "cutting" })
+	if len(still) > 0 {
+		t := "The plan is paused"
+		if !p.Paused {
+			t = plural(len(still), "VM") + " paused: " + names(still)
+		}
+		add("warn", t+". Nothing is copied and no scheduled cutover starts until you press Resume.")
+	}
 	if len(testing) > 0 {
 		add("block", plural(len(testing), "VM")+" with a test VM running: "+names(testing)+". End the test first.")
 	}
