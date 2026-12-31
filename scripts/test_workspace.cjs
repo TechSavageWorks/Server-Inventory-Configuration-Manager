@@ -7008,6 +7008,13 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(f.replCalls.filter(c=>c.action==='findagents').at(-1).body.host,'lin01.example.com');
   await f.page.locator('#rpFindHost').fill('');await f.page.locator('#rpFindButton').click();
   await f.page.waitForFunction(()=>document.querySelectorAll('#rpFindRows [data-rp-pair]').length===2);
+  // Rule 684: the table follows the list of servers without a new search.
+  assert(/Not added/.test(await f.page.locator('#rpFindRows').textContent()));
+  const shownThumb=await f.page.locator('#rpFindRows tr',{has:f.page.locator('[data-rp-pair="app02.example.com"]')}).locator('td.vm-mono').getAttribute('title');
+  f.repl.agents.push({id:'agnew',name:'APP02',address:'app02.example.com:44395',thumbprint:shownThumb,live:{reachable:true,platform:'Windows',jobs:[],alerts:[]}});f.repl.serial=(f.repl.serial||0)+1;
+  await f.page.waitForFunction(()=>/Added as APP02/.test(document.querySelector('#rpFindRows').textContent),null,{timeout:16000});
+  f.repl.agents=f.repl.agents.filter(a=>a.id!=='agnew');f.repl.serial++;
+  await f.page.waitForFunction(()=>!/Added as APP02/.test(document.querySelector('#rpFindRows').textContent),null,{timeout:16000});
   // Pair runs the ordinary install by the agent's DNS name on its own port.
   await f.page.locator('[data-rp-pair="app02.example.com"]').click();
   await f.page.waitForFunction(()=>!document.querySelector('#rpPushStop').classList.contains('hidden'));
@@ -14250,6 +14257,14 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await f.page.waitForFunction(()=>document.querySelector('#fvFolder').textContent.includes('D:\\RemoteCopies'),null,{timeout:10000});
   await goTool(f,'replicate');
   await f.page.locator('[data-rp-view="targets"]').click();
+  // Rule 684: the raw words of an unanswered target stay under Details, and
+  // the first press on Remove only asks.
+  Object.assign(f.repl.targets[0],{live:{reachable:false,error:'Get "https://192.0.2.50:44380/v1/info": dial tcp 192.0.2.50:44380: i/o timeout'}});f.repl.serial=(f.repl.serial||0)+1;
+  await f.page.waitForFunction(()=>/does not answer\. Check that it is on/.test(document.querySelector('#rpPane .rp-card-note')?.textContent||''),null,{timeout:16000});
+  assert(await f.page.locator('#rpPane .rp-card-note details.err-detail').count());
+  await viaTask(f,'#rpPane [data-rp-target-remove="tgt-1"]');
+  await f.page.waitForFunction(()=>/Confirm remove from list/.test(document.querySelector('#rpPane [data-rp-target-remove]')?.textContent||''));
+  assert.equal(f.repl.targets.length,1,'the first press removes nothing');
   await viaTask(f,'#rpPane [data-rp-target-remove="tgt-1"]');
   await f.page.waitForFunction(()=>!!document.querySelector('#rpEmptyAddTarget'));
   await f.page.locator('[data-rp-view="jobs"]').click();

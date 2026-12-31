@@ -26029,7 +26029,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     byId('replicationTabBadge').textContent=s.pushing?'Installing':(sum.alerts?vmPlural(sum.alerts,'alert'):(sum.jobs?'Replicating':'Ready'));if(latestState){renderToolBadges(latestState);markIdleBadges();}
     var top=byId('rpEmptyTop'),noServers=!rpAgents().length;top.classList.toggle('hidden',!noServers||rpView==='targets');
     if(noServers&&!top.childNodes.length){top.appendChild(emptyState('No servers yet','Keep a whole server copied to its new home until you cut over.',[{label:'New job',primary:true,id:'rpEmptyNewJob',run:rpStartNewJob},{label:'Set up this computer',run:function(){rpHereOpen();}},{label:'Start in New migration',id:'rpEmptyWizard',run:function(){nwStartWith('servers');}}]));}
-    renderRpPush(s);renderRpAlerts();renderRpTargets();renderRpAgents();rpUnRender();renderRoleChip();
+    renderRpPush(s);rpFoundFollow();rpPushFollow();renderRpAlerts();renderRpTargets();renderRpAgents();rpUnRender();renderRoleChip();
     if(rpDetail){renderRpDetails();}
     var rpb=byId('rpBwBox');if(rpb&&bwShown(rpb)){renderRpBw();}
     syncRpButtons();
@@ -26100,13 +26100,22 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     }
     else{notice((p.mode==='update'?'Agent update failed on ':(p.mode==='start'?'Start agent failed on ':'Pair again failed on '))+match.host+': '+(match.error||'see the setup log.'),true);}
   }
+  // A server uninstalled or removed since is no longer called installed and answering (rule 684).
+  function rpPushFollow(){
+    if(rpState&&rpState.pushing){return;}
+    Array.prototype.forEach.call(document.querySelectorAll('#rpPushResults [data-rp-pushed]'),function(li){
+      var h=li.getAttribute('data-rp-pushed'),there=rpAgents().some(function(a){return rpSameName(a.name,h)||rpSameName(String(a.address||'').replace(/:[0-9]+$/,''),h);});
+      if(there){li.setAttribute('data-rp-seen','1');}else if(li.getAttribute('data-rp-seen')){li.remove();}
+    });
+    var list=byId('rpPushResults');list.classList.toggle('hidden',!list.childNodes.length);
+  }
   function renderRpPush(s){
     byId('rpPushStop').classList.toggle('hidden',!s.pushing||rpAddRole!=='source');
     var log=byId('rpPushLog'),lines=vmArr(s.pushLog);log.textContent=lines.join('\n');log.classList.toggle('hidden',!lines.length);
     if((s.serial||0)!==rpPushSerial){
       var list=byId('rpPushResults');list.textContent='';
       vmArr(s.pushResults).forEach(function(r){
-        var item=pushResultItem(r,rpPushFixes(r.host));
+        var item=pushResultItem(r,rpPushFixes(r.host));if(r.ok){item.setAttribute('data-rp-pushed',r.host);}
         if(r.hostKey){rpPending[r.host]=r.hostKey;var trust=el('button','secondary-button rp-trust',r.changed?'Trust the new key and install':'Trust this key and install');trust.type='button';trust.setAttribute('data-rp-trust',r.host);item.appendChild(document.createTextNode(' '));item.appendChild(trust);}
         list.appendChild(item);
       });
@@ -26402,7 +26411,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       var tInfo=tObj.live&&tObj.live.info,tReach=!(tObj.live&&tObj.live.reachable===false),tJc=rpTargetJobsCount(tObj),tStg=rpTargetStorage(tObj),tAgain=!!(tObj.live&&tObj.live.needsKey);
       var tStatus=!tReach?'Not answering':tAgain?'Set up again':(tInfo&&tInfo.liveCutRunning?'Cutting over':(tInfo&&tInfo.volSyncRunning?'Copying drives':'Ready'));
       var tChip=el('span','mp-chip'+(tReach&&!tAgain?' done':' warn'),tStatus);
-      dpShow(d,tObj.name||tObj.address,tChip,'target:'+JSON.stringify([tObj,tJc,tStg,!!rpTargetUpdating[tObj.id]]),function(f,lead){
+      dpShow(d,tObj.name||tObj.address,tChip,'target:'+JSON.stringify([tObj,tJc,tStg,!!rpTargetUpdating[tObj.id],!!rpArm['target'+tObj.id]]),function(f,lead){
         var fb=tAgain?rpButton('Set up again','data-rp-target-again',tObj.id,true):rpButton('Failover & prep','data-rp-target-open',tObj.isLocal?'_local':tObj.id,true);fb.setAttribute('data-dp-default','');lead.appendChild(fb);
         if(rpTargetStale(tObj)){var tor=el('div','migrate-row'),tub=rpButton('Update target','data-rp-target-update',tObj.id);rpTargetUpdateFace(tub,tObj);tor.appendChild(el('span','vm-note vm-warn','The Target Service on this server is older than this app.'));tor.appendChild(tub);f.appendChild(tor);}
         var tl=el('div','rp-tiles');
@@ -26428,14 +26437,15 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
           ds.appendChild(dl);
           f.appendChild(ds);
         }
-        if((!tReach||tAgain)&&tObj.live&&tObj.live.error){var wn=el('div','rp-card-note');shortInto(wn,tObj.live.error);f.appendChild(wn);}
+        if((!tReach||tAgain)&&tObj.live&&tObj.live.error){var wn=el('div','rp-card-note'),te=String(tObj.live.error);if(/dial tcp|i\/o timeout|deadline exceeded|connectex|: EOF$/i.test(te)){wn.textContent=(tObj.name||tObj.address)+' does not answer. Check that it is on, that its Target Service runs and that no firewall blocks '+(tObj.address||'its port')+', then choose Refresh.';detailFold(wn,te,'rptarget|'+tObj.id);}else{shortInto(wn,te);}f.appendChild(wn);}
         var row=el('div','dp-actions');
         if(tObj.isLocal){
           row.appendChild(rpButton('Open Receive and send disks','data-rp-open-diskcopy','1'));
           row.appendChild(rpButton('This computer\u2019s role','data-rp-open-here','1'));
         }else{
           row.appendChild(rpButton('Refresh','data-rp-targets-refresh','1'));
-          row.appendChild(rpButton('Remove','data-rp-target-remove',tObj.id));
+          var tArm=!!rpArm['target'+tObj.id];if(tArm&&tJc){f.appendChild(el('div','vm-note vm-warn',vmPlural(tJc,'job')+(tJc===1?' keeps':' keep')+' copying to it, but this computer can no longer show or cut over the drives there.'));}
+          row.appendChild(rpButton(tArm?'Confirm remove from list':'Remove from list','data-rp-target-remove',tObj.id));
         }
         f.appendChild(row);
       });
@@ -31715,7 +31725,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if((id=b.getAttribute('data-rp-startcopies'))){rpStartCopies(id.split('|')[0],id.split('|')[1],b);return;}
     if((id=b.getAttribute('data-rp-test')||b.getAttribute('data-rp-goto-cutover'))){rpOpenJob(id);var cut=b.hasAttribute('data-rp-goto-cutover'),target=cut?byId('rpCutOpen'):byId('ttSection');
       if(cut){rpCutOpenForm();return;}
-      if(!cut&&target.classList.contains('hidden')){showTool('failover');return;}
+      if(!cut&&target.classList.contains('hidden')){var tq=id.split('|'),tjb=rpJob(tq[0],tq[1]),tt=tjb&&rpTargetForJob(tq[0],tjb);if(tt){fvTargetOpen(tt.isLocal?'':tt.id);}else{showTool('failover');}return;}
       if(target.scrollIntoView){target.scrollIntoView({block:'center'});}if(cut){target.focus();}return;}
     if((id=b.getAttribute('data-rp-new')||b.getAttribute('data-rp-a-new'))){openRpEditor(id,null);return;}
     if((id=b.getAttribute('data-rp-refresh'))){rpPost('/api/repl/agent',{action:'refresh',id:id},null,null);return;}
@@ -31723,9 +31733,11 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if((id=b.getAttribute('data-rp-uninstall'))){rpUnOpen(id);return;}
     if((id=b.getAttribute('data-rp-target-again'))){rpTargetAgain(id);return;}
     if((id=b.getAttribute('data-rp-target-update'))){rpTargetUpdate(id);return;}
-    if((id=b.getAttribute('data-rp-target-open'))){fvTargetId=(id==='_local'?'':id);fvLastSeen='';fvState=null;bh.state=null;fvTouched=false;syncFvTargetOptions();showTool('failover');return;}
+    if((id=b.getAttribute('data-rp-target-open'))){fvTargetOpen(id==='_local'?'':id);return;}
     if(b.getAttribute('data-rp-targets-refresh')){request('POST','/api/repl/targets',{action:'refresh'},function(err,data){if(err){notice(String(err),true);return;}rpState=rpState||{};rpState.targets=vmArr(data&&data.targets);renderRpTargets();renderRpAgents();renderRoleChip();});return;}
-    if((id=b.getAttribute('data-rp-target-remove'))){request('POST','/api/repl/targets',{action:'remove',id:id},function(err,data){if(err){notice(String(err),true);return;}rpState=rpState||{};rpState.targets=vmArr(data&&data.targets);if(fvTargetId===id){fvTargetId='';}renderRpTargets();renderRpAgents();renderRoleChip();});return;}
+    if((id=b.getAttribute('data-rp-target-remove'))){
+      var tk='target'+id;if(!rpArm[tk]){rpArm={};rpArm[tk]=true;renderRpAgents();syncRpButtons();setTimeout(function(){if(rpArm[tk]){delete rpArm[tk];renderRpAgents();syncRpButtons();}},6000);return;}
+      rpArm={};request('POST','/api/repl/targets',{action:'remove',id:id},function(err,data){if(err){notice(String(err),true);return;}rpState=rpState||{};rpState.targets=vmArr(data&&data.targets);if(fvTargetId===id){fvTargetId='';}renderRpTargets();renderRpAgents();renderRoleChip();});return;}
     if(b.getAttribute('data-rp-open-diskcopy')){showTool('diskcopy');return;}
     if(b.getAttribute('data-rp-open-here')){rpHereOpen();return;}
     var kinds=['forget'];
@@ -31739,6 +31751,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       }
     }
   }
+
+  // Start VMs from copies on the computer that holds them ('' is this one).
+  function fvTargetOpen(id){if(fvTargetId!==id){fvTargetId=id;fvLastSeen='';fvState=null;bh.state=null;fvTouched=false;}syncFvTargetOptions();showTool('failover');}
 
   // Uninstall agent (rule 123): its own window with the account, live steps and a plain
   // result with a fix. The removal runs in the background (/api/repl/state "uninstall").
@@ -32043,8 +32058,13 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       vmSetStatus('rpFindStatus',rpFound.length?(rpFound.length===1?'1 agent answered.':rpFound.length+' agents answered.'):'No agent answered'+(host?' on '+host:' on this network')+'. Agents on another subnet answer when you type the computer\'s name.',false);
     });
   }
+  function rpThumbKey(t){return String(t||'').replace(/[^0-9a-f]/gi,'').toUpperCase();}
+  var rpFoundSig='';
+  function rpFoundKey(){return JSON.stringify([rpFound,rpAgents().map(function(g){return [g.id,g.name,g.address,g.thumbprint];})]);}
+  // A server paired or removed since the search changes what the table says (rule 684).
+  function rpFoundFollow(){if(rpFound.length&&rpFoundKey()!==rpFoundSig){rpRenderFound();}}
   function rpRenderFound(){
-    var rows=byId('rpFindRows');rows.textContent='';
+    rpFoundSig=rpFoundKey();var rows=byId('rpFindRows');rows.textContent='';
     byId('rpFindTable').classList.toggle('hidden',!rpFound.length);
     rpFound.forEach(function(a){
       var tr=el('tr',''),thumb=String(a.thumbprint||'');
@@ -32055,9 +32075,10 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       var older=a.os!=='linux'&&rpOlder(a.version);
       // The same computer answering with another certificate is still the
       // server this console added; pairing it keeps that entry and its jobs.
-      var same=a.known?null:rpAgents().filter(function(g){return rpSameName(g.name,a.name||'')||rpSameName(g.name,a.host||'')||rpSameName(String(g.address||'').replace(/:[0-9]+$/,''),a.host||'');})[0];
-      tr.appendChild(el('td','',(a.known?'Added as '+a.known:same?'Added as '+(same.name||same.address)+', certificate changed':'Not added')+(older?', out of date (this console is '+((latestState&&latestState.appVersion)||'')+')':'')));
-      var bc=el('td',''),b=el('button','secondary-button',older?'Update agent':(a.known||same)?'Pair again':'Pair');
+      var added=a.known?rpUnAgent(a.known):rpAgents().filter(function(g){return thumb&&rpThumbKey(g.thumbprint)===rpThumbKey(thumb);})[0];
+      var same=added?null:rpAgents().filter(function(g){return rpSameName(g.name,a.name||'')||rpSameName(g.name,a.host||'')||rpSameName(String(g.address||'').replace(/:[0-9]+$/,''),a.host||'');})[0];
+      tr.appendChild(el('td','',(added?'Added as '+(added.name||added.address):same?'Added as '+(same.name||same.address)+', certificate changed':'Not added')+(older?', out of date (this console is '+((latestState&&latestState.appVersion)||'')+')':'')));
+      var bc=el('td',''),b=el('button','secondary-button',older?'Update agent':(added||same)?'Pair again':'Pair');
       b.type='button';b.setAttribute('data-rp-pair',a.host||'');b.setAttribute('data-port',String(a.port||''));b.setAttribute('data-os',a.os||'windows');
       b.title=older?'Signs in to '+(a.host||'the server')+' with the account chosen below and installs this console\'s version. Its port and jobs are kept.':'Signs in to '+(a.host||'the server')+' with the account chosen below and pairs its agent. A current agent is not installed again.';
       if(older){b.setAttribute('data-rp-update','1');}
