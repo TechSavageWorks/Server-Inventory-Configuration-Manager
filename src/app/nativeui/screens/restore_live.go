@@ -3,6 +3,7 @@ package screens
 import (
 	"context"
 	"fmt"
+	"net"
 	"strconv"
 	"strings"
 	"time"
@@ -228,7 +229,7 @@ type rsLive struct {
 
 	pick    map[string]bool
 	pickKey string
-	filled  bool
+	moveKey string
 	busy    bool
 	signKey string
 	logW    *logDrawer
@@ -621,9 +622,15 @@ func (l *rsLive) lookWhyNot() string {
 // lookedAt is rlLookedAt: the list is of the old server typed.
 func (l *rsLive) lookedAt() bool {
 	m := l.move()
-	old := strings.ToLower(strings.TrimSpace(l.old.Value))
-	was := strings.ToLower(m.Old)
-	return m.Discovery != nil && old != "" && (old == was || strings.Split(old, ".")[0] == strings.Split(was, ".")[0])
+	return m.Discovery != nil && rlSameServer(l.old.Value, m.Old)
+}
+
+func rlSameServer(a, b string) bool {
+	a, b = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(a), `\\`)), strings.ToLower(b)
+	if a == b || net.ParseIP(a) != nil || net.ParseIP(b) != nil {
+		return a != "" && a == b
+	}
+	return a != "" && b != "" && (strings.Split(a, ".")[0] == strings.Split(b, ".")[0])
 }
 
 // whyNot is rlWhyNot.
@@ -698,6 +705,50 @@ func (l *rsLive) sync() {
 	}
 }
 
+// showsMove: the fields name the servers of the move there is. A move that has
+// no new server yet leaves the one chosen here alone.
+func (l *rsLive) showsMove() bool {
+	m := l.move()
+	switch {
+	case !rlSameServer(l.old.Value, m.Old):
+		return false
+	case m.NewIsHere:
+		return l.newHere()
+	case m.New != "":
+		return !l.newHere() && rlSameServer(l.newName.Value, m.New)
+	}
+	return true
+}
+
+// fill shows the move there is. Without a stored new server "Another server"
+// is picked with no name, which nothing can be copied or restored to.
+func (l *rsLive) fill() {
+	m := l.move()
+	l.old.SetValue(m.Old)
+	l.here.On, l.other.On = m.NewIsHere, !m.NewIsHere
+	l.newName.SetValue("")
+	if !m.NewIsHere {
+		l.newName.SetValue(m.New)
+	}
+	if m.LimitGB > 0 {
+		l.r.cats["webfiles"].limit.SetValue(strconv.Itoa(m.LimitGB))
+	}
+	// An account the server already holds is never shown as the sign-in, and
+	// one typed for another server is not kept for this one.
+	hold := func(s *installSignIn, name string) {
+		s.current = name == ""
+		s.pass.SetValue("")
+		s.user.SetValue(name)
+		s.apply()
+	}
+	hold(l.oldSign, m.OldUser)
+	if m.NewIsHere {
+		hold(l.newSign, "")
+	} else {
+		hold(l.newSign, m.NewUser)
+	}
+}
+
 // render is renderRestoreLive.
 func (l *rsLive) render() {
 	r := l.r
@@ -712,26 +763,19 @@ func (l *rsLive) render() {
 			l.newSign.apply()
 		}
 	}
-	if !r.touched && (m.Old != "" || (rs != nil && rs.Live)) && !l.filled {
-		l.filled, r.touched, r.live = true, true, true
-		l.old.SetValue(m.Old)
-		if !m.NewIsHere && m.New != "" {
-			l.here.On, l.other.On = false, true
-			l.newName.SetValue(m.New)
+	if !r.touched && (m.Old != "" || (rs != nil && rs.Live)) {
+		r.touched, r.live = true, true
+		if m.Old == "" {
+			l.fill()
 		}
-		if m.LimitGB > 0 {
-			r.cats["webfiles"].limit.SetValue(strconv.Itoa(m.LimitGB))
-		}
-		// An account the server already holds is never shown as the sign-in.
-		if m.OldUser != "" {
-			l.oldSign.current = false
-			l.oldSign.apply()
-			l.oldUser.SetValue(m.OldUser)
-		}
-		if m.NewUser != "" && !m.NewIsHere {
-			l.newSign.current = false
-			l.newSign.apply()
-			l.newUser.SetValue(m.NewUser)
+	}
+	// The servers shown are those of the move there is, also when New migration
+	// or Jobs opened the screen on it: this computer is never the new server
+	// unless it was chosen.
+	if key := m.Old + "|" + m.New + "|" + strconv.FormatBool(m.NewIsHere); key != l.moveKey {
+		l.moveKey = key
+		if m.Old != "" && !l.showsMove() {
+			l.fill()
 		}
 	}
 	l.box.Hidden, l.after.Hidden = !r.live, !r.live

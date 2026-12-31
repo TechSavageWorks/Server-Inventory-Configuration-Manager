@@ -416,6 +416,54 @@ func TestRestoreLiveFillsFromState(t *testing.T) {
 	}
 }
 
+// New migration and Jobs open the screen on a move: its old server is named,
+// and this computer isn't its new server unless someone chose it.
+func TestRestoreOpenedOnAMoveNeverPicksThisComputer(t *testing.T) {
+	r, api, _, q := newRsTest(t, `{"status":"idle"}`, `{"status":"idle"}`)
+	l := r.liveUI
+	r.OpenFrom(true)
+	if !l.newHere() {
+		t.Fatal("the page's own first choice")
+	}
+	found := `,"discoveredAt":"x","discovery":` + rsDiscJSON + `}`
+	api.move = `{"status":"picking","old":"app01.example.com","newIsHere":false` + found
+	r.reload(q)
+	if l.old.Value != "app01.example.com" || l.newHere() || l.newName.Value != "" {
+		t.Fatalf("old %q, this computer %v", l.old.Value, l.newHere())
+	}
+	l.pickCat("iis", true)
+	if l.whyNot() != "Type the new server’s name." || !l.readB.Disabled {
+		t.Fatal("nothing is copied without a new server: " + l.whyNot())
+	}
+	// A choice made here stays while the same move goes on.
+	l.newName.SetValue("app02.example.com")
+	r.reload(q)
+	if l.newHere() || l.newName.Value != "app02.example.com" {
+		t.Fatal("the typed new server was lost")
+	}
+	l.here.OnPick()
+	api.move = `{"status":"picking","old":"app01.example.com","newIsHere":false,"message":"again"` + found
+	r.reload(q)
+	if !l.newHere() {
+		t.Fatal("this computer was chosen")
+	}
+	// The next move brings its own servers, never the last one's.
+	l.oldPass.SetValue("made-up")
+	api.move = `{"status":"picking","old":"app05.example.com","new":"app06.example.com","newIsHere":false` + found
+	r.reload(q)
+	if l.old.Value != "app05.example.com" || l.newHere() || l.newName.Value != "app06.example.com" || l.oldPass.Value != "" {
+		t.Fatalf("old %q new %q here %v", l.old.Value, l.newName.Value, l.newHere())
+	}
+	api.move = `{"status":"ready","old":"app05.example.com","newIsHere":true` + found
+	r.reload(q)
+	if !l.newHere() {
+		t.Fatal("the move is onto this computer")
+	}
+	if rlSameServer("192.0.2.10", "192.0.2.11") || !rlSameServer(`\\APP01`, "app01.example.com") {
+		t.Fatal("two addresses are two servers, a short name is the same one")
+	}
+}
+
 func TestRlItemsFor(t *testing.T) {
 	var d RsDiscovery
 	if err := json.Unmarshal([]byte(rsDiscJSON), &d); err != nil {
