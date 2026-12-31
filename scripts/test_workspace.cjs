@@ -4402,6 +4402,16 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   await f.page.locator('#hbVerifyStop').click();assert.equal(vmwareCalls(f,'hvbuild/verifystop').length,1);
   assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Build Hyper-V hosts: a press is not lost to an answer that redraws the editor, nor to a request that is still answered (rule 674)',async()=>{const f=await fixture(browser);try{
+  const p=f.page;await vmwareConnected(f);await goTool(f,'hvbuild');await p.locator('#hbGuideView').click();await p.locator('#hbModeJoin').click();await p.locator('#hbExistingName').fill('HVCLU01');
+  const asked=()=>vmwareCalls(f,'hvbuild/readexisting').length,box=await p.locator('#hbReadExisting').boundingBox();
+  await p.mouse.move(box.x+box.width/2,box.y+box.height/2);await p.mouse.down();
+  await p.evaluate(()=>{window.hbWas=document.querySelector('#hbReadExisting');document.querySelector('#hbUseVmware').dispatchEvent(new Event('change'));});
+  assert(await p.evaluate(()=>window.hbWas===document.querySelector('#hbReadExisting')),'the button under the pointer stays');
+  await p.mouse.up();for(let i=0;i<50&&!asked();i++){await p.waitForTimeout(100);}assert.equal(asked(),1,'the press counts');
+  await p.waitForFunction(()=>window.hbWas!==document.querySelector('#hbReadExisting'));
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('Build Hyper-V hosts: join an existing cluster, read a node, fill in its choices and keep what the operator changed',async()=>{const f=await fixture(browser);try{
   await vmwareConnected(f);await goTool(f,'hvbuild');await f.page.locator('#hbGuideView').click();await f.page.locator('#hbModeCluster').click();await f.page.locator('#hbUseVmware').check();
   await f.page.locator('#hbModeJoin').click();await f.page.locator('#hbUseVmware').check();await f.page.locator('#hbReuseYes').check();await f.page.locator('#hbExistingName').fill('HVCLU01');

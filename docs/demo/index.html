@@ -15309,7 +15309,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       var why=hbWhyLine(node,'names');if(why){sub.appendChild(why);}box.appendChild(sub);});
     if(any){parent.appendChild(box);}}
   function hbReadNodes(){var go=function(){vmPost('/api/hvbuild/read',{},'hbSaveStatus',function(err){if(!err){vmMarkRunning('hvbuild','hvbuilding','Reading the nodes.');}});};if(hbDirty){hbSave(function(err){if(!err){go();}});}else{go();}}
-  function hbReadExisting(){var name=trimText(hbExistingName);if(!name){hbStatus(hbMode==='join'?'Type the cluster\'s name, or one of its nodes, first.':'Type the Hyper-V host\'s name first.',true);return;}vmPost('/api/hvbuild/readexisting',{name:name,kind:hbMode},'hbSaveStatus',function(err){if(!err){vmMarkRunning('hvbuild','hvbuilding','Reading '+name+'.');}});}
+  // Rule 674: a press while an earlier request is still answered waits for it
+  // instead of doing nothing.
+  function hbReadExisting(waited){if(vmBusy&&(waited||0)<100){if(!waited){hbStatus('Waiting for the last request to finish…',false);}setTimeout(function(){hbReadExisting((waited||0)+1);},200);return;}var name=trimText(hbExistingName);if(!name){hbStatus(hbMode==='join'?'Type the cluster\'s name, or one of its nodes, first.':'Type the Hyper-V host\'s name first.',true);return;}vmPost('/api/hvbuild/readexisting',{name:name,kind:hbMode},'hbSaveStatus',function(err){if(!err){vmMarkRunning('hvbuild','hvbuilding','Reading '+name+'.');}});}
   function hbExistingSummary(read){var box=el('div','hb-card hb-existing');box.id='hbExisting';var t=read.template||{},c=read.cluster;
     var head=el('div','hb-card-head');head.appendChild(el('strong','',c?'Cluster '+c.name:(t.computer||read.readFrom)));head.appendChild(el('span','hb-from','read through '+(read.readFrom||t.computer)+' at '+fmtClock(read.at,{seconds:true})));box.appendChild(head);
     var ul=el('ul','vm-findings hb-facts');
@@ -15455,7 +15457,13 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // clicking a button of the editor: redrawing then would drop that click.
   function hbRenderSoon(){setTimeout(function(){var a=document.activeElement;if(a&&byId('hbEditor').contains(a)&&(a.tagName==='BUTTON'||(a.tagName==='INPUT'&&a.type==='text'))){return;}hbRenderEditor();},0);}
   function hbOff(b,off){b.disabled=!!off;if(off){b.setAttribute('data-hb-off','1');}else{b.removeAttribute('data-hb-off');}return b;}
-  function hbRenderEditor(){byId('hbEditor').removeAttribute('data-stale');hbLiveParts=[];
+  // Rule 674: an answer that arrives between press and release would replace the
+  // button under the pointer, and the click would be lost. It draws right after.
+  var hbPressed=false,hbDrawLater=false;
+  byId('hbEditor').addEventListener('pointerdown',function(){hbPressed=true;},true);
+  window.addEventListener('click',function(){hbPressed=false;},true);
+  ['pointerup','pointercancel','dragend','blur'].forEach(function(t){window.addEventListener(t,function(e){if(!hbPressed||t==='blur'&&e.target!==window){return;}setTimeout(function(){hbPressed=false;if(hbDrawLater){hbDrawLater=false;hbRenderEditor();}},0);},true);});
+  function hbRenderEditor(){if(hbPressed){hbDrawLater=true;return;}byId('hbEditor').removeAttribute('data-stale');hbLiveParts=[];
     var root=byId('hbEditor');
     var prevFbNode=root.getAttribute('data-hb-fb-node')||'',prevFbKey=hbFbKey();
     var prevFbSt=byId('hbFbStatus'),prevFbMsg=(prevFbSt&&prevFbNode===prevFbKey)?prevFbSt.textContent:'',prevFbErr=!!(prevFbSt&&prevFbNode===prevFbKey&&prevFbSt.classList.contains('error'));
