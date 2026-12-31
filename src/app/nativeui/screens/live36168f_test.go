@@ -21,6 +21,13 @@ func TestPlacesAreSavedAsTheWindowCloses(t *testing.T) {
 		t.Fatal("saved without a change:", n)
 	}
 	p.SetShown("migration", map[string]string{"migration": "servers"})
+	// Jobs reads the places as it opens, before that change is saved.
+	if err := p.Load(); err != nil {
+		t.Fatal(err)
+	}
+	if _, tools := p.Shown(); tools["migration"] != "servers" {
+		t.Fatal("reading again undid the screen just opened:", tools)
+	}
 	p.Flush()
 	p.Flush()
 	if n := len(api.posts); n != 1 {

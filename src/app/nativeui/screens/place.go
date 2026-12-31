@@ -32,9 +32,18 @@ type Places struct {
 // NewPlaces makes the store; call Load before reading it.
 func NewPlaces(api API) *Places { return &Places{api: api, m: map[string]json.RawMessage{}} }
 
-// Load reads the saved places. Until it succeeds nothing is saved, so a
-// slow start never overwrites them with empty ones (as placeLoad).
+// Load reads the saved places, once: screens call it as they open, and a
+// second reading would undo what changed since and is not saved yet, such as
+// the screen just opened (migration lab, point 354). Until it succeeds nothing
+// is saved, so a slow start never overwrites them with empty ones (as
+// placeLoad).
 func (p *Places) Load() error {
+	p.mu.Lock()
+	done := p.ok
+	p.mu.Unlock()
+	if done {
+		return nil
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	var out struct {
@@ -44,10 +53,12 @@ func (p *Places) Load() error {
 		return err
 	}
 	p.mu.Lock()
-	if out.Place != nil {
-		p.m = out.Place
+	if !p.ok { // another screen's reading may have come first
+		if out.Place != nil {
+			p.m = out.Place
+		}
+		p.ok, p.panes, p.widths, p.sorts = true, nil, nil, nil
 	}
-	p.ok, p.panes, p.widths, p.sorts = true, nil, nil, nil
 	p.mu.Unlock()
 	return nil
 }
