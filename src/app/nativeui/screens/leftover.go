@@ -36,6 +36,9 @@ type Leftover struct {
 	// Ran is true once this VM was seen on: removing it loses what was
 	// written in it since (rule 647).
 	Ran bool `json:"ran"`
+	// Resumes: the VM was paused when its clean-up began, and is resumed for
+	// the cutover after it (rule 681).
+	Resumes bool `json:"resumes"`
 }
 
 // saidByDown is whether the down box already says that the new VM may be
@@ -406,12 +409,36 @@ func (j *Jobs) leftoverFix(r JobRow, down bool) (string, func()) {
 		return "", nil
 	}
 	if lo.Adoptable {
-		return "Use this VM and finish the cutover", func() { j.askAdopt(r) }
+		return "Use this VM…", func() { j.askAdopt(r) } // short: the box names the whole step
 	}
 	if lo.CanClean {
 		return "Clean up and cut over again", func() { j.askCleanup(r) }
 	}
 	return "", nil
+}
+
+// loResumes is mpLoResumes: a paused VM whose clean-up runs goes on by itself.
+func loResumes(v *PlanVMMore) bool {
+	return v != nil && v.Leftover != nil && v.Leftover.Step != "" && v.Leftover.Resumes
+}
+
+const loResumesWhy = "It carries on by itself for the cutover after the clean-up."
+
+// leftoverNext is the Next step of a VM left over from a cutover: it is
+// settled first, since a normal cutover would only stop at it again (rule 681).
+func (j *Jobs) leftoverNext(r JobRow, v *PlanVMMore) *ui.Task {
+	r.Leftover = v.Leftover
+	switch {
+	case v.Leftover.Step != "":
+		return nil
+	case v.Leftover.Adoptable:
+		return &ui.Task{Text: "Use this VM…", Icon: "cutover", OnClick: func() { j.askAdopt(r) }}
+	case v.Leftover.CanClean:
+		return &ui.Task{Text: "Clean up and cut over…", Icon: "cutover", OnClick: func() { j.askCleanup(r) }}
+	case v.isDown():
+		return nil
+	}
+	return &ui.Task{Text: "Check the host again", Icon: "refresh", OnClick: func() { j.checkLeftover(r) }}
 }
 
 // checkLeftover is mpLoCheck: the host read again, nothing changed.

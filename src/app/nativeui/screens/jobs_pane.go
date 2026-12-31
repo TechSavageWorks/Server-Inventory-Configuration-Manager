@@ -612,12 +612,18 @@ func (j *Jobs) rowTasks(r JobRow, own bool) []paneTask {
 		}
 	}
 	if own {
+		if v != nil && v.Leftover != nil && v.State != "done" && v.State != "cutting" {
+			if t := j.leftoverNext(r, v); t != nil {
+				t.Disabled = j.busy
+				add(group, 10, t).strong = true
+			}
+		}
 		for _, a := range formActions {
 			can := contains(r.Actions, a.act)
 			if v != nil {
 				// A plan VM's own details offer Cut over… once it has a copy
 				// (mpVmBody), also after a rollback.
-				can = a.act == "cutover" && (v.Seeded || v.Method == "offline") && v.State != "done" && v.State != "cutting" && v.State != "testing"
+				can = a.act == "cutover" && (v.Seeded || v.Method == "offline") && v.State != "done" && v.State != "cutting" && v.State != "testing" && v.Leftover == nil
 			}
 			if !can {
 				continue
@@ -673,6 +679,10 @@ func (j *Jobs) rowTasks(r JobRow, own bool) []paneTask {
 			// A plan VM's own details hold these: Clear the missed time beside
 			// its message, and no round while a VM stands in the way.
 			if v != nil && (a.act == "cancelcutover" && (!when(v.CutoverAt) || v.State == "cutting") || a.act == "sync" && v.Leftover != nil) {
+				continue
+			}
+			if a.act == "resume" && loResumes(v) {
+				add(group, order, &ui.Task{Text: a.text, Icon: a.icon, Disabled: true, Tooltip: loResumesWhy})
 				continue
 			}
 			a := a

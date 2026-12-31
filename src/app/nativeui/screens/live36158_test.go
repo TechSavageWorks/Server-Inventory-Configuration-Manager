@@ -55,7 +55,7 @@ func TestConfirmSaysThatItChecksTheHost(t *testing.T) {
 func TestUnfinishedNewVMInItsRow(t *testing.T) {
 	j := NewJobs(&fakeAPI{})
 	r := JobRow{Key: "vm:r1", Kind: "plan", Name: "APP01", State: "failed", Leftover: &Leftover{Adoptable: true, CanClean: true, State: "Off"}}
-	if text, run := j.rowFix(r); text != "Use this VM and finish the cutover" || run == nil {
+	if text, run := j.rowFix(r); text != "Use this VM…" || run == nil {
 		t.Error(text)
 	}
 	r.Leftover = &Leftover{CanClean: true}

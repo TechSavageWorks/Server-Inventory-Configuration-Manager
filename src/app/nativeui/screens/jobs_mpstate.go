@@ -195,6 +195,9 @@ func (j *Jobs) planStateLines(r JobRow) []ui.Widget {
 		if p.Paused {
 			t = "Paused with the whole plan " + planName + " (every VM in it). Resume on this row carries on with this VM only."
 		}
+		if loResumes(v) {
+			t = "It was paused. It carries on by itself for the cutover after the clean-up."
+		}
 		out = append(out, heldLine("", t, nil))
 	}
 	if v.CutoverBlocked != "" {

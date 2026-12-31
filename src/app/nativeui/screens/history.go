@@ -248,7 +248,8 @@ func HistoryMatches(m Migration, q, kind, state string, errOnly bool) bool {
 		return false
 	}
 	if q = strings.ToLower(strings.TrimSpace(q)); q != "" {
-		hay := strings.ToLower(strings.Join([]string{m.Name, m.Source, m.Target, m.PlanName, m.Kind, m.Method, m.State}, " "))
+		said, _ := MhState(m.State)
+		hay := strings.ToLower(strings.Join([]string{m.Name, m.Source, m.Target, m.PlanName, m.Kind, m.Method, m.State, said}, " "))
 		if !strings.Contains(hay, q) {
 			return false
 		}
@@ -457,7 +458,7 @@ func NewHistory(api API) *HistoryView {
 	kind := pageSelect([]ui.Option{{Value: "", Text: "All kinds"}, {Value: "volsync", Text: "Live target"}, {Value: "agent", Text: "Replication agent"}, {Value: "vmplan", Text: "Migration plan"}, {Value: "shares", Text: "Move file shares"}, {Value: "files", Text: "Folder replication"}, {Value: "movevms", Text: "Move VMs"}}, "")
 	kind.OnChange = func(v string) { h.kind = v; h.apply() }
 	kind.Label = "Filter by kind"
-	state := pageSelect([]ui.Option{{Value: "", Text: "All states"}, {Value: "active", Text: "Active"}, {Value: "completed", Text: "Completed"}, {Value: "failed", Text: "Failed"}, {Value: "paused", Text: "Paused"}}, "")
+	state := pageSelect([]ui.Option{{Value: "", Text: "All states"}, {Value: "active", Text: "Active"}, {Value: "completed", Text: "Completed"}, {Value: "failed", Text: "Failed"}, {Value: "paused", Text: "Paused"}, {Value: "rolled-back", Text: "Rolled back"}}, "")
 	state.OnChange = func(v string) { h.st = v; h.apply() }
 	state.Label = "Filter by state"
 	errs := ui.NewCheckbox("Errors only", false, func(on bool) { h.errOnly = on; h.apply() })
