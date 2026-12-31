@@ -141,6 +141,8 @@ func mbSized(m vmMachine, s *mbSize) (vmMachine, *vmDynamicMemory) {
 	dyn := &vmDynamicMemory{MinMB: min + min%2, MaxMB: max + max%2}
 	if own != nil {
 		dyn.Buffer = own.Buffer
+	} else if m.Source == vmSourceHyperV {
+		dyn.Buffer = m.MemoryBuffer
 	}
 	return m, dyn
 }

@@ -150,6 +150,78 @@ func guestRoundSettings(vm, now vmMachine, readErr error, kept guestKeptFile, co
 	return &vm, collected, fmt.Sprintf("%s's network settings could not be read now (%s). The ones from the last read of its host are used.", vm.Name, why)
 }
 
+// guestSameNICs returns before with the MAC address and port each adapter has
+// now, in a new list, without the adapters the VM has no longer, and says in
+// plain words what changed. They are facts of the host, so a VM that is off
+// or doesn't report its settings has them too (rule 682). An adapter is known
+// by its port in Hyper-V, else by its MAC address, else by being the only one
+// left with its name or the only one left at all. One that can't be told
+// apart stays as it was.
+func guestSameNICs(before, now []vmNIC) ([]vmNIC, []string) {
+	out := append([]vmNIC{}, before...)
+	if len(now) == 0 {
+		return out, nil
+	}
+	pair, used := make([]int, len(out)), make([]bool, len(now))
+	for i := range pair {
+		pair[i] = -1
+	}
+	match := func(same func(a, b vmNIC) bool) {
+		for i := range out {
+			found, others := -1, 0
+			for j := range now {
+				if pair[i] < 0 && !used[j] && same(out[i], now[j]) {
+					found = j
+					others++
+				}
+			}
+			for k := range out {
+				if k != i && found >= 0 && pair[k] < 0 && same(out[k], now[found]) {
+					others++
+				}
+			}
+			if others == 1 {
+				pair[i], used[found] = found, true
+			}
+		}
+	}
+	match(func(a, b vmNIC) bool { return a.HostPort != "" && strings.EqualFold(a.HostPort, b.HostPort) })
+	match(func(a, b vmNIC) bool { return guestMACKey(a.MAC) != "" && guestMACKey(a.MAC) == guestMACKey(b.MAC) })
+	match(func(a, b vmNIC) bool { return strings.EqualFold(a.Label, b.Label) })
+	match(func(a, b vmNIC) bool { return true })
+	left := len(now)
+	for _, is := range used {
+		if is {
+			left--
+		}
+	}
+	kept, changes := []vmNIC{}, []string{}
+	for i, nic := range out {
+		name := vmNonEmpty(nic.Label, "an adapter")
+		if pair[i] < 0 {
+			if left == 0 {
+				changes = append(changes, "its adapter "+name+" was removed")
+				continue
+			}
+			kept = append(kept, nic)
+			continue
+		}
+		is := now[pair[i]]
+		if is.HostPort != "" {
+			nic.HostPort = is.HostPort
+		}
+		if key := guestMACKey(is.MAC); key != "" && key != guestMACKey(nic.MAC) {
+			changes = append(changes, "its adapter "+name+" has the MAC address "+is.MAC)
+			nic.MAC, nic.ManualMAC = is.MAC, is.ManualMAC
+			if is.GuestKnown {
+				nic.MACInGuest = is.MACInGuest
+			}
+		}
+		kept = append(kept, nic)
+	}
+	return kept, changes
+}
+
 // guestAddedNICs returns the adapters in now that before does not have, each
 // marked as added. An adapter is known by its port in Hyper-V or its MAC
 // address; one that was only given another MAC address is not a new one, so

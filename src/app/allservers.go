@@ -193,6 +193,7 @@ type asRow struct {
 	Recovery   *replRecovery `json:"recovery,omitempty"`
 	LimitMins  int           `json:"limitMinutes,omitempty"`
 	Overdue    bool          `json:"overdue,omitempty"` // the last whole copy is older than its limit
+	Paused     bool          `json:"paused,omitempty"`  // a plan's VM: it or its plan is paused
 	Wave       int           `json:"wave"`
 	CutoverAt  time.Time     `json:"cutoverAt,omitempty"`
 	Readiness  *asReadiness  `json:"readiness,omitempty"`
@@ -963,7 +964,7 @@ type asLastRound struct {
 // asPlanRow is one VM of a Migration plan.
 func asPlanRow(plan mbPlanView, vm mbVMView, now time.Time) asRow {
 	row := asRow{Key: asKey(asKindPlan, plan.ID, vm.ID), Kind: asKindPlan, Name: vm.Name, Detail: "Plan " + plan.Name, Plan: plan.ID, VM: vm.ID, Tested: !vm.TestedAt.IsZero(),
-		Percent: -1, LagSeconds: -1, Wave: vm.Wave, CutoverAt: vm.CutoverAt, CutOver: vm.CutOver, NextSync: vm.NextSync, LastSync: vm.LastSync, LimitMins: mbSettingsFor(plan.Settings, &vm.mbVM).SyncMinutes}
+		Percent: -1, LagSeconds: -1, Wave: vm.Wave, CutoverAt: vm.CutoverAt, CutOver: vm.CutOver, NextSync: vm.NextSync, LastSync: vm.LastSync, LimitMins: mbSettingsFor(plan.Settings, &vm.mbVM).SyncMinutes, Paused: plan.Paused || vm.Paused}
 	row.Roles, row.RoleWhy, row.Found = vm.Roles, vm.RoleWhy, vm.Found
 	row.Source = vm.Source
 	if row.Source == "" && vmHyperVIDPattern.MatchString(vm.ID) {
@@ -1001,7 +1002,7 @@ func asPlanRow(plan mbPlanView, vm mbVMView, now time.Time) asRow {
 		row.Phase, row.Percent, row.BytesRead, row.BytesTotal = "verify", f.Percent, f.Bytes, f.TotalBytes
 		row.BytesPerSecond, row.SecondsLeft = f.BytesPerSecond, f.SecondsLeft
 	}
-	behind := row.LimitMins > 0 && row.LagSeconds > int64(row.LimitMins)*60*2+600
+	behind := mbSyncLate(plan.Settings, &vm.mbVM, now)
 	switch {
 	case mbRolledBackHeld(&vm.mbVM):
 		row.State, row.Reason, row.UsableAt, row.EarlierPoints = asRolledBack, mbRollbackText(vm.RolledBack), time.Time{}, 0
@@ -1649,6 +1650,13 @@ func asSyncMissed(plan mbPlanView, vm mbVMView, now time.Time) bool {
 		last = vm.LastSync
 	}
 	return vm.SyncNow || now.Sub(last) > time.Duration(plan.Settings.SyncMinutes)*time.Minute+3*time.Minute
+}
+
+// mbSyncLate says whether a VM's newest whole copy is older than twice its
+// sync interval, and ten minutes.
+func mbSyncLate(settings mbSettings, vm *mbVM, now time.Time) bool {
+	minutes := mbSettingsFor(settings, vm).SyncMinutes
+	return minutes > 0 && vm.Seeded && !vm.LastSync.IsZero() && int64(now.Sub(vm.LastSync).Seconds()) > int64(minutes)*60*2+600
 }
 
 // asSyncText words a plan's answer to Sync now for one row.

@@ -1040,6 +1040,29 @@ func TestAnOldPlansHyperVVMNamesItsPlatform(t *testing.T) {
 	}
 }
 
+// Behind in the row and In sync in its steps can't both be true (fault 351).
+func TestALateCopyIsLateEverywhere(t *testing.T) {
+	now, own := time.Now(), 240
+	settings := mbSettings{SyncMinutes: 60}
+	for _, c := range []struct {
+		vm   mbVM
+		late bool
+	}{
+		{mbVM{State: mbReady, Seeded: true, LastSync: now.Add(-8 * time.Hour)}, true},
+		{mbVM{State: mbReady, Seeded: true, LastSync: now.Add(-2 * time.Hour)}, false},
+		{mbVM{State: mbReady, Seeded: true, LastSync: now.Add(-8 * time.Hour), Overrides: &mbOverrides{SyncMinutes: &own}}, false},
+		{mbVM{State: mbWaiting}, false},
+	} {
+		if got := mbSyncLate(settings, &c.vm, now); got != c.late {
+			t.Errorf("%+v: late %v", c.vm, got)
+		}
+		row := asPlanRow(mbPlanView{Settings: settings, Paused: true}, mbVMView{mbVM: c.vm}, now)
+		if row.Overdue && !c.late || !row.Paused {
+			t.Errorf("row: %+v", row)
+		}
+	}
+}
+
 // A cutover refused before it touched anything is not told as a failed one.
 func TestAllServersTellsARefusedCutoverApart(t *testing.T) {
 	now := time.Now()

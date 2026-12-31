@@ -9817,6 +9817,12 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await has('Its copies still hold what the new VM wrote');assert.equal(await f.page.locator('[data-mp-test]').count(),0,'no test of the new VM\'s own writes');
   assert(!/In sync/.test(await pane.locator('.mp-chip').first().textContent()),await pane.textContent());
   assert.equal(await f.page.locator('.mp-chip.good',{hasText:'Waits for its sync'}).count(),0,'not green while it waits');
+  // A copy that is late is never called in sync (rule 682).
+  vm.rolledBack=undefined;vm.late=true;vm.lastSync=ago(510);await has('Next: sync now, then test it and cut over.');assert.equal(await pane.locator('.vm-track-step.warn',{hasText:'In sync'}).count()>0,true);
+  vm.paused=true;await has('Nothing is copied while this VM is paused. Next: Resume.');
+  Object.assign(vm,{state:'failed',error:'The cutover did not start and nothing was changed: HV02 has 3.0 GB of memory available.'});await has('then cut over again. Nothing is copied while this VM is paused.');
+  assert(!(await pane.textContent()).includes('The copy carries on by itself'));
+  Object.assign(vm,{state:'ready',error:'',paused:false,late:false,rolledBack:{at:ago(30),again:ago(5)}});
   vm.lastSync=ago(1);await has('test it, then cut over');assert.equal(await f.page.locator('[data-mp-test="vm-a"]').count(),1,'tested as before once it was synced');
   vm.leftover={found:ago(1),id:'n-1',name:'APP01',host:'HV02',state:'Off',ours:true,canClean:true,adoptable:true,why:'The new VM APP01 is still on HV02.'};
   await f.page.waitForSelector('#asPane [data-lo-clean]',{timeout:15000});

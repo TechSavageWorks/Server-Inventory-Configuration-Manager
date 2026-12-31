@@ -12483,7 +12483,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function planTrack(v,plan){
     var fx=fixupStateOf(v.name),done=v.state==='done',failed=v.state==='failed',fixOn=!plan||!plan.settings||plan.settings.fixUp!==false;
     // A refused cutover changed nothing: the copy is as good as before (rule 593).
-    var refused=failed&&v.seeded&&cutNotStarted(v.error),stopped=failed&&v.seeded&&mpCutStopped(v);
+    var held=v.paused?'this VM':plan&&plan.paused?'the plan':'',refused=failed&&v.seeded&&cutNotStarted(v.error),stopped=failed&&v.seeded&&mpCutStopped(v);
     var st=[v.seeded?'done':(failed?'failed':(v.state==='copying'||v.live?'current':'todo')),
       done||v.state==='cutting'?'done':(v.seeded?(refused||stopped?'done':failed?'failed':'current'):'todo'),
       mpTime(v.testedAt)?'done':(v.state==='testing'?(mpTestOff(v)?'failed':'current'):(done?'skip':'todo')),
@@ -12495,7 +12495,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(v.down&&v.state!=='cutting'&&v.state!=='copying'&&!done){var dOff=v.down.state==='off';if(v.seeded){st[1]='done';}st[3]=dOff?'failed':'warn';var dNew=v.down.step?'':v.down['new'];if(dNew==='runs'||dNew==='unknown'){st[3]='warn';return statusTrack(st,dNew==='runs'?'Next: finish the cutover with the new VM, which runs.':'Next: find out whether the new VM runs.',mpDownHint(v.down).text);}return statusTrack(st,v.down.step?'Starting the old VM.':dOff?'Next: finish the cutover, or start the old VM. Neither happens by itself.':'Next: find out whether the old VM is off.',v.down.step?'Starting the old VM':dOff?'Server is off':'Server may be off');}
     // Nothing is copied, tested or cut over beside a VM of the same name (rule 668).
     if(v.leftover&&!v.leftover.step&&!done&&v.state!=='cutting'&&v.state!=='copying'){if(v.seeded){st[1]='warn';}st[3]=failed&&v.seeded?'failed':'todo';next='Nothing is copied while a VM named '+v.name+' is on the Hyper-V host. Next: settle that below.';short='A VM is in the way';}
-    else if(refused){next='Next: see the reason below, then cut over again. The copy carries on by itself.';short='Cutover did not start';}
+    else if(refused){next='Next: see the reason below, then cut over again. '+(held?'Nothing is copied while '+held+' is paused.':'The copy carries on by itself.');short='Cutover did not start';}
     else if(stopped){next='Next: see the reason below, sync now, then cut over again.';short='Cutover stopped';}
     else if(failed&&(v.paused||plan&&plan.paused)){next='Next: fix the cause, then Resume. Nothing is copied while '+(v.paused?'this VM':'the plan')+' is paused.';short='Paused';}
     else if(failed){next=v.seeded?'Next: it copies again by itself; fix the cause if it keeps failing.':'Next: it retries by itself; fix the cause if it keeps failing.';short='Retrying';}
@@ -12504,7 +12504,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     else if(v.state==='ready'&&plan&&plan.blocked){st[1]='warn';next='Not copying now, and it can\'t cut over: '+plan.blocked;short='Not copying';}
     else if(v.state==='ready'&&mpAwaitsSync(v)&&!mpTime(v.cutoverAt)){st[1]='warn';next='Its copies still hold what the new VM wrote. Next: its first sync after Migrate again, then test it.';short='Waits for its sync';}
     else if(v.state==='ready'&&mpTime(v.cutoverAt)&&(v.paused||plan&&plan.paused)){st[1]='warn';next='The cutover at '+mpTime(v.cutoverAt)+' does not start while '+(v.paused?'this VM':'the plan')+' is paused. Next: Resume.';short='Cutover waits: paused';}
-    else if(v.state==='ready'){next=mpTime(v.cutoverAt)?'Next: cutover '+mpTime(v.cutoverAt)+'.':(mpTime(v.testedAt)?'Next: cut over when you are ready.':'Next: test it, then cut over.');short=mpTime(v.cutoverAt)?'Cutover '+mpTime(v.cutoverAt):(mpTime(v.testedAt)?'Ready to cut over':'Test, then cut over');}
+    else if(v.state==='ready'&&v.late&&!mpTime(v.cutoverAt)){st[1]='warn';next='Its newest copy is '+mpDuration((Date.now()-Date.parse(v.lastSync))/1000)+' old. '+(held?'Nothing is copied while '+held+' is paused. Next: Resume.':'Next: sync now, then '+(mpTime(v.testedAt)?'':'test it and ')+'cut over.');short='Behind';}
+    else if(v.state==='ready'){if(v.late){st[1]='warn';}next=mpTime(v.cutoverAt)?'Next: cutover '+mpTime(v.cutoverAt)+'.':(mpTime(v.testedAt)?'Next: cut over when you are ready.':'Next: test it, then cut over.');short=mpTime(v.cutoverAt)?'Cutover '+mpTime(v.cutoverAt):(mpTime(v.testedAt)?'Ready to cut over':'Test, then cut over');}
     else if(mpTestEnding(v)){next='Removing the test VM and its test disks. Syncs resume by themselves afterwards.';short='Removing the test VM';}
     else if(mpTestOff(v)){next='The test VM did not start. Next: see the reason below, then End test and test again.';short='Test VM did not start';}
     else if(v.state==='testing'&&!v.test){next='Making the test VM from the copy.';short='Starting the test VM';}
@@ -12520,7 +12521,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   }
   // The same track for a row of All jobs and servers.
   function rowTrack(r){
-    var m={seeding:['current'],behind:['done','current'],insync:['done','current'],syncing:['done','current'],paused:[r.lagSeconds>=0?'done':'current'],testing:['done','done','current'],cuttingover:['done','done',r.tested?'done':'skip','current'],cutover:['done','done',r.tested?'done':'skip','done',fixupStage(r.name)],rolledback:['done','done',r.tested?'done':'skip',asHalfRow(r)?'failed':'warn'],failed:[r.lagSeconds>=0?'done':'failed',r.lagSeconds>=0?'failed':'todo']}[r.state];
+    var m={seeding:['current'],behind:['done','warn'],insync:['done','current'],syncing:['done','current'],paused:[r.lagSeconds>=0?'done':'current'],testing:['done','done','current'],cuttingover:['done','done',r.tested?'done':'skip','current'],cutover:['done','done',r.tested?'done':'skip','done',fixupStage(r.name)],rolledback:['done','done',r.tested?'done':'skip',asHalfRow(r)?'failed':'warn'],failed:[r.lagSeconds>=0?'done':'failed',r.lagSeconds>=0?'failed':'todo']}[r.state];
     if(asBackOpen(r)){m=m.slice(0,3).concat(['failed','todo']);}
     if(r.state==='failed'&&r.kind==='plan'&&(r.seeded||r.lagSeconds>=0)&&(cutNotStarted(r.reason)||r.stateText==='Cutover stopped')){m=['done','done','todo','failed'];}
     if(!m){return null;}m=m.slice();if(r.tested&&m.length>=2&&m[2]!=='current'&&m[2]!=='done'){m[2]='done';}
@@ -37152,7 +37153,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(asHalfRow(r)){return rbRunsNow(r.name)?{text:'Rolling back',tone:'warn'}:{text:'Both VMs are off',tone:'bad'};}
     if(r.state==='cutover'&&rbUnsure(rbFor(r.name))){return {text:'Server may be down',tone:'bad'};}
     if(r.rolledBack&&r.kind==='plan'){return rbOldHint(r.rolledBack);}
-    if(r.placement&&r.kind==='plan'&&!r.placement.chosen){return {text:'No host has room',tone:'bad'};}
+    if(r.placement&&r.kind==='plan'&&!r.placement.chosen){return {text:'No host has room'+(r.paused?', paused':''),tone:'bad'};}
     if(r.down&&r.kind==='plan'){return mpDownHint(r.down);}
     if(r.leftover&&r.kind==='plan'){return {text:'A VM is in the way',tone:'bad'};}
     if(r.cutoverBlocked){return {text:'Cutover overdue',tone:'warn'};}
@@ -44271,7 +44272,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(mpBackOpen(v)){return {text:'Server may be down',tone:'bad'};}
     if(mpRolledBack(v)){var rsc=v.rolledBack&&v.rolledBack.sourceCheck;if(rsc&&!rsc.running&&vmArr(rsc.blocks).length){return {text:'Rolled back, old server checks failed',tone:'bad'};}return rbOldHint(v.rolledBack);}
     if(mpDown(v)){return mpDownHint(v.down);}
-    if(mpNoRoom(v)){return {text:'No host has room',tone:'bad'};}
+    if(mpNoRoom(v)){return {text:'No host has room'+(pp.paused||v.paused?', paused':''),tone:'bad'};}
     if(v.leftover&&v.state!=='done'){return {text:'A VM is in the way',tone:'bad'};}
     if(v.state==='failed'&&v.error){return {text:(cutNotStarted(v.error)?'Cutover did not start':v.cutoverWhy?'Cutover stopped':mpCutFailed(v)?'Cutover failed':'Failed')+(pp.paused||v.paused?', paused':''),title:cutNotStarted(v.error)||v.cutoverWhy?v.error:'',tone:'bad'};}
     if(v.cutoverBlocked){return {text:'Cutover overdue',tone:'warn'};}
@@ -44473,6 +44474,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var unseeded=vms.filter(function(v){return !v.seeded;}),failed=vms.filter(function(v){return v.state==='failed';}),testing=vms.filter(function(v){return v.state==='testing'||v.test;}),cutting=vms.filter(function(v){return v.state==='cutting';});
     if(unseeded.length){add('block',vmPlural(unseeded.length,'VM')+' still on the first copy: '+names(unseeded)+'.');}else{add('ok','Every VM has a whole copy.');}
     if(failed.length){add('block',vmPlural(failed.length,'VM')+' failed: '+names(failed)+'. Read the message in the list.');}
+    var still=vms.filter(function(v){return (p.paused||v.paused)&&v.state!=='done'&&v.state!=='cutting';});
+    if(still.length){add('warn',(p.paused?'The plan is paused':vmPlural(still.length,'VM')+' paused: '+names(still))+'. Nothing is copied and no scheduled cutover starts until you press Resume.');}
     if(testing.length){add('block',vmPlural(testing.length,'VM')+' with a test VM running: '+names(testing)+'. End the test first.');}
     if(cutting.length){add('info',vmPlural(cutting.length,'VM')+' cutting over now.');}
     var limit=Math.max(2*(p.settings.syncMinutes||60),30)*60000,now=Date.now();
