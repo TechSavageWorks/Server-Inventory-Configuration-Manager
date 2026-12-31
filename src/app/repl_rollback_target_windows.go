@@ -108,6 +108,12 @@ func (a *application) lmCleanTarget(job string) string {
 // started as the moved server since (rule 445).
 var lcPreparedHere sync.Map
 
+// lcUptime is how long this Windows has run.
+var lcUptime = func() time.Duration {
+	ms, _, _ := permGetTickCount64.Call()
+	return time.Duration(ms) * time.Millisecond
+}
+
 // lcNeverStarted says whether this computer is known not to have started as
 // the moved server of the job's last cutover. What it does not know counts as
 // started: a person can restart a prepared computer by hand.
@@ -122,6 +128,13 @@ func (a *application) lcNeverStarted(job string) bool {
 		return false
 	}
 	if _, here := lcPreparedHere.Load(job); here {
+		return true
+	}
+	// An application that was closed and opened again knows it from Windows,
+	// which runs since before this computer was prepared (rule 673).
+	now, up := time.Now(), lcUptime()
+	if files != nil && files.Job == job && !files.Removed && lcSameStart(files.PreparedAt, now, up) ||
+		disk != nil && disk.Job == job && !disk.Removed && lcSameStart(disk.PreparedAt, now, up) {
 		return true
 	}
 	// Never prepared at all.
@@ -185,6 +198,28 @@ func (a *application) lcDisarmKept(job string) {
 	}
 }
 
+// lcArmKept is the way back: this computer's next start is the moved server
+// again. It is saved only when Windows took it.
+func (a *application) lcArmKept(job string) error {
+	lcCleanMu.Lock()
+	defer lcCleanMu.Unlock()
+	if r := a.sfLoadRecord(); sfReady(r) && r.Job == job && r.Disarmed {
+		if m := lcArmAgain(r.Entry, &r.Disarmed); m != nil {
+			return errors.New(m.Text())
+		}
+		if err := a.sfSaveRecord(*r); err != nil {
+			return err
+		}
+	}
+	if r := a.bhLoadRecord(); r != nil && r.Job == job && !r.Removed && r.Disarmed {
+		if m := lcArmAgain(r.Entry, &r.Disarmed); m != nil {
+			return errors.New(m.Text())
+		}
+		return a.bhSaveRecord(*r)
+	}
+	return nil
+}
+
 // lcArmed says whether this computer's next start would be the moved server
 // of the job.
 func (a *application) lcArmed(job string) bool {
@@ -210,6 +245,7 @@ func (a *application) lcViewNow() *lcView {
 	v := a.livecut.View()
 	if v != nil {
 		v.NeverStarted, v.Armed = a.lcNeverStarted(v.Job), a.lcArmed(v.Job)
+		v.Disarmed = !v.Armed && a.lcPreparedFor(v.Job)
 	}
 	return v
 }

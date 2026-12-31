@@ -205,8 +205,15 @@ func TestARollbackBeforeTheRestartKeepsTheDriveMarks(t *testing.T) {
 		a.livecut.mu.Unlock()
 	}
 	set()
+	uptime := lcUptime
+	defer func() { lcUptime = uptime }()
+	lcUptime = func() time.Duration { return time.Hour }
+	if v := a.lcViewNow(); !v.NeverStarted || !v.Armed {
+		t.Fatal("prepared by an earlier run of the application, and Windows has not restarted since:", v)
+	}
+	lcUptime = func() time.Duration { return 30 * time.Second }
 	if a.lcNeverStarted("j") {
-		t.Fatal("prepared by an earlier run of the application: a restart since then is possible")
+		t.Fatal("Windows started since it was prepared")
 	}
 	if a.vsRanAsMoved("j").IsZero() {
 		t.Fatal("what is not known counts as started")
@@ -280,11 +287,29 @@ func TestAStoppedCutoverSetsTheNextStartBack(t *testing.T) {
 		t.Fatalf("the preparation stays, the next start does not: %+v", v)
 	}
 	a.lcDisarmKept("j")
+	// Rule 672: a continued cutover without a restart step sets it again
+	// when it uses the preparation, and never says so when Windows refused.
+	fails = errors.New("refused")
+	ops := &lcWindowsOps{a: a, job: "j", plan: &vsPlan{Job: "j"}}
+	if err := ops.Rearm(); err == nil || a.lcViewNow().Armed || !a.lcViewNow().Disarmed {
+		t.Fatal("refused, but it counts as set:", err)
+	}
+	fails = nil
+	ops.plan.Restart = true
+	if err := ops.Rearm(); err != nil || a.lcViewNow().Armed {
+		t.Fatal("the restart step does it itself:", err)
+	}
+	ops.plan.Restart = false
+	if err := ops.Rearm(); err != nil || !a.lcViewNow().Armed || a.lcViewNow().Disarmed {
+		t.Fatal("not set again:", err)
+	}
+	a.lcDisarmKept("j")
+	calls = []bool{false}
 	rec := a.bhLoadRecord()
-	if m := lcArmAgain(rec.Entry, &rec.Disarmed); m != nil || rec.Disarmed || len(calls) != 3 || calls[0] || calls[1] || !calls[2] {
+	if m := lcArmAgain(rec.Entry, &rec.Disarmed); m != nil || rec.Disarmed || len(calls) != 2 || !calls[1] {
 		t.Fatal(m, calls)
 	}
-	if m := lcArmAgain(rec.Entry, &rec.Disarmed); m != nil || len(calls) != 3 {
+	if m := lcArmAgain(rec.Entry, &rec.Disarmed); m != nil || len(calls) != 2 {
 		t.Fatal("armed once")
 	}
 	if _, m := a.lcAction(lcActionRequest{Action: lcActStop, Agent: "a", Job: "j"}); m == nil {

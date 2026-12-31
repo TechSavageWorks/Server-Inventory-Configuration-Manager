@@ -1527,6 +1527,7 @@ func (a *application) volSyncSchedulerCtx(stopCtx context.Context) {
 			}
 		}
 		a.vsRebindToJob()
+		go a.lcWatchOld()
 		go a.vsHalfLook() // also while paused or without the old server
 		check, err := a.vsCheckCopyJob(stopCtx)
 		if err != nil {

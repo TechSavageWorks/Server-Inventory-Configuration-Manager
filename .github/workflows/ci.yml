@@ -324,6 +324,18 @@ jobs:
       - name: Validate source
         shell: powershell
         run: .\scripts\Test-Source.ps1
+      # The copies that releases on main signed. Read only: nothing is signed.
+      - name: Read the scripts signed by earlier releases
+        uses: actions/cache/restore@v4
+        with:
+          path: build/signed-scripts
+          key: signed-scripts-none
+          restore-keys: signed-scripts-
+      - name: Reuse signed files without the signing service
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .\scripts\Test-SignedScriptReuse.ps1 -KeptCopies .\build\signed-scripts -Published
       - name: Simulate Storage Replica, SQL and Exchange using in-memory commands
         shell: powershell
         run: .\scripts\Test-NativeReplication.ps1

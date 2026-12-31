@@ -444,7 +444,7 @@ func (a *application) handleReplReadiness(response http.ResponseWriter, request 
 			return
 		}
 		if a.ahCutoverHere(view.Spec.ID) {
-			a.replFail(response, http.StatusConflict, "A cutover of "+view.Spec.Name+" is running or waiting, so nothing more is checked ahead of it. Continue or roll back the cutover first.")
+			a.replFail(response, http.StatusConflict, "A cutover of "+view.Spec.Name+" runs or stopped part way, so nothing more is checked ahead of it. Continue the cutover or roll it back first.")
 			return
 		}
 		if input.Action == "refreshpass" {

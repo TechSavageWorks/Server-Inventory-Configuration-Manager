@@ -51,7 +51,7 @@ func vsSelectChanges(changes []vsChange, system bool) (vsSelection, error) {
 		if !vsJournalPath(c.Path) {
 			return s, errVSJournal
 		}
-		skip := false
+		skip := vsNTFSOwn(c.Path)
 		for _, name := range strings.Split(c.Path, "\\") {
 			switch strings.ToLower(name) {
 			case "$recycle.bin", "system volume information":

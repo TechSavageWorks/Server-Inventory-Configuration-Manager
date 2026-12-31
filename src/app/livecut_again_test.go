@@ -92,7 +92,7 @@ func TestACutoverWhoseOldServerCameBackAsksBeforeItCarriesOn(t *testing.T) {
 	if v.Running || v.Paused != nil || v.Done || !strings.Contains(v.Error, "started again") || lcShutdownSeen(v, "a1", "j1") {
 		t.Fatalf("%+v", v)
 	}
-	r.cameBack(now)
+	r.cameBack(now, false)
 	var again lcRunner
 	again.Attach(file, now)
 	v = again.View()
@@ -102,7 +102,7 @@ func TestACutoverWhoseOldServerCameBackAsksBeforeItCarriesOn(t *testing.T) {
 	if _, why := lcCarriedState(v, "a1", "j1", replStateCutDone, time.Time{}, true); !strings.Contains(why, "started again after its last copy") {
 		t.Fatal("it runs, so nothing may carry on:", why)
 	}
-	if _, why := lcCarriedState(v, "a1", "j1", "", time.Time{}, false); !strings.HasPrefix(why, lcOffUnsure) || !strings.Contains(why, "had started again") {
+	if _, why := lcCarriedState(v, "a1", "j1", "", time.Time{}, false); !strings.HasPrefix(why, lcOffStarted) {
 		t.Fatal("off again, but it may have been used:", why)
 	}
 	if _, why := lcCarriedState(v, "a1", "j1", "", time.Time{}, true); why != "" {
@@ -300,6 +300,28 @@ func TestAPersonStopsTheCutoverBeforeTheRestart(t *testing.T) {
 			t.Fatal("it cannot be continued:", err)
 		}
 	}
+	// Rule 676: with the restart left to a person, Prepare is the last part.
+	// A stop confirmed during it never ends as finished.
+	for _, back := range []bool{false, true} {
+		plan := lcTestPlan()
+		plan.Restart = false
+		var r lcRunner
+		_ = r.Begin("a1", "j1", plan, now)
+		f := &lcHoldFake{r: &r, at: "prepare", back: back}
+		var said []string
+		r.Run(f, func(s string) { said = append(said, s) }, clock)
+		v := r.View()
+		last := v.Steps[len(v.Steps)-1]
+		if !f.held || v.Running || v.Done || r.RolledBackNow() != back || last.State != "failed" || last.Detail != r.StopWhy().Error() || lcWaitsForRestart(v) {
+			t.Fatalf("stopped in the last part (roll back %v): %+v", back, v)
+		}
+		if strings.Contains(strings.Join(said, "\n"), lcFinishedText(v.Steps)) {
+			t.Fatalf("the log says it finished: %q", said)
+		}
+		if r.Hold("j1", now) {
+			t.Fatal("a stop after the end was confirmed")
+		}
+	}
 	var r lcRunner
 	_ = r.Begin("a1", "j1", lcTestPlan(), now)
 	f := &lcHoldFake{r: &r, at: "restart"}
@@ -320,12 +342,15 @@ type lcHoldFake struct {
 	r    *lcRunner
 	at   string
 	held bool
+	back bool // the move is rolled back instead
 }
 
 func (f *lcHoldFake) step(name string) error {
 	f.calls = append(f.calls, name)
 	if name == f.at {
-		f.held = f.r.Hold("j1", time.Now())
+		if f.held = f.r.Hold("j1", time.Now()); f.back {
+			f.held = f.r.StopFor("j1")
+		}
 	}
 	return nil
 }
@@ -382,5 +407,167 @@ func TestACutoverWaitsForARunningCopy(t *testing.T) {
 	}
 	if err := lcTakeWhenFree(func() bool { return false }, never, wait, clock); err == nil {
 		t.Fatal("the wait has an end")
+	}
+}
+
+// lcArmFake is a target whose preparation a stopped cutover had set back.
+type lcArmFake struct {
+	lcFake
+	refuse bool
+	armed  int
+}
+
+func (f *lcArmFake) Rearm() error {
+	if f.refuse {
+		return errors.New("Windows did not take the moved server as its next start")
+	}
+	f.armed++
+	return nil
+}
+
+// Rule 672, fault 333: a cutover that is continued without a restart step
+// must set the target's next start again, or it did not finish. And an old
+// server that was seen started again never carries on without a clear word.
+func TestAContinuedCutoverArmsWhatWasPrepared(t *testing.T) {
+	now := time.Date(2026, 12, 30, 18, 0, 0, 0, time.UTC)
+	plan := lcTestPlan()
+	plan.Restart = false
+	stopped := func() *lcRunner {
+		r := &lcRunner{}
+		if err := r.Begin("a1", "j1", plan, now); err != nil {
+			t.Fatal(err)
+		}
+		r.Run(&lcFake{fail: "prepare"}, func(string) {}, func() time.Time { return now })
+		return r
+	}
+	for _, refuse := range []bool{false, true} {
+		r := stopped()
+		if err := r.Begin("a1", "j1", plan, now); err != nil {
+			t.Fatal(err)
+		}
+		f := &lcArmFake{lcFake: lcFake{cutDone: true, drivesDone: true, prepared: true}, refuse: refuse}
+		r.Run(f, func(string) {}, func() time.Time { return now })
+		if v := r.View(); v.Done == refuse || (v.Error != "") != refuse || !refuse && f.armed != 1 {
+			t.Fatalf("refused %v: %+v, armed %d", refuse, v, f.armed)
+		}
+	}
+
+	r := stopped()
+	r.cameBack(now, true)
+	_, why := lcCarriedState(r.View(), "a1", "j1", "", time.Time{}, false)
+	if !strings.HasPrefix(why, lcOffStarted) || !strings.Contains(why, "Roll back the move") {
+		t.Fatal(why)
+	}
+	if err := r.Begin("a1", "j1", plan, now); err != nil {
+		t.Fatal(err)
+	}
+	if r.View().StartedAgain.IsZero() {
+		t.Fatal("a second Continue forgot that it had started again")
+	}
+	r.view.Running = false
+	if !r.rolledBack("", "j1", now) || r.Begin("a1", "j1", plan, now) != nil || !r.View().StartedAgain.IsZero() {
+		t.Fatal("a new cutover after the roll back starts clean")
+	}
+}
+
+// Rule 673, fault 338: once a cutover confirmed the old server off, any
+// answer before the restart stops it at once, also without a word from its
+// agent. Waiting for it to go off again lost what was saved in between.
+func TestAnAnswerAfterConfirmedOffStopsAtOnce(t *testing.T) {
+	at := time.Date(2026, 12, 30, 23, 16, 58, 0, time.UTC)
+	watch := func(off bool, known bool) (time.Duration, *lcStillOn) {
+		begun := at
+		_, still := lcWaitOffWatch(lcOffWatch{Window: lcOffWait, Every: lcOffEvery, Off: off, Now: func() time.Time { return at }, Sleep: func(d time.Duration) { at = at.Add(d) },
+			Restarted: func(string) (bool, bool) { return false, known },
+			Probe: func() string {
+				if at.Sub(begun) < 78*time.Second {
+					return "file sharing on 192.0.2.10"
+				}
+				return ""
+			}})
+		return at.Sub(begun), still
+	}
+	took, still := watch(true, false)
+	if still == nil || !still.Back || !still.WasOff || took != 0 || !strings.Contains(still.Error(), "answers again (file sharing on 192.0.2.10) after it had been off") || !strings.Contains(still.Error(), "Roll back the move") {
+		t.Fatalf("%s %+v", took, still)
+	}
+	// Its agent says it is still the Windows that shuts down.
+	if _, still = watch(true, true); still != nil {
+		t.Fatal(still)
+	}
+	if _, still = watch(false, false); still != nil {
+		t.Fatal("one that was never off is waited for:", still)
+	}
+	v := &lcView{Agent: "a1", Job: "j1", Steps: []lcStep{{ID: "shutdown", State: "done", Detail: "Confirmed off: nothing answered"}}}
+	if !lcSureOff(v, "a1", "j1") || lcSureOff(v, "a1", "j2") {
+		t.Fatal("it was confirmed off")
+	}
+	if v.CameBack = at; lcSureOff(v, "a1", "j1") {
+		t.Fatal("one that came back may be shutting down again")
+	}
+}
+
+// Rule 673: an old server that is seen on while the target waits for a
+// person's restart ends that wait, and a Continue asks what is lost.
+func TestAnOldServerSeenWhileTheTargetWaitsEndsTheWait(t *testing.T) {
+	now := time.Date(2026, 12, 30, 23, 16, 30, 0, time.UTC)
+	file := filepath.Join(t.TempDir(), "livecut.json")
+	plan := lcTestPlan()
+	plan.Restart = false
+	r := &lcRunner{}
+	r.Attach(file, now)
+	if err := r.Begin("a1", "j1", plan, now); err != nil {
+		t.Fatal(err)
+	}
+	if r.OldOnAgain("a1", "j1", "RPC on 192.0.2.10", now) {
+		t.Fatal("it still runs")
+	}
+	r.Run(&lcFake{}, func(string) {}, func() time.Time { return now })
+	if !lcWaitsForRestart(r.View()) || r.OldOnAgain("a1", "other", "RPC", now) || !r.OldOnAgain("a1", "j1", "RPC on 192.0.2.10", now) {
+		t.Fatalf("%+v", r.View())
+	}
+	again := &lcRunner{}
+	again.Attach(file, now)
+	for _, r := range []*lcRunner{r, again} {
+		v := r.View()
+		if v.Done || v.Running || v.StartedAgain.IsZero() || lcWaitsForRestart(v) || r.AddRestart("a1", "j1") == nil || !strings.Contains(v.Error, "Roll back the move") {
+			t.Fatalf("%+v", v)
+		}
+		if _, why := lcCarriedState(v, "a1", "j1", "", time.Time{}, false); !strings.HasPrefix(why, lcOffStarted) {
+			t.Fatal(why)
+		}
+	}
+}
+
+// A cutover that 3.6.166 stopped for an old server that started again has
+// only CameBack and the reason; after an update it still leads to the roll
+// back.
+func TestAnOlderRecordKnowsThatTheOldServerStartedAgain(t *testing.T) {
+	now := time.Date(2026, 12, 31, 0, 12, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		why  string
+		want bool
+	}{{lcBackText(true, "RPC on 192.0.2.10"), true}, {lcBackText(false, "RPC on 192.0.2.10"), false}} {
+		file := filepath.Join(t.TempDir(), "livecut.json")
+		old := &lcRunner{file: file, view: &lcView{Agent: "a1", Job: "j1", Error: tc.why, CameBack: now, Steps: []lcStep{{ID: "shutdown", State: "done"}, {ID: "prepare", State: "done"}, {ID: "restart", State: "failed"}}}}
+		old.saveLocked()
+		r := &lcRunner{}
+		r.Attach(file, now)
+		if got := !r.View().StartedAgain.IsZero(); got != tc.want {
+			t.Fatalf("%q: %v", tc.why, got)
+		}
+	}
+}
+
+func TestAWindowsThatRanBeforeThePreparationNeverStartedAsTheMovedServer(t *testing.T) {
+	now := time.Date(2026, 12, 31, 8, 0, 0, 0, time.UTC)
+	prepared := now.Add(-8 * time.Hour)
+	for up, want := range map[time.Duration]bool{0: false, 7 * time.Hour: false, 8*time.Hour + time.Minute: false, 9 * time.Hour: true} {
+		if got := lcSameStart(prepared, now, up); got != want {
+			t.Fatal(up, got)
+		}
+	}
+	if lcSameStart(time.Time{}, now, time.Hour) || lcSameStart(now.Add(time.Hour), now, time.Hour) {
+		t.Fatal("without a time it is not known")
 	}
 }

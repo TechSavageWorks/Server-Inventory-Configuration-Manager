@@ -13,13 +13,25 @@ wrapper are not signed because their exact bytes are the protected baseline.
 See `EDR-EXCLUSIONS.md` for what endpoint protection sees.
 
 Each file signed uses one of the account's monthly signatures, so only
-release runs sign (CI, pull requests and dry runs never do). A script whose
-source has not changed since an earlier release reuses the signed copy that
-release kept (the `signed-scripts-` Actions cache, one copy per source
-SHA-256); it is used only when its signature is Valid with a timestamp and its
-bytes are exactly the source followed by a signature block, otherwise the
-script is signed again. A release therefore signs the executable plus the
-scripts that changed, usually 1 to 3 files instead of 22.
+signed builds sign (CI, pull requests and dry runs never do), and a file that
+is already signed and unchanged is never signed again (rule 670). A signed copy
+of each script is looked for in the `signed-scripts-` Actions cache, in the
+`signed-scripts` artifacts of earlier signed builds of any branch, and inside
+the latest published application. It is used only when its signature is Valid
+with a timestamp and its bytes are exactly the source followed by a signature
+block. Programs are compared the same way: each newly signed one is kept as an
+artifact named after the hash of the unsigned program, and the disk size
+calculator is also taken from the latest release. A version therefore signs the
+executable, the Drive Extender and the scripts that changed, usually 2 or 3
+files instead of 35.
+
+`scripts/Restore-SignedScripts.ps1` holds the list of scripts, the reuse and
+the signing. A build stops before it signs anything when a kept copy of the
+same source is refused, or when more than 8 scripts need a signature. If they
+really do, start the workflow by hand with `resign_scripts`. CI checks the
+reuse without using a signature (`scripts/Test-SignedScriptReuse.ps1`): with a
+test certificate, and with the scripts and the application that were really
+signed for the latest release.
 
 Configuration in `.github/workflows/release.yml` (not secret):
 

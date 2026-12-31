@@ -81,6 +81,10 @@ type lcView struct {
 	// CameBack is when the old server was found running again during this
 	// cutover (rule 441): it may have been written to since its last copy.
 	CameBack time.Time `json:"cameBack,omitempty"`
+	// StartedAgain is when that was certain (rule 672): its Windows started
+	// after it had been asked to shut down, so it wrote after its last copy.
+	// Kept while the cutover is continued.
+	StartedAgain time.Time `json:"startedAgain,omitempty"`
 	// StopAsked is when a person asked this running cutover to stop (rule
 	// 447). From then on it never restarts this computer.
 	StopAsked time.Time `json:"stopAsked,omitempty"`
@@ -89,6 +93,9 @@ type lcView struct {
 	// one. Both are worked out when the record is read (rule 445).
 	NeverStarted bool `json:"neverStarted,omitempty"`
 	Armed        bool `json:"armed,omitempty"`
+	// Disarmed: it is prepared for this job, but its next start is its own
+	// Windows. Restart in the app sets that right first (rule 672).
+	Disarmed bool `json:"disarmed,omitempty"`
 	// FinalVerify is the verification chosen for the final drive copy
 	// (rule 294: after, changed, before or downtime).
 	FinalVerify string `json:"finalVerify,omitempty"`
@@ -379,6 +386,7 @@ func (r *lcRunner) Attach(path string, now time.Time) {
 	}
 	interrupted := saved.View.Running
 	lcRecover(saved.View, saved.ShutdownAccepted, now)
+	lcKnowStartedAgain(saved.View)
 	r.view = saved.View
 	r.binding, r.shutdownAccepted, r.shutdownTried = saved.Binding, saved.ShutdownAccepted, saved.ShutdownTried
 	r.source, r.target, r.mode = saved.Source, saved.Target, saved.Mode
@@ -563,6 +571,10 @@ func lcCarried(prev *lcView, agent, job string) map[string]bool {
 // was used again. The page looks for these words to show its tick.
 const lcOffUnsure = "The old server is off, so nobody can tell from here whether it was used again after its last copy"
 
+// lcOffStarted starts it when that server was seen started again: then what it
+// saved since is missing here for certain. The page looks for these words too.
+const lcOffStarted = "The old server started again after its last copy"
+
 // lcCarriedState decides whether the steps a stopped cutover finished still
 // count. Carrying them on skips the last copy of the drives, so it is only
 // right while the old server stays as that cutover left it. state is its job
@@ -581,7 +593,10 @@ func lcCarriedState(prev *lcView, agent, job, state string, cutAt time.Time, off
 			continue
 		}
 		if state != "" {
-			return false, "The old server was started again after its last copy, so what it saved since is not on this computer. Nothing was changed. If it is needed, choose Roll back the move and resume the job, then cut over again. If it was started by mistake and saved nothing, turn it off and choose Continue the cutover."
+			return false, "The old server was started again after its last copy, so what was saved on it after that copy is not on this computer. Nothing was changed. If it is needed, choose Roll back the move and resume the job, then cut over again. If it was started by mistake and saved nothing, turn it off and choose Continue the cutover."
+		}
+		if !offStayed && !prev.StartedAgain.IsZero() {
+			return false, lcOffStarted + " (seen " + uiWhen(prev.StartedAgain) + "), so what was saved on it after that copy is not on this computer. Nothing was changed. Turn it on, choose Roll back the move, resume the job and cut over again. Only if it can't be turned on any more, tick that below to continue without what was saved after that copy."
 		}
 		if !offStayed {
 			when := ""
@@ -796,7 +811,11 @@ func (r *lcRunner) Begin(agent, job string, plan *vsPlan, now time.Time) error {
 	r.carried, r.behind = carried, nil
 	r.cutConfirmed = time.Time{}
 	spent, runs := lcEarlier(r.view, agent, job)
-	r.view = &lcView{Agent: agent, Job: job, Running: true, Steps: lcSteps(plan), Started: now, Overrides: overrides, FinalVerify: verify, EarlierSeconds: spent, EarlierRuns: runs, DownSince: lcDownCarried(r.view, agent, job)}
+	var startedAgain time.Time
+	if len(carried) != 0 && r.view != nil {
+		startedAgain = r.view.StartedAgain
+	}
+	r.view = &lcView{Agent: agent, Job: job, Running: true, Steps: lcSteps(plan), Started: now, StartedAgain: startedAgain, Overrides: overrides, FinalVerify: verify, EarlierSeconds: spent, EarlierRuns: runs, DownSince: lcDownCarried(r.view, agent, job)}
 	for i := range r.view.Steps {
 		if r.view.Steps[i].ID == "drives" {
 			r.view.Steps[i].Marks, r.view.Steps[i].Checks = marks, checks
@@ -962,6 +981,17 @@ func (r *lcRunner) Run(ops lcOps, log func(string), now func() time.Time) {
 	r.mu.Unlock()
 	finish := func(err error) {
 		r.mu.Lock()
+		if err == nil && r.stopAsked && !r.restarting && len(steps) > 0 {
+			// Rule 676: asked to stop during the last part, after which no
+			// other part looks. Decided with the end itself, so a stop that
+			// was confirmed never ends as finished.
+			last := steps[len(steps)-1]
+			r.mu.Unlock()
+			err = r.StopWhy()
+			r.endStep(last.ID, "failed", err.Error(), now())
+			log(last.Title + " stopped: " + err.Error())
+			r.mu.Lock()
+		}
 		r.view.Running, r.view.Finished = false, now()
 		if err != nil {
 			r.view.Error = err.Error()
@@ -1078,6 +1108,16 @@ func (r *lcRunner) Run(ops lcOps, log func(string), now func() time.Time) {
 			run = ops.Shutdown
 		case "prepare":
 			skip, run = ops.Prepared(), ops.Prepare
+			if arm, ok := ops.(lcRearmer); ok && skip {
+				// A stopped cutover set the next start back (rule 672).
+				if err := arm.Rearm(); err != nil {
+					start()
+					r.endStep(step.ID, "failed", err.Error(), now())
+					log(step.Title + " stopped: " + err.Error())
+					finish(err)
+					return
+				}
+			}
 		case "restart":
 			run = ops.Restart
 		case "dns":
@@ -1147,8 +1187,9 @@ func (r *lcRunner) Run(ops lcOps, log func(string), now func() time.Time) {
 			log(step.Title + ": " + note + ".")
 		}
 	}
-	log(lcFinishedText(steps))
-	finish(nil)
+	if finish(nil); r.View().Done {
+		log(lcFinishedText(steps))
+	}
 }
 
 // mhRecordLiveCut maps lcRunner's engine steps into the 4 canonical cutover
@@ -1532,4 +1573,25 @@ func lcOffAlready(agent, job string, plan *vsPlan, binding string, now time.Time
 		ShutdownAccepted: true,
 		Saved:            now.UTC(),
 	}
+}
+
+// lcCopiedSince says that the job of a cutover that stopped part way copied
+// again after it: someone resumed the job, so that cutover holds nothing any
+// more (rules 670 and 671).
+func lcCopiedSince(v *lcView, lastStart time.Time, plan *vsPlan) bool {
+	if v == nil || v.Running || v.Done || v.Error == "" || v.Finished.IsZero() {
+		return false
+	}
+	if lastStart.After(v.Finished) {
+		return true
+	}
+	if plan == nil || plan.Agent != v.Agent || plan.Job != v.Job {
+		return false
+	}
+	for _, p := range plan.Pairs {
+		if p.StartedAt.After(v.Finished) {
+			return true
+		}
+	}
+	return false
 }
