@@ -1,0 +1,65 @@
+package main
+
+import (
+	"errors"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestGrowStepTextHasOneTime(t *testing.T) {
+	for in, want := range map[string]string{
+		"2027-01-02 05:32:17Z Extending E: to 42931847168 bytes.": "Extending E: to 42931847168 bytes.",
+		"Rechecking FILES01, disk 2.":                             "Rechecking FILES01, disk 2.",
+		"":                                                        "",
+	} {
+		if got := growStepText(in); got != want {
+			t.Errorf("growStepText(%q) = %q", in, got)
+		}
+	}
+}
+
+// Two jobs of one server are told apart by their own names; one job is not.
+func TestJobRowsOfOneServerCarryTheJobName(t *testing.T) {
+	job := func(id, name string) replJobView {
+		return replJobView{Spec: replJobSpec{ID: id, Name: name}, Status: replJobStatus{State: replStateIdle}}
+	}
+	rows, _ := asBuild(asInput{Now: time.Unix(100000, 0), Agents: []replAgentRow{
+		{ID: "a1", Name: "FILES01", Address: "192.0.2.10", Live: replAgentLive{Reachable: true, Jobs: []replJobView{job("j1", "System disk"), job("j2", "Shares")}}},
+		{ID: "a2", Name: "WEB01", Address: "192.0.2.11", Live: replAgentLive{Reachable: true, Jobs: []replJobView{job("j3", "Everything")}}},
+	}})
+	got := map[string]string{}
+	for _, r := range rows {
+		got[r.Job] = r.JobName
+	}
+	if got["j1"] != "System disk" || got["j2"] != "Shares" || got["j3"] != "" {
+		t.Fatalf("job names = %v", got)
+	}
+}
+
+func TestCheckNamesACopyWithoutWindows(t *testing.T) {
+	data, err := os.ReadFile("Switch-ToCopy.ps1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"$one = Read-CopyDisk $ImagePath", "holds no Windows", "[void]$blocks.Add($script:NoWindowsBlock)"} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("Switch-ToCopy.ps1 lacks %q", want)
+		}
+	}
+}
+
+func TestFailedCheckForgetsAnEarlierVerification(t *testing.T) {
+	at := time.Unix(100000, 0)
+	old := &replDiskCheckpoint{Sequence: 4, Point: at, Verified: at, VerifiedSequence: 4}
+	s := replJobStatus{Checkpoint: old}
+	replForgetVerified(&s, errors.New("the receiver did not answer"))
+	if s.Checkpoint.VerifiedSequence != 4 {
+		t.Fatal("a lost connection says nothing about the copy")
+	}
+	replForgetVerified(&s, errors.New("disk 0: verification failed at 1.0 GB: the copy does not match the source"))
+	if s.Checkpoint.VerifiedSequence != 0 || !s.Checkpoint.Verified.IsZero() || !s.Checkpoint.Point.Equal(at) || old.VerifiedSequence != 4 {
+		t.Fatalf("checkpoint = %+v", s.Checkpoint)
+	}
+}

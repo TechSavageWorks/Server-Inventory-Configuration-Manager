@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 )
 
 const (
@@ -324,4 +325,16 @@ func growVerify(p growPlan, f growFacts) error {
 		}
 	}
 	return nil
+}
+
+// growStepText is a line of the Windows script without the time it begins
+// with: the log and the page add their own (rule 684).
+func growStepText(line string) string {
+	const stamp = "2006-01-02 15:04:05Z"
+	if len(line) > len(stamp) && line[len(stamp)] == ' ' {
+		if _, err := time.Parse(stamp, line[:len(stamp)]); err == nil {
+			return line[len(stamp)+1:]
+		}
+	}
+	return line
 }

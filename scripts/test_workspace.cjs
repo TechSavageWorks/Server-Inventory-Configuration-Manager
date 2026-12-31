@@ -8991,6 +8991,17 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   for(let i=0;i<100&&!f.serverCalls.some(c=>c.body.action==='cutover');i++){await new Promise(r=>setTimeout(r,50));}
   assert.deepEqual(f.serverCalls.filter(c=>c.body.action==='cutover').map(c=>c.body),[{action:'cutover',keys:['job:a1|j1'],confirm:'1'}]);
  }finally{await f.close();}});
+ await check('Two jobs of one server show their own names and count as one agent',async()=>{const f=await fixture(browser);try{
+  const row=(id,agent,name,jobName)=>({key:'job:'+agent+'|'+id,kind:'job',method:'Agent replication',name,jobName,agent,job:id,state:'insync',stateText:'In sync',reason:'A whole copy exists.',percent:-1,lagSeconds:60,wave:0,actions:['sync','pause'],detail:''});
+  f.servers.rows=[row('j1','a1','FILES01','System disk'),row('j2','a1','FILES01','Shares'),row('j3','a2','WEB01','')];
+  await goTool(f,'servers');await asPick(f,'job:a1|j2');
+  assert.equal(await f.page.locator('#asRows tr[data-as-key="job:a1|j1"] .as-job').textContent(),'System disk');
+  assert.equal(await f.page.locator('#asRows tr[data-as-key="job:a1|j2"] .as-job').textContent(),'Shares');
+  assert(await f.page.locator('#asRows tr[data-as-key="job:a1|j2"] .as-job').isVisible());
+  assert.equal(await f.page.locator('#asRows tr[data-as-key="job:a2|j3"] .as-job').count(),0);
+  assert((await f.page.locator('#asPane .sd-pane-meta').textContent()).startsWith('Shares'));
+  assert.equal(await f.page.locator('#sdStatusCount').textContent(),'2 agents');
+ }finally{await f.close();}});
  await check('Details pane task labels keep the tails of g, j, p, q and y',async()=>{const f=await fixture(browser);try{
   // James 2026-12-19: the Next step "Log" button read "Loq". A task's label is ::after with overflow hidden, so its line box must fit descenders.
   f.servers.rows=[{key:'job:a1|j1',kind:'job',method:'Agent replication',name:'APP01',agent:'a1',job:'j1',state:'syncing',stateText:'Syncing',reason:'A round is copying.',percent:33,bytesRead:5,bytesTotal:16,lagSeconds:600,wave:0,actions:['sync','pause'],detail:''}];

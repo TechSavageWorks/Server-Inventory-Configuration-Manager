@@ -484,7 +484,7 @@ func executeGrowth(p growPlan, backup bool, call growCall, cluster *vmHyperCore,
 	defer cancel()
 	out := call(ctx, growTargetInput{Action: "apply", Ticket: held.Ticket})
 	for _, s := range out.Steps {
-		log(s)
+		log(growStepText(s))
 	}
 	if out.OK {
 		if err := growVerify(p, out.Facts); err != nil {

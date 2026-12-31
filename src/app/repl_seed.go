@@ -100,10 +100,30 @@ func replSeedPartial(target string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("%s has a copy record that could not be read: %v", filepath.Base(target), err)
 	}
-	if state.Passes > 0 || state.Complete {
+	if !replCopyNeverWhole(state) {
 		return false, fmt.Errorf("%s already holds a whole copy; later rounds already send only changes", filepath.Base(target))
 	}
 	return true, nil
+}
+
+// replCopyNeverWhole says that no round of a copy ever finished. Passes can't
+// tell: it counts a round when it begins, so a first copy a few seconds old
+// was refused as a whole one (rule 684). A block without a hash can't either
+// by itself: a failed verification removes hashes of a copy that was whole,
+// but the round and the recovery point it holds stay in its record.
+func replCopyNeverWhole(state *vmCopyState) bool {
+	if state.Complete || state.Round != "" || !state.PointAt.IsZero() {
+		return false
+	}
+	if state.Passes == 0 {
+		return true
+	}
+	for _, hash := range state.Hashes {
+		if hash == "" {
+			return true
+		}
+	}
+	return false
 }
 
 // replSeedClearPartial makes room for a seed at target: this

@@ -58,6 +58,7 @@ $script:OfflineFolder = 'ProgramData\Server Inventory and Migration Manager\Gues
 $script:AttachFolder = 'ProgramData\Server Inventory and Migration Manager\Attach-Disks'
 $script:PermProgramFolder = 'ProgramData\Server Inventory and Migration Manager\Permanent'
 $script:CopyDisks = $null
+$script:NoWindowsBlock = ''
 $script:SourceCdLetters = @()
 $script:DiskBlocks = @()
 $script:DiskNotes = @()
@@ -318,7 +319,17 @@ function Read-CopyDisk([string]$Path) {
 # Finds, among every copy of the round, the one holding Windows and checks
 # the others can be attached. Sets the image this run starts from.
 function Read-CopyDisks {
-    if (-not $ImageList) { return }
+    if (-not $ImageList) {
+        # Rule 684: a copy without Windows passed the check, and Prepare then
+        # refused with another reason. A read that fails is left to the checks below.
+        if ($Mode -eq 'Check') {
+            try {
+                $one = Read-CopyDisk $ImagePath
+                if (-not $one.problem -and -not $one.windows) { $script:NoWindowsBlock = 'The copy ' + (Split-Path -Leaf $ImagePath) + ' holds no Windows, so this computer cannot start from it. Choose the copy of the server''s Windows disk. A disk protected by BitLocker on the source cannot be read here.' }
+            } catch { }
+        }
+        return
+    }
     $list = @($ImageList.Split('|') | Where-Object { $_ })
     if ($list.Count -lt 2) { return }
     $disks = @()
@@ -403,6 +414,7 @@ function Get-CheckFacts {
     $facts.needBytes = [Math]::Max([int64]10GB, [int64]($facts.imageBytes / 10)) + $facts.memoryBytes + 2GB
     if ($facts.freeBytes -lt $facts.needBytes) { [void]$blocks.Add(('{0} has {1:N1} GB free; starting from the copy needs {2:N1} GB more for what the moved server writes and its page file.' -f $facts.volume, ($facts.freeBytes / 1GB), ($facts.needBytes / 1GB))) }
     [void]$notes.Add('This computer''s own Windows stays in the boot menu, so you can go back to it.')
+    if ($script:NoWindowsBlock) { [void]$blocks.Add($script:NoWindowsBlock) }
     if ($script:CopyDisks) {
         $facts.disks = @($script:CopyDisks | ForEach-Object { [ordered]@{ image = $_.image; windows = $_.windows; imageBytes = $_.imageBytes; virtualBytes = $_.virtualBytes; volume = $_.volume; style = $_.style; letters = $_.letters } })
         foreach ($b in $script:DiskBlocks) { [void]$blocks.Add($b) }

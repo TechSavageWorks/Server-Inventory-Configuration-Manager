@@ -255,6 +255,9 @@ type asRow struct {
 	// GroupName is its name. Empty for rows in no plan.
 	Group     string `json:"group,omitempty"`
 	GroupName string `json:"groupName,omitempty"`
+	// JobName is the job's own name when its server has several jobs, so
+	// their rows can be told apart (rule 684).
+	JobName string `json:"jobName,omitempty"`
 }
 
 type asSummary struct {
@@ -1375,6 +1378,9 @@ func asBuild(in asInput) ([]asRow, asSummary) {
 		}
 		for _, job := range agent.Live.Jobs {
 			row := asJobRow(agent, job, in)
+			if len(agent.Live.Jobs) > 1 {
+				row.JobName = job.Spec.Name
+			}
 			row.Customer, row.CustomerTag = in.Customers.ForAgent(agent.ID), customerTagKey(customerKindAgent, agent.ID)
 			rows = append(rows, row)
 		}

@@ -3196,6 +3196,7 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 	default:
 		job.status.Failures++
 		job.status.LastError = err.Error()
+		replForgetVerified(&job.status, err)
 		if !final {
 			backoff := []time.Duration{time.Minute, 2 * time.Minute, 5 * time.Minute, 10 * time.Minute, 15 * time.Minute}
 			waiting, reason := replReceiverWait(err, spec.Receiver.Address)
