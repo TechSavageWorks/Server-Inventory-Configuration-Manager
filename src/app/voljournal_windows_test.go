@@ -81,6 +81,13 @@ func TestVSJournalRecords(t *testing.T) {
 			t.Fatal("accepted invalid record")
 		}
 	}
+	own := func(uint64) (string, error) { return `$Extend\$Deleted`, nil } // rule 677
+	if left := map[string]vsChange{}; vsParseChanges(record("0003", 10, 0x2000), 13, own, left) != nil || len(left) != 0 {
+		t.Fatal(left)
+	}
+	if s, err := vsSelectChanges([]vsChange{{`$Extend\$Deleted\0003`, 0x2200, false}}, true); err != nil || len(s.files)+len(s.folders) != 0 {
+		t.Fatal(s, err)
+	}
 	buf[4] = 3
 	if vsParseChanges(buf, 13, parent, changes) == nil {
 		t.Fatal("accepted unsupported record")

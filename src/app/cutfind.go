@@ -286,6 +286,13 @@ func cfClassify(f *cutFinding, stopped []string, running map[string]bool) {
 	}
 }
 
+// cfGone says whether an item is on neither server any more: then nothing is
+// missing from the copy, and nobody could fix it (rule 677). A side that could
+// not be read (nil) may still hold it.
+func cfGone(rel string, old, copy *cutFileFacts) bool {
+	return rel != "" && old != nil && !old.Exists && copy != nil && !copy.Exists
+}
+
 // cfFinding builds a classified file finding.
 func cfFinding(part, kind, path, detail string, old, copy *cutFileFacts, stopped []string, running map[string]bool) cutFinding {
 	f := cutFinding{Part: part, Kind: kind, Path: path, Detail: detail, Old: old, New: copy}
