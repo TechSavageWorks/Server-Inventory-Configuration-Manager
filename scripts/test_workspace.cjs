@@ -6880,6 +6880,33 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
 
+ await check('Start VMs from copies: a server never starts without one of its disks unless that is confirmed',async()=>{const f=await fixture(browser);try{
+  const p=f.page,why=()=>p.locator('#fvWhy').textContent(),disk=n=>p.locator('[data-fv-copy="APP01-disk'+n+'.vhdx"]'),set=(i,v)=>{f.failover.copies[i]=Object.assign({},f.failover.copies[i],v);},next='2026-11-25T14:34:23Z';
+  // The data disk of a first copy is whole while the boot disk is still written.
+  set(0,{busy:true,complete:false,generation:0});
+  await vmwareConnected(f);await goTool(f,'failover');await p.locator('#fvRefresh').click();
+  await p.waitForFunction(()=>document.querySelector('#fvWhy').textContent==='Waiting for APP01-disk0.vhdx to finish. All disks of the server are needed.');
+  assert(await disk(0).isChecked());assert(await disk(1).isChecked());assert(await p.locator('#fvStartButton').isDisabled());
+  set(0,{busy:false,complete:true,generation:2});
+  await p.waitForFunction(()=>!document.querySelector('#fvStartButton').disabled,null,{timeout:15000});
+  assert.equal(await p.locator('#fvGen').inputValue(),'2','the boot disk decides the generation once it is whole');
+  // A round that begins later keeps the ticks (lab fault 375).
+  set(0,{busy:true,complete:false,generation:0});
+  await p.waitForFunction(()=>/^Waiting for APP01-disk0/.test(document.querySelector('#fvWhy').textContent),null,{timeout:15000});
+  assert(await disk(0).isChecked());assert(await p.locator('#fvStartButton').isDisabled());
+  set(0,{busy:false,complete:true,generation:2,round:'a1@'+next,recoveryPoint:next});
+  await p.waitForFunction(()=>/different replication rounds/.test(document.querySelector('#fvWhy').textContent),null,{timeout:15000});
+  set(1,{round:'a1@'+next,recoveryPoint:next});
+  await p.waitForFunction(()=>!document.querySelector('#fvStartButton').disabled,null,{timeout:15000});
+  assert(await p.locator('#fvWithoutRow').isHidden());
+  // A disk left out by hand is named and needs a tick.
+  await disk(1).uncheck();assert.match(await why(),/^APP01-disk1\.vhdx belongs to this server too and is not ticked/);
+  assert(await p.locator('#fvStartButton').isDisabled());await p.locator('#fvWithout').check();
+  await p.waitForFunction(()=>!document.querySelector('#fvStartButton').disabled);
+  await p.locator('#fvStartButton').click();for(let i=0;i<50&&!f.failover.lastRequest;i++){await p.waitForTimeout(100);}
+  assert.deepEqual(f.failover.lastRequest.copies,['APP01-disk0.vhdx']);assert.deepEqual(f.failover.lastRequest.without,['APP01-disk1.vhdx']);
+  assert.deepEqual(f.errors,[]);
+ }finally{await f.close();}});
  await check('Test failover: copies from one round start a disconnected test VM after the typed name; the copies show as held and End test asks for the name again in its own window',async()=>{const f=await fixture(browser);try{
   await vmwareConnected(f);await goTool(f,'diskcopy');
   assert(await f.page.locator('#vmFailover').isHidden(),'Start VMs from copies is its own tool');assert(await f.page.locator('#vmMediaCard').isVisible(),'receiver media is built in Receive and send disks');await goTool(f,'failover');

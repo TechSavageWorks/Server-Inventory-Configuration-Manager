@@ -9186,6 +9186,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
                 <div class="rp-two"><label class="vm-field">Network adapters<input id="fvAdapters" type="text" inputmode="numeric" maxlength="1" value="1"></label><label class="vm-check hidden" id="fvClusterRow"><input id="fvCluster" type="checkbox"> Make it highly available in the failover cluster (production only; the copies must be on a Cluster Shared Volume)</label></div>
                 <p class="vm-note fv-warn hidden" id="fvSizeWarn" role="status"></p>
                 <label class="vm-check hidden" id="fvSourceOffRow"><input id="fvSourceOff" type="checkbox"><span id="fvSourceOffText"></span></label>
+                <label class="vm-check hidden" id="fvWithoutRow"><input id="fvWithout" type="checkbox"><span id="fvWithoutText"></span></label>
                 <label class="vm-check"><input id="fvStart" type="checkbox" checked> Start the VM once it is created</label>
                 <label class="vm-field">Type the VM name to confirm<input id="fvConfirm" type="text" spellcheck="false" autocomplete="off"></label>
                 <div class="migrate-row"><button class="primary-button" id="fvStartButton" type="button" disabled>Create the VM</button></div>
@@ -25221,7 +25222,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       var seen=JSON.stringify(data||{});if(quiet&&seen===fvLastSeen){syncFv();return;}fvLastSeen=seen;
       var keep=fvState&&fvState.switches;fvState=data||{};if(!fvState.switches&&keep){fvState.switches=keep;}renderFv();});
   }
-  var fvTouched=false,fvPoll=0,fvLastSeen='';
+  var fvTouched=false,fvBootSeen='',fvPoll=0,fvLastSeen='';
   function fvCopyWhy(c){
     if(c.busy){return 'being received now. It unlocks by itself when this round finishes';}
     if(c.held){return 'in use: '+c.held;}
@@ -25230,17 +25231,49 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   }
   // Ticks the finished copies of the newest round while the operator has not
   // chosen any themselves.
+  // A server's disks stay together (rule 685): with one ticked, the others of
+  // its job are too, also while a round writes them, and Create waits.
   function fvAutoTick(copies){
-    if(fvTouched||fvChecked().length){return;}
+    if(fvTouched){return;}
+    var had=fvChecked(),boot=copies.filter(function(c){return c.name===had[0];})[0];
+    if(had.length){
+      // The boot disk may have been added or finished only now: its firmware and size fill the form then.
+      var added=fvTickMates(copies,boot),now=copies.filter(function(c){return c.name===fvChecked()[0];})[0];
+      if(added||(now&&now.generation&&fvBootSeen!==now.name+'|'+now.generation)){fvChosenChanged();}
+      return;
+    }
     var ready=copies.filter(function(c){return !fvCopyWhy(c)&&c.round;}),best='',bestAt='';
     ready.forEach(function(c){var at=c.recoveryPoint||'';if(at>bestAt){bestAt=at;best=c.round;}});
     if(!best){return;}
     var any=false;
     ready.forEach(function(c){if(c.round===best){var b=document.querySelector('[data-fv-copy="'+CSS.escape(c.name)+'"]');if(b){b.checked=true;any=true;}}});
-    if(any){fvChosenChanged();}
+    if(any){fvTickMates(copies,copies.filter(function(c){return c.name===fvChecked()[0];})[0]);fvChosenChanged();}
+  }
+  function fvTickMates(copies,boot){
+    var added=false;
+    fvMates(boot).names.forEach(function(n){
+      var c=copies.filter(function(x){return x.name.toLowerCase()===n;})[0],b=c&&document.querySelector('[data-fv-copy="'+CSS.escape(c.name)+'"]');
+      if(!b||b.checked||c.held||(!fvMates(boot).sure&&!fvCopyWhy(c)&&String(c.recoveryPoint||'')<String(boot.recoveryPoint||''))){return;}
+      b.checked=true;b.disabled=false;added=true;
+    });
+    return added;
+  }
+  // The names (lower case) of every disk of a copy's job: from the job itself
+  // when this console runs it, else from the copies in the folder.
+  function fvMates(c){
+    if(!c||!c.job){return {sure:false,names:[]};}
+    var j=fvJobOf(c),of=vmArr(j&&j.spec&&j.spec.disks).map(function(d){return String(d.target||'').toLowerCase();}).filter(Boolean);
+    if(of.length){return {sure:true,names:of};}
+    return {sure:false,names:vmArr(fvState&&fvState.copies).filter(function(x){return x.job===c.job;}).map(function(x){return x.name.toLowerCase();})};
+  }
+  // The disks of the ticked server that are not ticked.
+  function fvMissing(){
+    var copies=vmArr(fvState&&fvState.copies),chosen=fvChecked(),have=chosen.map(function(n){return n.toLowerCase();}),boot=copies.filter(function(c){return c.name===chosen[0];})[0];
+    return fvMates(boot).names.filter(function(n){return have.indexOf(n)<0;}).map(function(n){var c=copies.filter(function(x){return x.name.toLowerCase()===n;})[0];return c?c.name:n;});
   }
   function fvChosenChanged(){
     var first=fvChecked()[0],c=vmArr(fvState&&fvState.copies).filter(function(x){return x.name===first;})[0];
+    if(c&&c.generation){fvBootSeen=c.name+'|'+c.generation;}
     if(c){if(c.generation===1||c.generation===2){byId('fvGen').value=String(c.generation);}if(!trimText(byId('fvName').value)){var src=fvSourceOf(c);byId('fvName').value=(src&&src.name?src.name:String(first).replace(/[-_ ]?disk[-_ ]?\d+\.vhdx$/i,'').replace(/\.vhdx$/i,''))+(byId('fvModeProd').checked?'':'-TEST');}}
     fvFillFromSource();fvFillNetwork();fvPrefillConfirm();syncFv();
   }
@@ -25411,7 +25444,11 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       return waiting.length?'Waiting for '+waiting.map(function(c){return c.name;}).join(', ')+' to finish. The list refreshes by itself and ticks the disks when they are ready.':'Tick the disks of the server above.';
     }
     var picked=copies.filter(function(c){return chosen.indexOf(c.name)>=0;}),rounds={};picked.forEach(function(c){rounds[c.round||'']=true;});
+    var writing=picked.filter(function(c){return !!fvCopyWhy(c);});
+    if(writing.length){return 'Waiting for '+writing.map(function(c){return c.name;}).join(', ')+' to finish. All disks of the server are needed.';}
     if(Object.keys(rounds).length>1){return 'The ticked disks come from different replication rounds. Wait for the round in progress to finish so every disk is from the same moment.';}
+    var missing=fvMissing();
+    if(missing.length&&!byId('fvWithout').checked){return missing.join(', ')+(missing.length===1?' belongs':' belong')+' to this server too and '+(missing.length===1?'is':'are')+' not ticked. Tick every disk of the server, or tick the box above to start without '+(missing.length===1?'it':'them')+'.';}
     if(byId('fvModeProd').checked&&fvNeedsSourceOff(picked[0])&&!byId('fvSourceOff').checked){return 'The job '+fvJobOf(picked[0]).spec.name+' is not cut over and its server does not answer. Tick "The source server is shut down" if it is off and stays off; the copy is from its last recovery point.';}
     if(byId('fvModeProd').checked&&fvJobBlocks(picked[0])){var j=fvJobOf(picked[0]||{});if(j){return 'Production is for after the job is cut over, and '+j.spec.name+' is not cut over yet. Choose Test failover, or cut the job over in Replicate servers (or choose Finish cutover by hand there if you already shut the source down).';}}
     if(!name){return 'Type a name for the VM.';}
@@ -25432,7 +25469,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(!copies.length&&s.folder){box.appendChild(el('p','vm-note','No copies here yet. They appear by themselves once a replication round or Send starts writing here.'));}
     copies.forEach(function(c){
       var row=el('label','vm-check'),input=document.createElement('input');input.type='checkbox';input.setAttribute('data-fv-copy',c.name);input.checked=chosen.indexOf(c.name)>=0;
-      var why=fvCopyWhy(c);input.disabled=!!why;if(why){input.checked=false;}
+      var why=fvCopyWhy(c);input.disabled=!!why;if(why&&input.checked){if(c.held){input.checked=false;}else{input.disabled=false;}}
       row.appendChild(input);
       var text=' '+c.name+' ('+formatBytesShort(c.size)+', '+(c.generation===2?'UEFI':(c.generation===1?'BIOS':'firmware known once finished'))+(rpWhen(c.recoveryPoint)?', recovery point '+rpWhen(c.recoveryPoint):'')+(c.verified?', verified':'')+')'+(why?': '+why:'');
       row.appendChild(document.createTextNode(text));box.appendChild(row);
@@ -25478,6 +25515,10 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function syncFv(){
     var chosen=fvChecked(),name=trimText(byId('fvName').value),typed=trimText(byId('fvConfirm').value);
     byId('fvRefresh').disabled=fvBusy;
+    var miss=fvMissing(),missKey=miss.join('|'),wo=byId('fvWithout');
+    if(wo.getAttribute('data-for')!==missKey){wo.checked=false;wo.setAttribute('data-for',missKey);}
+    byId('fvWithoutRow').classList.toggle('hidden',!miss.length);
+    byId('fvWithoutText').textContent=miss.length?' Start the VM without '+miss.join(', ')+'. It will not have '+(miss.length===1?'that disk':'those disks')+'.':'';
     var why=fvWhyDisabled();
     byId('fvStartButton').disabled=fvBusy||!!why;byId('fvWhy').textContent=why;byId('fvConfirm').placeholder=name?'Type '+name:'';
     var gen2=byId('fvGen').value==='2';byId('fvSecure').disabled=!gen2;byId('fvTpm').disabled=!gen2;byId('fvUefiRow').classList.toggle('hidden',!gen2);
@@ -34332,7 +34373,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   byId('fvModeProd').addEventListener('change',function(){var n=byId('fvName');if(/-TEST$/.test(n.value)){n.value=n.value.replace(/-TEST$/,'');}fvNetFilledFor='';fvFillNetwork();fvPrefillConfirm();syncFv();});
   byId('fvName').addEventListener('input',function(){if(byId('fvModeTest').checked){fvPrefillConfirm();syncFv();}});
   byId('fvModeTest').addEventListener('change',function(){var n=byId('fvName');if(trimText(n.value)&&!/-TEST$/.test(n.value)){n.value=trimText(n.value)+'-TEST';}fvClearNetworks();fvNetFilledFor='';fvFillNetwork();fvPrefillConfirm();syncFv();});
-  ['fvSwitch','fvVlan','fvJoinNetwork','fvSourceOff'].forEach(function(id){byId(id).addEventListener('change',function(){if(id==='fvSwitch'){fvFillNetwork();}syncFv();});byId(id).addEventListener('input',syncFv);});
+  ['fvSwitch','fvVlan','fvJoinNetwork','fvSourceOff','fvWithout'].forEach(function(id){byId(id).addEventListener('change',function(){if(id==='fvSwitch'){fvFillNetwork();}syncFv();});byId(id).addEventListener('input',syncFv);});
   byId('fvList').addEventListener('input',syncFv);
   ['fvCpus','fvMemory','fvAdapters'].forEach(function(id){byId(id).addEventListener('input',function(){if(id==='fvAdapters'){fvRenderMoreNets();}syncFv();});});
   byId('fvMoreNets').addEventListener('change',syncFv);byId('fvMoreNets').addEventListener('input',syncFv);
@@ -34349,6 +34390,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var name=trimText(byId('fvName').value),gen=Number(byId('fvGen').value);
     var req={mode:byId('fvModeProd').checked?'production':'test',name:name,copies:fvChecked(),generation:gen,cpus:cpus,memoryMB:Math.round(gb*1024),secureBoot:gen===2?byId('fvSecure').value:'off',tpm:gen===2&&byId('fvTpm').checked,switch:byId('fvSwitch').value,vlan:vlan?Number(vlan):0,start:byId('fvStart').checked};
     if(fvNetRisk()&&byId('fvJoinNetwork').checked){req.joinNetwork=true;}
+    // Files of this job in the folder that are left out on purpose: confirmed above, or of a disk that the job no longer has.
+    var first=vmArr(fvState&&fvState.copies).filter(function(c){return c.name===req.copies[0];})[0],out=vmArr(fvState&&fvState.copies).filter(function(c){return first&&first.job&&c.job===first.job&&req.copies.indexOf(c.name)<0;}).map(function(c){return c.name;});if(out.length){req.without=out;}
     var adapters=Number(trimText(byId('fvAdapters').value)||'1');if(!(adapters>=1&&adapters<=8)){vmSetStatus('fvStatus','Type 1 to 8 network adapters.',true);return;}if(adapters>1){req.adapters=adapters;}
     if(adapters>1){var nets=fvNetworks(),badVlan=nets.filter(function(n){return n.vlan&&!fvVlanNumber(n.vlan);})[0];if(badVlan){vmSetStatus('fvStatus','Type each VLAN as a number from 1 to 4094, or leave it blank.',true);return;}req.networks=nets.map(function(n){return {switch:n.switch,vlan:fvVlanNumber(n.vlan)};});}
     if(req.mode==='production'&&!byId('fvClusterRow').classList.contains('hidden')&&byId('fvCluster').checked){req.cluster=true;}
