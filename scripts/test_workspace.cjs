@@ -14770,6 +14770,7 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   f.volsync.plan=plan;f.volsync.cutover=cut;await goTool(f,'replicate');
   await p.locator('#rpRows tr[data-rp-row="ag1|jobA"] td:first-child').click();
   await p.waitForSelector('[data-lc-fix="rollback"]',{timeout:15000});assert.equal(await p.locator('[data-lc-fix="continue"]').count(),0,'the card leads to the roll back');
+  assert.match(await p.locator('.lc-error').first().textContent(),/then cut over again\.$/);
   const open=p.locator('#rpCutOpen');assert.equal((await open.textContent()).trim(),'Continue and lose changes…');assert(await open.evaluate(b=>b.classList.contains('secondary-button')),'not the main button');
   await viaTask(f,'#rpCutOpen');await p.waitForFunction(()=>document.querySelector('#rpCutForm').open);
   assert.match(await p.locator('#rpCutOffRow').textContent(),/can't be turned on any more\. Continue without what was saved on it after its last copy \([^)]*\d+:\d\d[^)]*\)/);

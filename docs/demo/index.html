@@ -30977,6 +30977,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     return {pct:Math.max(0,Math.min(100,Math.round((done+part)*100/n))),eta:eta,run:run,index:run?cur:(cv&&cv.done?n-1:Math.min(done,n-1)),total:steps.length};
   }
   // A step that a person's Stop the cutover ended is stopped, not failed (rule 493).
+  function lcEnded(t){t=String(t||'').trim();return t&&!/[.!?:]$/.test(t)?t+'.':t;}
   function lcStopAsked(st){return st.state==='failed'&&/^it was stopped as asked/.test(st.detail||'');}
   function lcStateText(st,next){if(lcStopAsked(st)){return 'Stopped';}return {done:'Done',failed:'Failed',running:'Running',skipped:'Skipped','needs-you':'Needs you'}[st.state]||(next?'Next':'Not started');}
   // lcFix: the one button a stopped cutover offers, in order: Continue the
@@ -31345,7 +31346,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       }else if(run.state==='failed'&&rolled){
         now.appendChild(el('div','vm-note lc-rolled','Rolled back '+fmtWhen(cv.rolledBack)+': the old server runs again. The next Cut over runs every step from the start.'));
       }else if(run.state==='failed'&&cv.error&&!cv.running){
-        now.appendChild(el('div','vm-note xfer-error lc-error','Cut over stopped: '+cv.error+(/Continue the cutover|Choose Roll back the move/.test(cv.error)?'':' Fix it and choose Continue the cutover: done steps are skipped.')));
+        now.appendChild(el('div','vm-note xfer-error lc-error','Cut over stopped: '+lcEnded(cv.error)+(/Continue the cutover|Choose Roll back the move/.test(cv.error)?'':' Fix it and choose Continue the cutover: done steps are skipped.')));
         if(!o.noFix&&o.agent){var fx=lcFix(o.agent,cv.job),b=el('button','primary-button',fx.text);b.type='button';b.setAttribute('data-lc-fix',fx.id);b.addEventListener('click',fx.go);var row=el('div','about-actions');row.appendChild(b);now.appendChild(row);}
       }
       box.appendChild(now);
@@ -31355,7 +31356,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       // The proof stays: when each drive had its last copy and what was checked after it (rule 381).
       var pf=el('div','lc-now done');pf.setAttribute('data-lc-proof','');pf.appendChild(el('div','lc-now-title','Final copy of the drives'));pf.appendChild(lcChecksList(steps.filter(function(s){return s.id==='drives';})[0].checks));box.appendChild(pf);
     }else if(cv.error&&!cv.running){
-      box.appendChild(el('div','vm-note xfer-error lc-error','Cut over stopped: '+cv.error));
+      box.appendChild(el('div','vm-note xfer-error lc-error','Cut over stopped: '+lcEnded(cv.error)));
       if(!o.noFix&&o.agent){var fx2=lcFix(o.agent,cv.job),b2=el('button','primary-button',fx2.text);b2.type='button';b2.setAttribute('data-lc-fix',fx2.id);b2.addEventListener('click',fx2.go);var row2=el('div','about-actions');row2.appendChild(b2);box.appendChild(row2);}
     }
     if(!o.compact){
