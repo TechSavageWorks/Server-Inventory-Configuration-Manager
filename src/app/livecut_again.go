@@ -206,6 +206,17 @@ func (r *lcRunner) StopWhy() error {
 	return r.stopWhy
 }
 
+// lcStepsRolledBack takes the choice and the stopped services out of the steps
+// of a cutover that was rolled back afterwards: both are over.
+func lcStepsRolledBack(steps []lcStep) {
+	said, _, _ := strings.Cut(errLcHeld.Error(), ". ")
+	for i := range steps {
+		if strings.HasPrefix(steps[i].Detail, said+". ") {
+			steps[i].Detail = said + ". The move was rolled back afterwards, so the old server runs again"
+		}
+	}
+}
+
 // lcBusyMax is how long a cutover waits for a copy that already runs.
 const lcBusyMax = 12 * time.Hour
 

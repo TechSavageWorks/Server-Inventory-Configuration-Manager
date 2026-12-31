@@ -15979,6 +15979,33 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await p.waitForSelector('#lmCheck:enabled');await read({});assert(await $('lmNever').isVisible());assert(await $('lmAsk').isHidden());assert(await $('lmStartWarn').isHidden());assert(await $('lmIsolationBox').isHidden());
   assert.equal(calls.filter(c=>c.action==='rollback').length,1);assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('A server whose cutover is not finished is not taken off the list with a second press, and another console sees where its cutover stands',async()=>{const f=await fixture(browser);try{
+  const p=f.page,pin='F'.repeat(64),target='birch.lab.example',iso=ms=>new Date(Date.now()-ms).toISOString();
+  const job={spec:{id:'jobA',name:'OAK',filesOnly:false,stopServices:['Spooler'],receiver:{address:target+':44380',thumbprint:pin},disks:[{source:'0',target:'disk-1'}]},status:{state:'cut-over',rounds:9,disks:[]},cutoverOwner:{console:'ADMIN-A',you:false,stale:false,quietSeconds:185}};
+  const plan={agent:'ag1',job:'jobA',source:'OAK',every:15,systemMethod:'files',systemSet:true,pairs:[{letter:'C',system:true,dest:'C:\\Moved server\\C\\',state:'waiting'},{letter:'D',dest:'D:\\',state:'done'}]};
+  // The target knows the server by the record of the console that began the cutover.
+  const cut={agent:'other',job:'jobA',running:false,error:'it was stopped as asked',started:iso(3e5),finished:iso(2e5),steps:[{id:'drives',title:'Final copy',state:'failed',detail:'it was stopped as asked'},{id:'prepare',title:'Prepare'}]};
+  Object.assign(f.repl,{serial:1,local:{computer:'CONSOLE',hyperV:false,running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'OAK',address:'oak.lab.example:44390',os:'Windows',live:{reachable:true,computer:'OAK',platform:'Windows Server 2022',jobs:[job],alerts:[]}}],
+   targets:[{id:'tg1',name:'BIRCH',address:target+':44380',thumbprint:pin,live:{reachable:true,info:{computer:'BIRCH',capabilities:['volsync'],volSyncPlan:plan,liveCut:cut}}}],
+   summary:{agents:1,unreachable:0,jobs:1,healthy:0,behind:0,failing:0,paused:0,cutOver:1,alerts:0}});
+  f.volsync.plan=plan;f.volsync.cutover=cut;
+  const posts=[];await p.route('**/api/repl/agent',async r=>{const b=r.request().postDataJSON();if(b.action==='forget'){posts.push(b.id);await r.fulfill({json:{ok:true}});return;}await r.fallback();});
+  await goTool(f,'replicate');const row=p.locator('#rpAgents tr[data-rp-row="ag1|jobA"]');await row.locator('td:first-child').click();
+  await p.waitForFunction(()=>/Cutover stopped/.test(document.querySelector('#rpAgents tr[data-rp-row="ag1|jobA"]').textContent),null,{timeout:20000});
+  assert.match(await p.locator('#rpButtonsReason').textContent(),/ADMIN-A is running this cutover.*Take over appears here 10 minutes after it was last heard from \(3 minutes so far\)/);
+  assert.match(await p.locator('#rpCutOpen').textContent(),/Continue the cutover/);
+  await p.locator('[data-rp-view="agents"]').click();await p.locator('#rpAgents tr').filter({hasText:'oak.lab.example'}).first().locator('td').first().click();
+  await viaTask(f,'[data-rp-forget="ag1"]');await p.waitForSelector('#cfmDialog[open]');
+  assert.match(await p.locator('#cfmDialog').textContent(),/The cutover of OAK is not finished\. Its services on the old server are stopped \(Spooler\)/);assert.equal(posts.length,0);
+  await p.locator('#cfmDialog').getByRole('button',{name:'Cancel'}).click();assert.equal(posts.length,0);
+  // Rolled back: the usual second press is enough.
+  cut.rolledBack=iso(0);job.status.state='paused';f.repl.serial++;
+  await p.locator('[data-rp-view="jobs"]').click();await p.waitForFunction(()=>/paused/i.test(document.querySelector('#rpAgents tr[data-rp-row="ag1|jobA"]').textContent),null,{timeout:20000});
+  await p.locator('[data-rp-view="agents"]').click();await p.locator('#rpAgents tr').filter({hasText:'oak.lab.example'}).first().locator('td').first().click();
+  await viaTask(f,'[data-rp-forget="ag1"]');await p.waitForFunction(()=>/Confirm remove from list/.test(document.querySelector('[data-rp-forget="ag1"]').textContent),null,{timeout:5000});assert.equal(await p.locator('#cfmDialog[open]').count(),0);
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('Stop the cutover works on the card and in Roll back the move, and says stopped only on the word of the target (rule 447)',async()=>{const f=await fixture(browser);try{
   const p=f.page,pin='F'.repeat(64),target='birch.lab.example',iso=ms=>new Date(Date.now()-ms).toISOString();
   const job={spec:{id:'jobA',name:'OAK',filesOnly:false,receiver:{address:target+':44380',thumbprint:pin},disks:[{source:'0',target:'disk-1'}]},status:{state:'cut-over',rounds:9,disks:[]}};

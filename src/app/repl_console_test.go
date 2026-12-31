@@ -86,6 +86,17 @@ func TestConsoleAddsPollsAndManagesAgentsWithoutStoringKeys(t *testing.T) {
 	if cached, _ := os.ReadFile(replLiveCachePath(path)); bytes.Contains(cached, []byte(key)) {
 		t.Fatal("the agent key reached the last known jobs file")
 	}
+	// Taken off the list and paired again, also after a restart, it is the
+	// same server for its drive plan and its unfinished cutover (rule 684).
+	if err := again.Forget(record.ID); err != nil {
+		t.Fatal(err)
+	}
+	if again, err = newReplConsole(path, replTestSeal, replTestSeal); err != nil {
+		t.Fatal(err)
+	}
+	if back, err := again.Add(ctx, address, thumbprint, key, false); err != nil || back.ID != record.ID || len(again.gone) != 0 {
+		t.Fatalf("paired again: %+v %v", back, err)
+	}
 	server.Stop()
 	console.Refresh(ctx)
 	rows, summary = console.Rows()

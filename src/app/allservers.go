@@ -2282,7 +2282,8 @@ func asNoteCopiesEnded(rows []asRow, plan *vsPlan, cut *lcView) {
 
 // asNoteCutOpen corrects the rows of jobs whose old server had its final round
 // while the cutover on the target server is not finished: it still runs, or it
-// stopped on the way. Neither is "Cut over" (rule 684).
+// stopped on the way. Neither is "Cut over" (rule 684). Job IDs are unique; the
+// agent's record can be another one, on another computer or paired again.
 func asNoteCutOpen(rows []asRow, cuts []*lcView) {
 	for i := range rows {
 		r := &rows[i]
@@ -2291,7 +2292,7 @@ func asNoteCutOpen(rows []asRow, cuts []*lcView) {
 		}
 		var cut *lcView
 		for _, c := range cuts {
-			if c != nil && c.Job == r.Job && (c.Agent == "" || c.Agent == r.Agent) && (cut == nil || c.Started.After(cut.Started)) {
+			if c != nil && c.Job != "" && c.Job == r.Job && (cut == nil || c.Started.After(cut.Started)) {
 				cut = c
 			}
 		}

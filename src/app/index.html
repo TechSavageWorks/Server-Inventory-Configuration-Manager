@@ -29834,7 +29834,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(j&&!done&&!busy&&!canCut){reasons.push(fs?'Cutover is off until every drive finishes a clean copy.':'Cutover is off until the first round has finished.');}
     // Rule 289: one console drives a cutover; another may take over only once it has gone quiet.
     var own=j&&j.cutoverOwner,ownOther=!!(own&&!own.you);
-    if(ownOther){reasons.push(own.stale?own.console+' started this cutover but has not been heard from for '+Math.round((own.quietSeconds||0)/60)+' minutes. Press Take over to carry on from this console.':own.console+' is running this cutover. Wait for it to finish, or use that console.');}
+    if(ownOther){reasons.push(own.stale?own.console+' started this cutover but has not been heard from for '+Math.round((own.quietSeconds||0)/60)+' minutes. Press Take over to carry on from this console.':own.console+' is running this cutover. Wait for it to finish, or use that console. If it stops answering, Take over appears here 10 minutes after it was last heard from'+(own.quietSeconds>=60?' ('+vmPlural(Math.floor(own.quietSeconds/60),'minute')+' so far)':'')+'.');}
     byId('rpTakeOver').classList.toggle('hidden',!(ownOther&&own.stale));byId('rpTakeOver').disabled=rpBusy||!(ownOther&&own.stale);
     var rdy=j?rdyFor(rpDetail.agent,spec.id):null;
     if(j&&!done&&!busy&&canCut&&rpHeldByTest(st)){canCut=false;reasons.push('Cutover is off while a test VM runs from the copy. End the test first.');}
@@ -29844,7 +29844,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var cutRuns=rpCutRunsJob(j);byId('rpPause').disabled=rpBusy||!j||done||busy||cutRuns;byId('rpPause').classList.toggle('hidden',!j||done||busy||cutRuns);
     byId('rpClear').disabled=rpBusy||!j;byId('rpClear').classList.toggle('hidden',!hasAlerts);
     byId('rpLogButton').disabled=rpBusy||!j;byId('rpLogButton').classList.toggle('hidden',!j);
-    var lvPl=j?rpLivePlan():null,lvCv=j?rpLiveCutoverFor(rpDetail.agent,rpDetail.id):null,lvMine=lvCv&&lvPl&&lvCv.agent===lvPl.agent&&lvCv.job===lvPl.job,
+    var lvPl=j?rpLivePlan():null,lvCv=j?rpLiveCutoverFor(rpDetail.agent,rpDetail.id):null,lvMine=lvCv&&lvPl&&lvCv.job===lvPl.job,
       resume=!!(done&&lvPl&&!(lvMine&&(lcDone(lvCv)||lvCv.running))),cutDone=done&&!resume;
     var asked=rpCutAsked(j);
     rpCutSaidSync(cutDone,busy||asked||!!(lvMine&&lvCv.running));
@@ -31454,7 +31454,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // rolled back), so the list shows it without opening the job.
   function lcRowView(agentId,j){
     if(!agentId||!j||!j.spec){return null;}
-    var cv=rpLiveCutoverFor(agentId,j.spec.id);if(!cv||cv.job!==j.spec.id||(cv.agent&&cv.agent!==agentId)){return null;}
+    var cv=rpLiveCutoverFor(agentId,j.spec.id);if(!cv||cv.job!==j.spec.id){return null;}
     if(cv.running){
       // A target that restarts says nothing more: what it said last is not what happens now.
       var tg=rpTargetForJob(agentId,j);
@@ -31763,6 +31763,11 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       rpArm={};request('POST','/api/repl/targets',{action:'remove',id:id},function(err,data){if(err){notice(String(err),true);return;}rpState=rpState||{};rpState.targets=vmArr(data&&data.targets);if(fvTargetId===id){fvTargetId='';}renderRpTargets();renderRpAgents();renderRoleChip();});return;}
     if(b.getAttribute('data-rp-open-diskcopy')){showTool('diskcopy');return;}
     if(b.getAttribute('data-rp-open-here')){rpHereOpen();return;}
+    if((id=b.getAttribute('data-rp-forget'))&&!rpArm['forget'+id]&&rpOpenCut(id)){
+      var fa=rpAgent(id)||{};cfmAsk({force:true,title:'Remove '+(fa.name||fa.address)+' from the list?',text:[rpOpenCut(id),'Finish the cutover or roll it back first. After the removal nothing here reminds you of it. The agent keeps running on the server, and it can be added again with its key.'],names:[fa.name||fa.address||''],button:'Remove anyway'},function(){
+        rpPost('/api/repl/agent',{action:'forget',id:id},null,function(err){if(!err){notice('Removed from the list. Its cutover is not finished: add the server again with its key to finish it or roll it back.',false);}});});
+      return;
+    }
     var kinds=['forget'];
     for(var i=0;i<kinds.length;i++){
       if((id=b.getAttribute('data-rp-'+kinds[i]))){
@@ -31782,6 +31787,19 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // result with a fix. The removal runs in the background (/api/repl/state "uninstall").
   var rpUn={id:'',name:'',os:'',sent:false};
   function rpUnAgent(id){return rpAgents().filter(function(a){return a.id===id;})[0]||null;}
+  // rpOpenCut says that a cutover of this server is not finished, or '' (rule 684).
+  function rpOpenCut(id){
+    var a=rpAgent(id)||{},say='';
+    vmArr(a.live&&a.live.jobs).forEach(function(j){
+      var st=(j.status||{}).state,cv=rpLiveCutoverFor(id,j.spec.id),mine=cv&&cv.job===j.spec.id&&!rpTime(cv.rolledBack);
+      if(say||(st!=='cut-over'&&st!=='cutting-over')){return;}
+      if(st==='cutting-over'||mine&&(cv.running||!cv.done&&(cv.error||cv.paused)||lcRestartOf(id,cv))){
+        var n=vmArr(j.spec.stopServices);
+        say='The cutover of '+j.spec.name+' is not finished. '+(n.length?'Its services on the old server are stopped ('+n.join(', ')+') and stay stopped.':'The old server is out of service until it is finished or rolled back.');
+      }
+    });
+    return say;
+  }
   function rpUnState(){var u=rpState&&rpState.uninstall;return u&&u.id===rpUn.id?u:null;}
   var rpUnSign=signInChoice({key:'rpUninstall',remote:true,idPrefix:'rpUn',fields:[byId('rpUnAccountRow')],clear:function(){byId('rpUnUser').value='';byId('rpUnPassword').value='';},
     cant:function(){return rpUn.os==='Linux'?'Linux servers are reached over SSH, which needs a Linux account (root or a sudo account) and its password.':'';},
@@ -31811,7 +31829,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function rpUnStart(){
     if(rpUnWhy()){rpUnSync();return;}
     var body={action:'uninstall',id:rpUn.id};if(!rpUnSign.current()){body.user=trimText(byId('rpUnUser').value);body.password=byId('rpUnPassword').value;}
-    cfmAsk({title:'Uninstall agent',text:'The agent is removed from '+rpUn.name+' and its jobs stop.',button:'Uninstall agent'},function(){
+    var openCut=rpOpenCut(rpUn.id);cfmAsk({force:!!openCut,title:'Uninstall agent',text:(openCut?[openCut,'Without the agent it can no longer be finished or rolled back from here.']:[]).concat('The agent is removed from '+rpUn.name+' and its jobs stop.'),button:'Uninstall agent'},function(){
       if(rpState){rpState.uninstall={id:rpUn.id,name:rpUn.name,running:true,started:new Date().toISOString(),log:[]};}rpUnRender();
       request('POST','/api/repl/agent',body,function(err){byId('rpUnPassword').value='';body.password='';
         if(err){if(rpState){rpState.uninstall={id:rpUn.id,name:rpUn.name,running:false,ok:false,say:'The removal did not start.',do:String(err),fix:'retry'};}rpUnRender();return;}
@@ -31853,7 +31871,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   }
   function rpUnReset(){if(rpState&&rpState.uninstall&&!rpState.uninstall.running){rpState.uninstall=null;}request('POST','/api/repl/agent',{action:'clear-uninstall'},function(){});rpUnRender();}
   function rpUnForget(){
-    cfmAsk({title:'Remove from list only',text:'The agent keeps running on '+rpUn.name+'. Add it again with its key to manage it.',button:'Remove from list'},function(){
+    var openCut=rpOpenCut(rpUn.id);cfmAsk({force:!!openCut,title:'Remove from list only',text:(openCut?[openCut]:[]).concat('The agent keeps running on '+rpUn.name+'. Add it again with its key to manage it.'),button:'Remove from list'},function(){
       request('POST','/api/repl/agent',{action:'forget',id:rpUn.id},function(err){if(err){byId('rpUnWhy').textContent=String(err);return;}actShow(byId('rpUnForm'),false);notice('Removed '+rpUn.name+' from the list. The agent keeps running there.',false);rpRefresh();});});
   }
 

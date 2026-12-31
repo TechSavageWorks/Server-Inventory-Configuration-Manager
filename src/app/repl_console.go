@@ -115,9 +115,13 @@ type replSummary struct {
 }
 
 type replConsole struct {
-	mu        sync.Mutex
-	path      string
-	agents    []*replAgentRecord
+	mu     sync.Mutex
+	path   string
+	agents []*replAgentRecord
+	// gone are the record IDs of servers taken off the list, by the agent's
+	// certificate. Paired again, a server gets its ID back: its drive plan
+	// and an unfinished cutover on the target name it (rule 684).
+	gone      map[string]string
 	live      map[string]*replAgentLive
 	seal      func([]byte) ([]byte, error)
 	unseal    func([]byte) ([]byte, error)
@@ -220,10 +224,12 @@ func newReplConsole(path string, seal, unseal func([]byte) ([]byte, error)) (*re
 	}
 	var saved struct {
 		Agents []*replAgentRecord `json:"agents"`
+		Gone   map[string]string  `json:"gone"`
 	}
 	if err := json.Unmarshal(raw, &saved); err != nil {
 		return nil, fmt.Errorf("%s is damaged: %w", path, err)
 	}
+	c.gone = saved.Gone
 	for _, record := range saved.Agents {
 		sealed, err := base64.StdEncoding.DecodeString(record.SealedKey)
 		if err == nil {
@@ -297,7 +303,8 @@ func (c *replConsole) noteSeenLocked(agent string, jobs []replJobView) {
 func (c *replConsole) saveLocked() error {
 	saved := struct {
 		Agents []*replAgentRecord `json:"agents"`
-	}{c.agents}
+		Gone   map[string]string  `json:"gone,omitempty"`
+	}{c.agents, c.gone}
 	raw, err := json.MarshalIndent(saved, "", "  ")
 	if err != nil {
 		return err
@@ -393,6 +400,10 @@ func (c *replConsole) Add(ctx context.Context, address, thumbprint, key string, 
 			return record, c.saveLocked()
 		}
 	}
+	if id := c.gone[record.Thumbprint]; id != "" && !c.listedLocked(id) {
+		record.ID = id
+	}
+	delete(c.gone, record.Thumbprint)
 	c.agents = append(c.agents, record)
 	c.live[record.ID] = &replAgentLive{Reachable: true, Checked: time.Now().UTC(), LastContact: time.Now().UTC(), Capabilities: hello.Capabilities, Version: hello.Version, Computer: hello.Computer, Platform: hello.Platform, DirectUpdate: hello.DirectUpdate}
 	return record, c.saveLocked()
@@ -458,10 +469,26 @@ func (c *replConsole) Forget(id string) error {
 		if record.ID == id {
 			c.agents = append(c.agents[:i], c.agents[i+1:]...)
 			delete(c.live, id)
+			if record.Thumbprint != "" {
+				if c.gone == nil {
+					c.gone = map[string]string{}
+				}
+				c.gone[record.Thumbprint] = id
+			}
 			return c.saveLocked()
 		}
 	}
 	return errors.New("that agent is not listed")
+}
+
+// listedLocked says whether a record has this ID. Caller holds c.mu.
+func (c *replConsole) listedLocked(id string) bool {
+	for _, record := range c.agents {
+		if record.ID == id {
+			return true
+		}
+	}
+	return false
 }
 
 // SetSSH records how a Linux agent was installed.

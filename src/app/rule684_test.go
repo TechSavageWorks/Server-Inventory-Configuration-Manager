@@ -180,10 +180,36 @@ func TestAStoppedCutoverIsNotCutOver(t *testing.T) {
 			t.Error("the stopped cutover is what the row says")
 		}
 	}
+	// Another computer knows the same job by another agent record.
+	paired := []asRow{{Kind: asKindJob, Agent: "b7", Job: "j1", State: asCutOver}}
+	if asNoteCutOpen(paired, []*lcView{{Agent: "a1", Job: "j1", Error: "x"}}); paired[0].State != asFailed {
+		t.Fatalf("%+v", paired[0])
+	}
 	later := &lcView{Agent: "a1", Job: "j1", Done: true, Started: now}
 	rows := []asRow{{Kind: asKindJob, Agent: "a1", Job: "j1", State: asCutOver}}
 	asNoteCutOpen(rows, []*lcView{later, {Agent: "a1", Job: "j1", Error: "x", Started: now.Add(-time.Hour)}})
 	if rows[0].State != asCutOver {
 		t.Fatal("an older record counted")
+	}
+}
+
+// Fault 380: after the roll back no step says that the services stay stopped.
+func TestARolledBackCutoverForgetsTheChoice(t *testing.T) {
+	now := time.Date(2026, 12, 31, 3, 0, 0, 0, time.UTC)
+	var r lcRunner
+	_ = r.Begin("a1", "j1", lcTestPlan(), now)
+	r.view.DownSince = now
+	r.Run(&lcHoldFake{r: &r, at: "drives"}, func(string) {}, func() time.Time { return now })
+	said := func() (all string) {
+		for _, s := range r.View().Steps {
+			all += s.Detail + "\n"
+		}
+		return all
+	}
+	if !strings.Contains(said(), "until you choose one of the two") {
+		t.Fatal(said())
+	}
+	if !r.rolledBack("a1", "j1", now) || strings.Contains(said(), "stay") && !strings.Contains(said(), "runs again") || strings.Contains(said(), "until you choose") || !strings.Contains(said(), "it was stopped as asked") {
+		t.Fatal(said())
 	}
 }
