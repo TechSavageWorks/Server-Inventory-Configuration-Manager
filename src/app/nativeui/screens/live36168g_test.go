@@ -72,3 +72,29 @@ func TestReadyToCutOverNamesWhatIsPaused(t *testing.T) {
 		t.Fatal(s)
 	}
 }
+
+// After Remove no other target is picked, so a second click at the same
+// place can't take the next one off too (lab, point 369).
+func TestRemovingATargetPicksNoOther(t *testing.T) {
+	r, _ := rpLocalScreen(t)
+	r.setView("targets")
+	two := r.state.Targets[0]
+	two.ID, two.Name = "t2", "HV02"
+	r.state.Targets = append(r.state.Targets, two)
+	r.refresh()
+	r.list.Selected = "t|t1"
+	r.takenOff = "t1"
+	r.refresh() // while the request runs the row is still there
+	r.note = "The target was taken off the list."
+	r.state.Targets = r.state.Targets[1:]
+	r.refresh()
+	r.refresh()
+	if r.list.Selected != "" || len(r.tasks.Danger) != 0 {
+		t.Fatalf("picked %q after the removal", r.list.Selected)
+	}
+	r.list.Selected = "t|t2"
+	r.refresh()
+	if r.takenOff != "" || len(r.tasks.Danger) != 1 {
+		t.Fatal("a row the user picks shows as before")
+	}
+}

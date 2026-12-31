@@ -28,6 +28,9 @@ func (r *Replicate) showPane() {
 			msg = "Pick a target server in the list to see its details here."
 		}
 		r.body.Children = []ui.Widget{dpEmpty(msg)}
+		if r.takenOff != "" {
+			r.body.Children = append(r.body.Children, r.noteLine()...)
+		}
 	case kind == "t":
 		r.targetPane(a)
 	case kind == "a":
@@ -175,6 +178,7 @@ func (r *Replicate) targetPane(id string) {
 	}}}
 	r.tasks.Danger = []*ui.Task{
 		{Text: "Remove", Icon: "delete", Disabled: r.busy, Tooltip: "Takes the target off this console's list; the Target service keeps running there", OnClick: func() {
+			r.takenOff = t.ID
 			r.targetsPost(map[string]any{"action": "remove", "id": t.ID}, "The target was taken off the list.")
 		}},
 	}

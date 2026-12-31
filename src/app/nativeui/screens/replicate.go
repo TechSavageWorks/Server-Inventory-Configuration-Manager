@@ -20,7 +20,10 @@ import (
 type Replicate struct {
 	// jobFor is the agent whose New job waits for the first answer.
 	jobFor string
-	vssOwn *vssCache // the drives' shadow copy answers when Jobs isn't there
+	// takenOff is the target just removed: nothing is picked in its place, so
+	// a second click can't remove the next one too (lab, point 369).
+	takenOff string
+	vssOwn   *vssCache // the drives' shadow copy answers when Jobs isn't there
 	// seenSeeded is which jobs had their initial copy at the last read.
 	seenSeeded       map[string]bool
 	emptyTop, emptyT ui.Widget
@@ -637,7 +640,13 @@ func (r *Replicate) refresh() {
 	}
 	r.count.Hidden = r.count.Text == ""
 	if !contains(r.keys, r.list.Selected) {
-		r.list.Selected = r.firstPick()
+		r.list.Selected = ""
+		if r.takenOff == "" || r.view != "targets" {
+			r.list.Selected = r.firstPick()
+			r.takenOff = ""
+		}
+	} else if r.list.Selected != "t|"+r.takenOff {
+		r.takenOff = ""
 	}
 	r.showPane()
 	if r.isoJobs != nil {
