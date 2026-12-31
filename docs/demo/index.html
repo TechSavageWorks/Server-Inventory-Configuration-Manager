@@ -37930,7 +37930,15 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     asFormSync();
     asPaneRender(asShown());asPaneHead(asShown());
   }
+  // The other Hyper-V host that receives the copies of every one of these
+  // jobs: a test VM runs there, so its Start VMs from copies page opens (rule 684).
+  function asTestElsewhere(rows){
+    var at='';
+    for(var i=0;i<rows.length;i++){var r=rows[i],j=r.kind==='job'?rpJob(r.agent,r.job):null,t=j&&rpTargetForJob(r.agent,j);if(!t||t.isLocal||(at&&at!==t.id)){return '';}at=t.id;}
+    return at;
+  }
   function asShowForm(action){
+    if(action==='test'){var there=asTestElsewhere(asApplies('test'));if(there){asShowForm('');fvTargetOpen(there);return;}}
     asForm=action;var id=action?asForms[action]:'';Object.keys(asForms).forEach(function(k){if(asForms[k]!==id){actShow(byId(asForms[k]),false);}});
     if(!action){syncAs();return;}
     var list=asApplies(action);actShow(byId(id),true,function(){if(asForm===action){asForm='';syncAs();}});
@@ -42475,7 +42483,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(t.hasAttribute('data-mp-endtest')){nwPlanAction({action:'endTest',id:nw.planId,vmIds:[t.getAttribute('data-mp-endtest')]});return;}
     if(t.id==='nwCutNow'){var ids=nwChosen().map(function(v){return v.id;}),c=byId('nwCutConfirm'),pl=nwPlan();if(nwCutWhy()||!pl){return;}cfmAsk({names:nwChosen().map(function(v){return v.name;}),title:'Cut over '+vmPlural(ids.length,'VM'),text:['Each chosen VM\'s guest is shut down now, its last changes are copied and the Hyper-V VM is created. The old VM is left off so you can roll back by starting it.'].concat(vmCutNotes(ids),nwCutPaused(nwChosen())),button:'Cut over now'},function(){nwPlanAction({action:'cutover',id:nw.planId,vmIds:ids,at:'now',confirm:cfmVal(c,pl.name)},function(err){if(!err){nwRowsChosen={};cfmClear(c);actShow(byId('nwActForm'),false);}else{vmSetStatus('nwActStatus',err,true);}});});return;}
     if(t.id==='nwCutOpen'){if(!nwCutWhy(true)){nwActOpen('vm');}return;}
-    if(t.id==='nwSrvGo'){var a0=(byId('nwSrvAction')||{}).value||'sync';if(nwSrvRunWhy(true)){return;}if(nwSrvNeedsWindow(a0)){nwActOpen('srv');}else{nwSrvRun();}return;}
+    if(t.id==='nwSrvGo'){var a0=(byId('nwSrvAction')||{}).value||'sync';if(nwSrvRunWhy(true)){return;}var th0=a0==='test'?asTestElsewhere(nwSrvActionRows(a0)):'';if(th0){fvTargetOpen(th0);return;}if(nwSrvNeedsWindow(a0)){nwActOpen('srv');}else{nwSrvRun();}return;}
     if(t.id==='nwActClose'||t.id==='nwActCancel'){actShow(byId('nwActForm'),false);return;}
   });
   byId('tabWizard').addEventListener('change',function(e){

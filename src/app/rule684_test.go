@@ -59,6 +59,35 @@ func TestAdaptersNamedAlikeAreToldApartInTheLog(t *testing.T) {
 	}
 }
 
+// A VM that can't start is taken away again; only the VM the script made is.
+func TestFailedStartFromCopiesLeavesNoVM(t *testing.T) {
+	for _, mode := range []string{"test", "production"} {
+		r := replFailoverRequest{Mode: mode, Name: "APP01-TEST", Copies: []string{"APP01-disk0.vhdx"}, Generation: 2, CPUs: 2, MemoryMB: 2048, Start: true, Cluster: true}
+		plan, children, err := replFailoverPlan(r, `D:\Received`, `D:\Received\Test failovers`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		script := replFailoverUndoScript(plan, replFailoverScript(plan, `D:\Received`, r.Copies, children), mode == "test")
+		undo := script[strings.LastIndex(script, "$undoWhy = [string]"):]
+		if !strings.Contains(undo, "Remove-VM -VM $undoVM") || strings.Contains(undo, "-Name") || strings.Contains(undo, "Remove-Item") {
+			t.Fatalf("%s: %s", mode, undo)
+		}
+		if strings.Contains(undo, "-TurnOff") != (mode == "test") || strings.Contains(undo, "Remove-ClusterGroup") != (mode == "production") || strings.Contains(script, "$oldDisks") != (mode == "test") {
+			t.Fatalf("%s: %s", mode, script)
+		}
+		if strings.Count(script, "{") != strings.Count(script, "}") {
+			t.Fatalf("%s: braces differ", mode)
+		}
+		got := replStartFailedText(plan, "exit status 1: VM-SIZE 2147483648 2 0 1 2\r\nStart-VM : 'APP01-TEST' failed to start. Not enough memory in the system to start the virtual machine.", false)
+		if !strings.Contains(got, "needs 2.0 GB of memory") || !strings.Contains(got, "Nothing was left behind") || strings.Contains(got, "VM-SIZE") {
+			t.Fatal(got)
+		}
+		if got = replStartFailedText(plan, "exit status 1: x "+replNewVMLeft+" (denied).", true); !strings.Contains(got, "still on the host") || strings.Contains(got, "Nothing was left") {
+			t.Fatal(got)
+		}
+	}
+}
+
 func TestFailedCheckForgetsAnEarlierVerification(t *testing.T) {
 	at := time.Unix(100000, 0)
 	old := &replDiskCheckpoint{Sequence: 4, Point: at, Verified: at, VerifiedSequence: 4}

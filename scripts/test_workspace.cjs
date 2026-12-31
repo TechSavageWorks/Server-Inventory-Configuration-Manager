@@ -16453,6 +16453,30 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   }
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Test failover in Jobs opens Start VMs from copies on the host that holds the copies',async()=>{const f=await fixture(browser);try{
+  f.state.computerName='ADMIN01';f.repl.computer='ADMIN01';
+  f.repl.targets=[
+   {id:'t1',name:'HV-01',address:'192.0.2.50:44380',thumbprint:'AAAA1111',live:{reachable:true,info:{isHyperV:true,folder:'D:\\Replicas'}}},
+   {id:'t2',name:'HV-02',address:'192.0.2.51:44380',thumbprint:'BBBB2222',live:{reachable:true,info:{isHyperV:true,folder:'D:\\Replicas'}}}];
+  const job=(id,to,tp)=>({spec:{id,name:id,rpoMinutes:15,receiver:{address:to,thumbprint:tp},disks:[]},rpoSeconds:30,status:{state:'idle',rounds:3,seeded:true,disks:[]}});
+  f.repl.agents=[{id:'ag1',name:'APP01',address:'192.0.2.10:44390',os:'Windows',live:{reachable:true,version:'3.6.169',computer:'APP01',platform:'Windows Server 2022',jobs:[job('j1','192.0.2.51:44380','BBBB2222')],alerts:[]}},
+   {id:'ag2',name:'SQL01',address:'192.0.2.11:44390',os:'Windows',live:{reachable:true,version:'3.6.169',computer:'SQL01',platform:'Windows Server 2022',jobs:[job('j2','192.0.2.60:44380','CCCC3333')],alerts:[]}}];
+  Object.assign(f.repl,{serial:2,here:{installed:false,running:false},local:{computer:'ADMIN01',hyperV:false,running:false},summary:{agents:2,unreachable:0,jobs:2,healthy:2,behind:0,failing:0,paused:0,cutOver:0,alerts:0}});
+  const row=(ag,id,name)=>({key:'job:'+ag+'|'+id,kind:'job',method:'Agent replication',name,agent:ag,job:id,state:'insync',stateText:'In sync',percent:-1,lagSeconds:30,limitMinutes:15,wave:1,actions:['sync','test']});
+  f.servers.rows=[row('ag1','j1','APP01'),row('ag2','j2','SQL01')];f.servers.summary={total:2,states:{insync:2},plans:[]};
+  await goTool(f,'replicate');await f.page.waitForSelector('#rpAgents tr[data-rp-row="ag1|j1"]');
+  await goTool(f,'servers');
+  // Copies on a host that this computer doesn't know keep the window.
+  await f.page.locator('[data-as-row="job:ag2|j2"]').check();
+  await viaTask(f,'#asPane [data-as-life="test"], #asPane [data-as-act="test"]');
+  await f.page.waitForFunction(()=>!!document.querySelector('#asTestRun')?.offsetParent);
+  await f.page.locator('#asFormTest [data-as-cancel]').first().click();
+  await f.page.locator('[data-as-row="job:ag2|j2"]').uncheck();
+  await f.page.locator('[data-as-row="job:ag1|j1"]').check();
+  await viaTask(f,'#asPane [data-as-life="test"], #asPane [data-as-act="test"]');
+  await f.page.waitForFunction(()=>!!document.querySelector('#fvTargetSelect')?.offsetParent&&document.querySelector('#fvTargetSelect').value==='t2');
+  assert.equal(await f.page.evaluate(()=>!!document.querySelector('#asTestRun').offsetParent),false);
+ }finally{await f.close();}});
  await check('Admin console multi-target network visualizer, clean bottom header verbiage, and right-hand Job details cards',async()=>{const f=await fixture(browser);try{
   const GiB=1073741824,now=new Date().toISOString();
   f.state.computerName='ADMIN01';

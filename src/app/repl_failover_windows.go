@@ -263,15 +263,20 @@ func (a *application) replStartFromCopiesLocked(r replFailoverRequest, list []re
 		}
 	}
 	a.vmwareLog("Starting %s from %s (%s).", plan.Name, strings.Join(r.Copies, ", "), map[bool]string{true: "test failover on differencing disks", false: "production"}[r.Mode == "test"])
-	out, err := vmRunPowerShell(replFailoverScript(plan, folder, r.Copies, children))
+	out, err := vmRunPowerShell(replFailoverUndoScript(plan, replFailoverScript(plan, folder, r.Copies, children), r.Mode == "test"))
 	if err != nil {
-		if r.Mode == "test" {
-			// Undo what was made; the copies are never touched.
-			vmRunPowerShell(replFailoverEndScript(replFailover{Name: plan.Name, VMID: "00000000-0000-0000-0000-000000000000", Copies: r.Copies, Children: children}, folder))
+		disksLeft := false
+		if r.Mode == "test" && !strings.Contains(err.Error(), "already exists; nothing was changed") {
+			// The script took its VM away again; this removes the test disks.
+			// The copies are never touched.
+			if _, undoErr := vmRunPowerShell(replFailoverEndScript(replFailover{Name: plan.Name, VMID: "00000000-0000-0000-0000-000000000000", Copies: r.Copies, Children: children}, folder)); undoErr != nil {
+				disksLeft = true
+				a.vmwareLog("The test disks of %s could not all be removed: %v", plan.Name, undoErr)
+			}
 		}
 		release()
 		a.vmwareLog("%s could not be started: %v", plan.Name, err)
-		return replFailover{}, http.StatusBadRequest, errors.New("The VM could not be created: " + err.Error())
+		return replFailover{}, http.StatusBadRequest, errors.New(replStartFailedText(plan, err.Error(), disksLeft))
 	}
 	id := strings.TrimSpace(out[strings.LastIndexAny(out, "\r\n")+1:])
 	if !vmHyperVIDPattern.MatchString(id) {
