@@ -319,6 +319,30 @@ func replSetupReason(err error) string {
 	return strings.ToUpper(reason[:1]) + reason[1:]
 }
 
+// replNoHyperV is what the user reads when a server picked to run the new VMs
+// can't run any (rule 706). The setup looks for Hyper-V before it sends
+// anything, so nothing is left on that server.
+func replNoHyperV(host string, err error) *userMsg {
+	if err == nil {
+		return nil
+	}
+	switch text := err.Error(); {
+	case strings.Contains(text, "NOHYPERVTOOLS: "):
+		return &userMsg{
+			Say:     host + " has Hyper-V but not its PowerShell tools, which make the new VMs. Nothing was installed on it.",
+			Do:      "Add the feature Hyper-V Module for Windows PowerShell on " + host + ", then try again.",
+			Details: text,
+		}
+	case strings.Contains(text, "NOHYPERV: "):
+		return &userMsg{
+			Say:     host + " is not a Hyper-V host, so it cannot run the new VMs. Nothing was installed on it.",
+			Do:      "Choose a server that has the Hyper-V role.",
+			Details: text,
+		}
+	}
+	return nil
+}
+
 // replReachName is the name to reach a known target by. PowerShell remoting
 // refuses an address (rule 185), so a target recorded by its address is
 // reached by the computer name it reported, when that name leads to it.

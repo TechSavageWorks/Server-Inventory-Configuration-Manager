@@ -286,6 +286,21 @@ func vsReadChangeTimes(ctx context.Context, dir string, buf []byte, entry func(a
 
 var procGetProcessIoCounters = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetProcessIoCounters")
 
+// vsWrittenBy is how many bytes a running process has written, 0 when
+// Windows doesn't say.
+func vsWrittenBy(pid int) int64 {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if err != nil {
+		return 0
+	}
+	defer windows.CloseHandle(h)
+	var counters [6]uint64 // read, write, other operations; then their bytes
+	if ok, _, _ := procGetProcessIoCounters.Call(uintptr(h), uintptr(unsafe.Pointer(&counters[0]))); ok == 0 {
+		return 0
+	}
+	return int64(counters[4])
+}
+
 // vsWatchTouched keeps the drive's note at how much of those files the running
 // robocopy wrote, until stop is called: replaced files do not fill the drive,
 // so its row would stand still for hours.

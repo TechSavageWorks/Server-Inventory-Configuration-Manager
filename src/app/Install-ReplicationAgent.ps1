@@ -9,6 +9,7 @@ param(
     [string]$AppVersion = '',
     [switch]$ReplaceKeys,
     [switch]$RequireTargetKey,
+    [switch]$RequireHyperV,
     [string]$AnswerFile = '',
     [switch]$InputFromStdin
 )
@@ -40,7 +41,8 @@ param(
 # Receiver mode (AGENTS rule 200) sends the same program the same way and
 # runs its --receiver-service-install, which installs the disk receiver
 # service on that computer. Its thumbprint, pairing code and administration
-# key go back on the @@AGENT@@ line only.
+# key go back on the @@AGENT@@ line only. With -RequireHyperV (rule 706) a
+# server that can't run VMs is refused before anything is sent to it.
 # Start mode (2026-12-16, James: "we need a fix so that's not needed
 # anymore", after a source agent stayed stopped until he reinstalled it)
 # runs the installed agent's own --agent-start, which starts its service
@@ -159,7 +161,16 @@ $prepare = {
         } catch { }
         try { $existing.running = ((Get-Service -Name 'SIMMReplicationAgent' -ErrorAction Stop).Status -eq 'Running') } catch { }
     }
+    # What the Target Service itself looks for before it calls a computer a
+    # Hyper-V host: the service's program and the PowerShell module.
+    $hyperV = 'no'
+    $system = Join-Path $env:SystemRoot 'System32'
+    if (Test-Path -LiteralPath (Join-Path $system 'vmms.exe')) {
+        $hyperV = 'tools'
+        if (Test-Path -LiteralPath (Join-Path $system 'WindowsPowerShell\v1.0\Modules\Hyper-V')) { $hyperV = 'yes' }
+    }
     return @{
+        hyperV = $hyperV
         computer = [string]$env:COMPUTERNAME
         existing = $existing
         admin = [bool]$admin
@@ -376,6 +387,8 @@ try {
     if (-not $info.admin) { throw ($label + ' is not an administrator on ' + $Target + '. ' + $needs + ' the agent needs an administrator account there.') }
     if (-not $info.is64) { throw ($Target + ' runs 32-bit Windows; the agent needs 64-bit Windows.') }
     $run = [string]$info.run
+    if ($RequireHyperV -and [string]$info.hyperV -eq 'no') { throw ('NOHYPERV: the Hyper-V role is not installed on ' + $Target + '.') }
+    if ($RequireHyperV -and [string]$info.hyperV -eq 'tools') { throw ('NOHYPERVTOOLS: the Hyper-V module for Windows PowerShell is not installed on ' + $Target + '.') }
 
     if ($Mode -eq 'Uninstall') {
         Write-Log ($Target + ': removing the agent.')
