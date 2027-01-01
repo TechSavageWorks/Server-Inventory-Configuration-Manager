@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io/fs"
 	"os"
@@ -60,7 +61,38 @@ func vsHalfBegin(q *vsPair, at time.Time) {
 	q.Half = &h
 }
 
-// vsHalfOwn notes the file our own block copy had not finished.
+type vsWritingKey struct{}
+
+// vsWithWriting has our own block copy say which file it writes: on before the
+// first changed block is written into it, off when the file is whole. Every
+// way of copying goes through the one writer, so none can forget it (rule 704).
+func vsWithWriting(ctx context.Context, say func(rel string, on bool)) context.Context {
+	return context.WithValue(ctx, vsWritingKey{}, say)
+}
+
+func vsWritingOf(ctx context.Context) func(rel string, on bool) {
+	if say, ok := ctx.Value(vsWritingKey{}).(func(string, bool)); ok {
+		return say
+	}
+	return func(string, bool) {}
+}
+
+// vsHalfWriting keeps Own: the files our block copy is in the middle of.
+func vsHalfWriting(q *vsPair, rel string, on bool) {
+	if q.Half == nil || containsFold(q.Half.Own, rel) == on {
+		return
+	}
+	h := *q.Half
+	if on {
+		h.Own = append(append([]string(nil), h.Own...), rel)
+	} else {
+		h.Own = vsWithout(h.Own, []string{rel})
+	}
+	q.Half = &h
+}
+
+// vsHalfOwn notes the file that the block copy of an older version had not
+// finished when the application stopped; vsHalfWriting does it since.
 func vsHalfOwn(q *vsPair) {
 	s := q.SnapNow
 	if s == nil || q.Half == nil || s.Name == "" || s.Sent <= 0 || s.FileSize <= 0 || s.FileDone >= s.FileSize || containsFold(q.Half.Own, s.Name) {

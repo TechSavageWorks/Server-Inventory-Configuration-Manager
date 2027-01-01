@@ -1961,7 +1961,7 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await goTool(f,'servers');await f.page.waitForFunction(()=>document.querySelectorAll('#asRows tr[data-dp-id]').length===6,null,{timeout:15000});
   const cell=n=>f.page.locator('#asRows tr[data-dp-id]').filter({hasText:n});
   assert.equal(await cell('FILES01').locator('[data-as-needs]').textContent(),'Password needed');assert.equal(await cell('FILES01').locator('[role=progressbar]').count(),1,'the round is still shown');
-  assert.equal(await cell('FILES02').locator('[data-as-needs]').textContent(),'Drive copies stopped');assert.equal(await cell('FILES03').locator('[data-as-needs]').count(),0);assert.match(await cell('FILES09').textContent(),/Restart target to finish/);
+  assert.equal(await cell('FILES02').locator('[data-as-needs]').textContent(),'Drive copies stopped');assert.equal(await cell('FILES03').locator('[data-as-needs]').count(),0);assert.match(await cell('FILES09').textContent(),/Ready to restart/);
   // Fault 379: a cutover that stopped on the target isn't cut over.
   assert.match(await cell('FILES05').textContent(),/Cutover stopped/);assert.equal(await cell('FILES05').locator('.failed').count()>0,true);
   const box=await cell('FILES01').locator('[data-as-needs]').evaluate(n=>({cut:n.scrollWidth>n.clientWidth+1,inside:n.getBoundingClientRect().right<=n.closest('td').getBoundingClientRect().right+1}));assert.deepEqual(box,{cut:false,inside:true});
@@ -13596,6 +13596,9 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   assert.equal(await f.page.locator('#rmMode option[value="oneclick"]').evaluate(o=>o.disabled),false);
   assert.match(await f.page.locator('#rmKindText').textContent(),/from the files copied until/);
   assert(!await f.page.locator('#rmHereBox').evaluate(e=>e.classList.contains('hidden')));
+  // Rule 702: the last question before a failover names how old the copy is.
+  await f.page.keyboard.press('Escape');await f.page.evaluate(()=>document.querySelector('#rmFailNow').click());await f.page.locator('#cfmDialogGo').click();
+  await f.page.waitForFunction(()=>[...document.querySelectorAll('dialog[open]')].some(d=>/^Fail over/.test(d.querySelector('h2,h3')?.textContent||'')&&/files copied until 1:00 PM/.test(d.textContent)),null,{timeout:8000});
   assert.deepEqual(f.errors,[]);
  }finally{await f.close();}});
  await check('Tasks panel: limits actions to those relevant to the selected item across Replicate jobs/agents, Plans multi-select, and Replicate folders',async()=>{const f=await fixture(browser);try{
@@ -13788,11 +13791,14 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await f.page.waitForFunction(()=>document.querySelector('#rpAgents tr[data-rp-row="ag1|half-files"]')?.innerText.includes('Copy not finished'),null,{timeout:12000});
   assert.equal(await badge('D'),'Copy not finished');
   // A failed pass: the card itself names what is missing (rule 696).
-  Object.assign(pl.pairs[0],{state:'failed',error:'3 file(s) not copied, for example D:\\a.bin.',failed:3,failedDetails:['a','b','c'].map(n=>({path:'D:\\'+n+'.bin',code:'59',reason:'An unexpected network error occurred.'})),half:{at:now,gone:['a.bin','b.bin','c.bin']}});f.repl.serial++;
+  const good=new Date(Date.now()-3*3600e3);
+  Object.assign(pl.pairs[0],{state:'failed',error:'3 file(s) not copied, for example D:\\a.bin.',lastOk:good.toISOString(),failed:3,failedDetails:['a','b','c'].map(n=>({path:'D:\\'+n+'.bin',code:'59',reason:'An unexpected network error occurred.'})),half:{at:now,gone:['a.bin','b.bin','c.bin']}});f.repl.serial++;
   await f.page.waitForFunction(()=>/Failed[\s\S]*3 files missing/.test(document.querySelector('#rpPane [data-drive-key="file:D"]')?.innerText||''),null,{timeout:12000});
   assert.match(await f.page.locator('#rpPane [data-drive-key="file:D"] .rp-card-amount').getAttribute('title'),/a\.bin, b\.bin, c\.bin/);
   await f.page.locator('#rpPane #rpCardsGrid [data-drive-key="file:D"]').click();await f.page.waitForSelector('#rpDriveDrawer[open]');
   assert.match(await f.page.locator('#rpDriveDrawer').innerText(),/not copied[\s\S]*took 3 files off the new server: a\.bin, b\.bin, c\.bin/i);
+  // Rule 704: a failed pass is not the last copy.
+  const lastCopy=(await f.page.locator('#rpDriveDrawer').innerText()).match(/Last copy ([^\n·]*)/);assert(lastCopy,'no last copy');assert(new RegExp('\\b('+good.getHours()+'|'+((good.getHours()%12)||12)+'):'+String(good.getMinutes()).padStart(2,'0')).test(lastCopy[1]),lastCopy[1]+' '+good);
   await f.page.locator('#rpDriveClose').click();
   Object.assign(pl.pairs[0],{state:'done'});['error','failed','failedDetails'].forEach(k=>delete pl.pairs[0][k]);
   delete pl.pairs[0].half;f.repl.serial++;
@@ -16226,10 +16232,25 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   info.capabilities.push('restart-prepared');job.status.state='cutting-over';// the old server went off before anyone read that its job was done
   const go=p.locator('#rpLiveSteps [data-lc-restart-go]');await go.waitFor({timeout:20000});
   const text=await p.locator('#rpLiveSteps').textContent();assert.match(text,/Prepared: waits for your restart/);assert.match(text,/BIRCH is ready\. Restart it to finish the move/);assert.match(text,/The move ends once the target restarts/);assert(!/Cutover finished/.test(text));
-  assert.match(await p.locator('#rpAgents tr[data-rp-row="ag1|jobA"] [data-lc-row-restart]').textContent(),/Restart target to finish/);
+  assert.match(await p.locator('#rpAgents tr[data-rp-row="ag1|jobA"] [data-lc-row-restart]').textContent(),/Ready to restart/);
   if(process.env.SIMM_LM_SHOT){await p.screenshot({path:process.env.SIMM_LM_SHOT+'/restart-prepared.png'});}
   await go.click();await p.locator('#cfmDialog[open]').waitFor();assert.equal(asked.length,0,'nothing restarts before the confirmation');
   await p.locator('#cfmDialogGo').click();await p.waitForFunction(()=>/The old server answers again/.test(document.body.textContent),null,{timeout:10000});
+  // Rule 702: after a failover the job of the dead server stays as it was last heard, and the restart is the one button everywhere.
+  cut.steps.shift();delete cut.downSince;job.status.state='idle';f.repl.serial++;
+  const inRow=p.locator('#rpAgents tr[data-rp-row="ag1|jobA"] [data-lc-restart-go]');
+  await p.waitForFunction(()=>document.querySelector('#rpSync').classList.contains('hidden'),null,{timeout:20000});
+  for(const id of ['#rpSync','#rpPause','#rpEdit']){assert(await p.locator(id).evaluate(n=>n.classList.contains('hidden')),id);}
+  assert.equal(await inRow.count(),1);assert.equal(await inRow.textContent(),'Restart BIRCH…');assert.equal(await go.count(),1);
+  assert(!/Start agent|Nothing is copied now/.test(await p.locator('#rpAgents').textContent()+await p.locator('#rpDetails').textContent()));
+  f.servers.rows=[{key:'job:ag1|jobA',kind:'job',method:'Agent replication',agent:'ag1',job:'jobA',name:'OAK',state:'cutover',stateText:'Cut over',percent:-1,lagSeconds:-1,wave:0,actions:[],restartReady:true,reason:'The target server is prepared.'}];f.servers.summary={total:1,states:{cutover:1},scheduled:0,methods:{}};
+  await goTool(f,'servers');const jr=p.locator('#asRows tr[data-dp-id="job:ag1|jobA"]');await jr.locator('[data-lc-restart-go]').waitFor({timeout:20000});await jr.locator('td').nth(1).click();
+  await p.waitForFunction(()=>document.querySelector('#asPane .dp-task-primary')?.getAttribute('data-label')==='Restart BIRCH…',null,{timeout:20000});
+  // A narrow column cuts the words, never the button.
+  if(out){await p.screenshot({path:out+'/restart-after-failover.png'});}
+  const fit=await jr.locator('[data-lc-restart-go]').evaluate(n=>{const c=n.closest('.dp-cell')||n.parentElement,h=c.querySelector('.dp-hint');h.textContent='Old server is on again';c.style.width='180px';const r={b:n.getBoundingClientRect().right,c:c.getBoundingClientRect().right,full:n.scrollWidth<=n.clientWidth,h:h.getBoundingClientRect().width,cls:c.className};c.style.width='';return r;});assert(fit.b<=fit.c+1&&fit.full,JSON.stringify(fit));
+  await jr.locator('[data-lc-restart-go]').click();await p.locator('#cfmDialog[open]').waitFor();await p.keyboard.press('Escape');
+  await goTool(f,'replicate');cut.steps.unshift({id:'drives',title:'Final copy',state:'done'});job.status.state='cutting-over';f.repl.serial++;await go.waitFor({timeout:20000});
   refuse='';await go.click();await p.locator('#cfmDialogGo').click();await p.waitForFunction(()=>/Cutover step 3 of 3/.test(document.querySelector('#rpLiveSteps').textContent),null,{timeout:20000});
   assert.equal(asked.length,2);assert.equal(asked[1][0],'tg1');assert.deepEqual(asked[1][1],{action:'restart-prepared',agent:'ag1',job:'jobA'});assert.equal(await go.count(),0);
   assert.deepEqual(f.dialogs,[]);

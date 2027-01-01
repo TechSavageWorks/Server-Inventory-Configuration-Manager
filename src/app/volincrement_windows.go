@@ -411,7 +411,6 @@ func (a *application) vsTryJournal(ctx context.Context, source string, p vsPair,
 		counts, copyErr := vsApplySelection(ctx, reader, source, p, selection, links, vsScopedCopy)
 		a.vsSetPair(p.Letter, func(q *vsPair) {
 			if q.Dest == p.Dest && q.SnapNow != nil && q.SnapNow.Journal {
-				vsHalfOwn(q)
 				q.SnapNow = nil
 			}
 		})

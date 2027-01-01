@@ -111,4 +111,13 @@ func TestABusyWindowsDriveIsCopiedByName(t *testing.T) {
 	if reader.opens != 0 {
 		t.Error("a second shadow copy was taken")
 	}
+	// Rule 703: what vanished after the plan is left to the next pass.
+	ops := vsFinalOps{Mirror: []string{`Windows\no such folder`}, Files: []vsChange{{`Windows\new.txt`, 1, false}, {`Windows\vanished.txt`, 1, false}, {`Windows\gone folder\x.txt`, 1, false}}}
+	res, err := a.vsFinalApply(context.Background(), reader, "", "", source, p, ops, false, &vsFinalRun{quiet: true})
+	if err != nil || len(res.gone) != 3 || len(res.held) != 0 {
+		t.Errorf("gone %q held %q err %v", res.gone, res.held, err)
+	}
+	if _, err := a.vsFinalApply(context.Background(), reader, "", "", source, p, ops, false, &vsFinalRun{}); err == nil {
+		t.Error("the final copy took a file that is not there for copied")
+	}
 }
