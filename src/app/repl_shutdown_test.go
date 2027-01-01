@@ -168,6 +168,7 @@ func TestAnAgentThatEndsBeforeTheShutdownFinishesIt(t *testing.T) {
 	if n := shutdownCount(p2, 200*time.Millisecond); n != 1 {
 		t.Fatalf("%d shutdowns after the restart", n)
 	}
+	shutdownNoted(t, second, "srv") // saved, on a slow disk too
 	// A third start of the same run never asks twice.
 	third, p3 := shutdownAgent(t, dir, boot, now.Add(2*time.Minute))
 	shutdownStarted(third)
