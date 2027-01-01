@@ -19,9 +19,16 @@ class ShardTests(unittest.TestCase):
             split = shards.shards(names, count, times)
             self.assertEqual(sorted(n for s in split for n in s), sorted(names))
             for part in split:
-                pattern = re.compile(shards.pattern(part))
-                for name in names:
-                    self.assertEqual(bool(pattern.match(name)), name in part)
+                for written in (shards.pattern(part), shards.pattern(part, names)):
+                    pattern = re.compile(written)
+                    for name in names:
+                        self.assertEqual(bool(pattern.match(name)), name in part)
+
+    def test_a_name_that_another_shards_test_continues(self):
+        every = ['TestA', 'TestAB', 'TestABC', 'TestB']
+        for part in (['TestA', 'TestABC'], ['TestAB'], ['TestAB', 'TestB'], every):
+            pattern = re.compile(shards.pattern(part, every))
+            self.assertEqual([n for n in every if pattern.match(n)], part)
 
     def test_every_pattern_fits_a_windows_command_line(self):
         found = set()
@@ -29,8 +36,8 @@ class ShardTests(unittest.TestCase):
             found.update(re.findall(r'^func (Test\w+)\(t \*testing\.T\)', path.read_text(encoding='utf-8'), re.M))
         times = json.loads((ROOT / 'scripts' / 'ci-go-test-times.json').read_text(encoding='utf-8'))
         for part in shards.shards(sorted(found), 4, times):
-            self.assertLess(len(shards.pattern(part)), 30000)
-            self.assertLess(len(shards.pattern(part)), len('|'.join(part)))
+            self.assertLess(len(shards.pattern(part, found)), 30000)
+            self.assertLess(len(shards.pattern(part, found)), len('|'.join(part)))
 
     def test_longest_tests_are_spread(self):
         times = {'TestA': 90, 'TestB': 80, 'TestC': 10, 'TestD': 10}

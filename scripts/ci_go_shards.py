@@ -60,9 +60,19 @@ def grouped(names):
     return '(' + '|'.join(parts) + ')'
 
 
-def pattern(names):
+def beginnings(names, others):
+    # As much of each name as no test of another shard begins with; a name that
+    # another shard's test continues is written whole, with its end.
+    taken = {n[:i] for n in others for i in range(1, len(n) + 1)}
+    return {next((n[:i] for i in range(1, len(n) + 1) if n[:i] not in taken), n + '$') for n in names}
+
+
+def pattern(names, every=()):
+    # every is the whole list that names is a part of.
     # An empty shard matches nothing rather than everything.
-    return '^' + grouped(names) + '$' if names else '^$'
+    if not names:
+        return '^$'
+    return '^' + grouped(beginnings(names, set(every) - set(names)) if every else {n + '$' for n in names})
 
 
 def main():
@@ -97,7 +107,7 @@ def main():
     if args.show:
         for i, s in enumerate(split, 1):
             print(f'shard {i}: {len(s)} tests, about {sum(times.get(n, DEFAULT_SECONDS) for n in s):.0f}s', file=sys.stderr)
-    print(pattern(split[index - 1]))
+    print(pattern(split[index - 1], names))
 
 
 if __name__ == '__main__':

@@ -989,6 +989,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	command.Stdout, command.Stderr = &output, &output
 	var mark vsCursor
 	incremental, journalFinal := false, false
+	var heldNow []string // in use, found by a copy by name (rule 699)
 	a.volsync.mu.Lock()
 	finalMode := a.volsync.finalMode
 	forceWalk := a.volsync.walkNext[strings.ToUpper(p.Letter)]
@@ -1005,7 +1006,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		mark = a.vsJournalMark(ctx, source, p, links)
 		a.vsSetPair(p.Letter, func(q *vsPair) { q.Note = "Comparing every file before the cutover." })
 	default:
-		mark, incremental = a.vsTryJournal(ctx, source, p, final, links)
+		mark, heldNow, incremental = a.vsTryJournal(ctx, source, p, final, links)
 	}
 	var err error
 	if !incremental {
@@ -1132,7 +1133,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	// over file sharing (error 5), and when robocopy cannot copy them, the
 	// system drive's junctions and symbolic links come from a shadow copy the
 	// old server's agent takes as LocalSystem (rules 208, 236).
-	inUse := vsInUsePaths(judged, source)
+	inUse := append(vsInUsePaths(judged, source), heldNow...)
 	prevSnap := p.SnapFiles
 	if journalFinal {
 		// The journal final copy already copied them again, from the
