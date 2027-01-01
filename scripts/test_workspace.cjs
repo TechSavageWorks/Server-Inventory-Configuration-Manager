@@ -1934,6 +1934,10 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   assert.equal(await red.locator('.dp-hint.bad').textContent(),'Old server is still on');
   assert.equal(await f.page.locator('#asRows tr[data-dp-id="job:ag1|j2"] .dp-hint.bad').count(),0);
   if(out){await f.page.screenshot({path:out+'/old-server-still-on.png'});}
+  // It is the next step in the details too, and its button is whole at every width.
+  await red.locator('td').nth(1).click();await f.page.waitForFunction(()=>/^Shut it down/.test(document.querySelector('#asPane .dp-task-primary')?.getAttribute('data-label')||''),null,{timeout:15000});
+  for(const width of [1024,1440,1920]){await f.page.setViewportSize({width,height:900});await f.page.waitForTimeout(300);
+   const b=await red.locator('[data-rp-offnow]').evaluate(n=>({b:n.getBoundingClientRect().right,c:n.closest('td').getBoundingClientRect().right,h:n.closest('td').querySelector('.dp-hint').getBoundingClientRect().width}));assert(b.b<=b.c-1&&b.h>40,width+' '+JSON.stringify(b));}
   await red.locator('[data-rp-offnow]').click();
   await f.page.getByText('Shut down the old server OAK-FS1?').waitFor();assert.equal(f.replCalls.filter(c=>c.body&&c.body.action==='shutdown').length,0,'it asks first');
   await f.page.locator('dialog[open] button').filter({hasText:/^Shut it down$/}).click();
