@@ -517,7 +517,19 @@ func dxWriteRecord(path string, rec dxChangeRecord, fresh bool) error {
 	if err := os.WriteFile(tmp, data, 0644); err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	// Windows refuses to replace a file while it is being read, which the
+	// page does when it lists the changes.
+	return dxRenameSoon(func() error { return os.Rename(tmp, path) }, time.Sleep)
+}
+
+// dxRenameSoon tries for two seconds.
+func dxRenameSoon(rename func() error, wait func(time.Duration)) error {
+	err := rename()
+	for i := 0; err != nil && i < 40; i++ {
+		wait(50 * time.Millisecond)
+		err = rename()
+	}
+	return err
 }
 
 // fixTarget resolves a fix ID (or undo:<record>) to its request and title.
@@ -754,6 +766,7 @@ func (r *dxRunner) applyOne(ctx context.Context, src dxSource, cred dxCred, run 
 				rec.Undo.Title = "Put back: " + p.preview.Title
 			}
 		}
+		var undoErr error
 		werr := os.MkdirAll(folder, 0755)
 		if werr == nil {
 			base := rec.AppliedAt.Local().Format("20060102-150405") + "-" + p.req.Kind
@@ -769,9 +782,13 @@ func (r *dxRunner) applyOne(ctx context.Context, src dxSource, cred dxCred, run 
 		}
 		if p.record != "" {
 			path := filepath.Join(folder, p.record+".json")
-			if old, e := dxLoadRecord(path); e == nil {
+			old, e := dxLoadRecord(path)
+			if e == nil {
 				old.UndoneAt, old.UndoneBy = rec.AppliedAt, by
-				_ = dxWriteRecord(path, old, false)
+				e = dxWriteRecord(path, old, false)
+			}
+			if e != nil {
+				undoErr = e
 			}
 		}
 		done := len(reply.Changes) - failed
@@ -786,6 +803,9 @@ func (r *dxRunner) applyOne(ctx context.Context, src dxSource, cred dxCred, run 
 		}
 		if werr != nil {
 			message += " The record of this change could not be saved: " + werr.Error()
+		}
+		if undoErr != nil {
+			message += " The list may still offer to undo this change again, because its record could not be updated: " + undoErr.Error()
 		}
 		r.logf("Directory: %s on %s by %s: %d made, %d failed.", p.preview.Title, dxDisplayName(src), by, done, failed)
 	}
