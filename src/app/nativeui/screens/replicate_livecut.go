@@ -883,7 +883,7 @@ func (r *Replicate) canOpenCut(agent, job string, j RpJob) bool {
 // lvRunning says this job's own live cutover runs now.
 func (r *Replicate) lvRunning(agent, job string, j RpJob) bool {
 	cv, pl := r.rpLiveCutoverFor(agent, job), r.net.livePlanFor(agent, j)
-	return cv != nil && pl != nil && cv.Agent == pl.Agent && cv.Job == pl.Job && cv.Running
+	return cv != nil && pl != nil && cv.Job == pl.Job && cv.Running
 }
 
 // lcStageBox is lcStageBox: the running step's part.
@@ -1674,7 +1674,7 @@ func (r *Replicate) rpAlsoBox(j RpJob) []ui.Widget {
 // or after it stopped until the job replicates again or is rolled back.
 func (r *Replicate) lcRowView(agent string, j RpJob) *LcView {
 	cv := r.rpLiveCutoverFor(agent, j.Spec.ID)
-	if cv == nil || cv.Job != j.Spec.ID || cv.Agent != "" && cv.Agent != agent {
+	if cv == nil || cv.Job != j.Spec.ID {
 		return nil
 	}
 	if cv.Running || r.lcRestartOf(agent, cv) != "" {

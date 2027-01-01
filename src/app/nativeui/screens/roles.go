@@ -218,6 +218,19 @@ func (s tipSpots) under(key string, p ui.Point) string {
 
 // withRoles draws a name column as the name with its role badges after it.
 func withRoles(col *ui.ListColumn, roles func(key string) vmRoles, after ...func(key string) *ui.Chip) *ui.ListColumn {
+	return withRolesNote(col, roles, nil, after...)
+}
+
+// withRolesNote is withRoles with small muted words after the badges, and
+// their tooltip. They and the name share what room there is.
+func withRolesNote(col *ui.ListColumn, roles func(key string) vmRoles, note func(key string) (text, tip string), after ...func(key string) *ui.Chip) *ui.ListColumn {
+	noteOf := func(k string) (string, string) {
+		if note == nil {
+			return "", ""
+		}
+		return note(k)
+	}
+	noteFont := func(x *ui.Ctx) ui.Font { return x.Theme.SansFont(x.FzSize(11, 10.5), ui.WeightNormal) }
 	font := func(x *ui.Ctx) ui.Font {
 		if col.Mono {
 			return x.Theme.MonoFont(12.5, col.Weight)
@@ -240,6 +253,9 @@ func withRoles(col *ui.ListColumn, roles func(key string) vmRoles, after ...func
 				w += ch.Measure(x, ui.Size{W: math.Inf(1), H: math.Inf(1)}).W + 6
 			}
 		}
+		if t, _ := noteOf(k); t != "" {
+			w += x.Measure(noteFont(x), t).W + 6
+		}
 		return w
 	}
 	col.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
@@ -254,13 +270,29 @@ func withRoles(col *ui.ListColumn, roles func(key string) vmRoles, after ...func
 				room -= ch.Measure(x, ui.Size{W: math.Inf(1), H: math.Inf(1)}).W + 6
 			}
 		}
-		name := ui.TextFits(c, f, col.Text(k), math.Max(40, room))
+		words, tip := noteOf(k)
+		nameRoom := math.Max(40, room)
+		if words != "" {
+			// Both keep a part when they don't fit side by side.
+			noteW := c.MeasureText(noteFont(x), words).W + 6
+			nameRoom = math.Max(40, room-math.Min(noteW, room/2))
+		}
+		name := ui.TextFits(c, f, col.Text(k), nameRoom)
 		ink := x.Theme.Themed(ui.Hex("#23334b"), ui.TwinText)
 		if col.BodyInk {
 			ink = x.Theme.BodyInk()
 		}
 		ui.TextCentered(c, f, ink, cell.X, cell, name)
 		px := paintRolesAt(x, c, r, cell.X+c.MeasureText(f, name).W+6, cell, func(at ui.Rect, t string) { spots.add(k, at, t) })
+		if words != "" {
+			left := room - c.MeasureText(f, name).W - 6
+			if t := ui.TextFits(c, noteFont(x), words, left); left > 12 && t != "" {
+				w := c.MeasureText(noteFont(x), t).W
+				ui.TextCentered(c, noteFont(x), x.Theme.Themed(hintInk, ui.TwinText), px, cell, t)
+				spots.add(k, ui.Rect{X: px, Y: cell.Y, W: w, H: cell.H}, tip)
+				px += w + 6
+			}
+		}
 		for _, ch := range ends {
 			w := paintChipAt(x, c, ch, px, cell)
 			if w > 0 {

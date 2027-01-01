@@ -92,6 +92,8 @@ type RpState struct {
 	Pushing     bool           `json:"pushing"`
 	PushLog     []string       `json:"pushLog"`
 	PushResults []RpPushResult `json:"pushResults"`
+	// Targets are the paired Target Services (nwHvHosts).
+	Targets []RpTargetRow `json:"targets"`
 }
 
 // nwSrv is nw.srv. The exported fields are the answers a draft keeps
@@ -119,10 +121,12 @@ type nwSrv struct {
 	RecvComputer string          `json:"recvComputer"`
 	RecvFolder   string          `json:"recvFolder"`
 	RecvUser     string          `json:"recvUser"`
-	PlanChoice   string          `json:"planChoice"`
-	PlanName     string          `json:"planName"`
-	PlanID       string          `json:"planId"`
-	PlanLabel    string          `json:"planLabel"`
+	// HvTarget is the paired Hyper-V host chosen in Where, or "new".
+	HvTarget   string `json:"hvTarget,omitempty"`
+	PlanChoice string `json:"planChoice"`
+	PlanName   string `json:"planName"`
+	PlanID     string `json:"planId"`
+	PlanLabel  string `json:"planLabel"`
 
 	level      string
 	agents     []string
@@ -131,17 +135,19 @@ type nwSrv struct {
 	svcCur     string
 	confirmed  bool
 
-	instErr                    string
-	trustErr                   string
-	sent                       bool
-	found                      []NwFoundAgent
-	foundSet                   bool
-	findMsg                    string
-	findErr, findBusy          bool
-	recvBusy, recvErr          bool
-	recvNote                   string
-	recvFail                   error
-	recvCheckedKey             string
+	instErr           string
+	trustErr          string
+	sent              bool
+	found             []NwFoundAgent
+	foundSet          bool
+	findMsg           string
+	findErr, findBusy bool
+	recvBusy, recvErr bool
+	recvNote          string
+	recvFail          error
+	recvCheckedKey    string
+	// hostTarget is receiver.targetId: the paired host the copies go to.
+	hostTarget                 string
 	recvChecking, recvOk       bool
 	recvFolderMode             bool
 	recvDisks, agentDisks      []SrvDisk
@@ -344,6 +350,12 @@ func (m *NewMigration) srvSig() string {
 		fmt.Fprint(&b, m.rp.Pushing, len(m.rp.PushLog), len(m.rp.PushResults))
 	}
 	fmt.Fprint(&b, "|", s.PlanChoice, s.recvOk, s.recvChecking, s.recvBusy, s.recvErr, s.recvCheckErr, len(s.found), s.findBusy)
+	if m.target == "hvhost" {
+		for _, t := range m.hvHosts() {
+			fmt.Fprint(&b, "|", t.ID, t.Live.Reachable, t.Name)
+		}
+		b.WriteString(m.hvNot())
+	}
 	if m.step == 5 {
 		b.WriteString(m.srvStatusSig())
 	}
@@ -359,7 +371,7 @@ func (m *NewMigration) srvSig() string {
 func (m *NewMigration) srvLoad() {
 	m.srvPolled = time.Now()
 	api := m.api
-	watch := m.srv().Watch
+	watch := m.srv().Watch || m.target == "hvhost" && (m.step == 1 || m.rp == nil || m.rp.Targets == nil)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
@@ -901,6 +913,9 @@ func (m *NewMigration) srvInstall(done func(string)) {
 
 func (m *NewMigration) srvRecvKey() string {
 	a, t, c := m.srv().w.recv.Values()
+	if id := m.srv().hostTarget; id != "" {
+		return "target|" + id + "|" + strings.ToLower(a)
+	}
 	return strings.ToLower(a) + "|" + t + "|" + c
 }
 
@@ -917,8 +932,7 @@ func (m *NewMigration) srvResetRecvCheck() {
 // details are complete (after a short pause, as the page's 350 ms).
 func (m *NewMigration) srvMaybeCheck() {
 	s := m.srv()
-	a, t, c := s.w.recv.Values()
-	if !receiverReady(a, t, c) || s.recvChecking || m.srvRecvKey() == s.recvCheckedKey {
+	if !m.srvRecvReady() || s.recvChecking || m.srvRecvKey() == s.recvCheckedKey {
 		return
 	}
 	key := m.srvRecvKey()
@@ -974,6 +988,7 @@ func (m *NewMigration) srvPushReceiver() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 		defer cancel()
 		var out struct {
+			TargetID   string   `json:"targetId"`
 			Port       int      `json:"port"`
 			Address    string   `json:"address"`
 			Addresses  []string `json:"addresses"`
@@ -1011,6 +1026,10 @@ func (m *NewMigration) srvPushReceiver() {
 				}
 			}
 			w.recv.SetAlternates(alts)
+			if m.target == "hvhost" && out.TargetID != "" {
+				s.hostTarget, s.HvTarget = out.TargetID, out.TargetID
+				out.Thumbprint, out.Code = "", ""
+			}
 			w.recv.Fill(&addr, &out.Thumbprint, &out.Code)
 			name := out.Computer
 			if name == "" {
@@ -1023,6 +1042,9 @@ func (m *NewMigration) srvPushReceiver() {
 			s.recvNote += "."
 			m.srvResetRecvCheck()
 			m.srvCheckReceiver(false, nil)
+			if s.hostTarget != "" {
+				m.srvLoad()
+			}
 		})
 	}()
 }
@@ -1043,12 +1065,12 @@ func (m *NewMigration) srvCheckReceiver(review bool, done func(string)) {
 		}
 		m.rerender()
 	}
-	if addr == "" || thumb == "" || code == "" {
+	if s.hostTarget == "" && (addr == "" || thumb == "" || code == "") {
 		s.recvCheckErr, s.recvCheckMsg = true, "Enter the address, 64-character thumbprint and 20-character pairing code under Technical details."
 		complete()
 		return
 	}
-	if !receiverReady(addr, thumb, code) {
+	if !m.srvRecvReady() {
 		s.recvCheckErr, s.recvCheckMsg = true, "The thumbprint is 64 hex characters and the pairing code is 20 characters."
 		complete()
 		return
@@ -1073,7 +1095,7 @@ func (m *NewMigration) srvCheckReceiver(review bool, done func(string)) {
 	s.recvChecking, s.recvCheckErr, s.recvCheckMsg = true, false, "Checking the target…"
 	m.renderNav()
 	m.relayout()
-	alts := s.w.recv.Alternates()
+	alts, target := s.w.recv.Alternates(), s.hostTarget
 	api := m.api
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -1087,7 +1109,11 @@ func (m *NewMigration) srvCheckReceiver(review bool, done func(string)) {
 		if alts == nil {
 			alts = []string{}
 		}
-		err := api.Post(ctx, "/api/repl/agent", map[string]any{"action": "receiverdisks", "id": agentID, "address": addr, "alternates": alts, "thumbprint": thumb, "code": code}, &out)
+		ask := map[string]any{"action": "receiverdisks", "id": agentID, "address": addr, "alternates": alts, "thumbprint": thumb, "code": code}
+		if target != "" {
+			ask["target"] = target
+		}
+		err := api.Post(ctx, "/api/repl/agent", ask, &out)
 		var disks []SrvDisk
 		var derr error
 		needDisks := err == nil && !out.Folder && len(picked) == 1
@@ -1324,7 +1350,7 @@ func (m *NewMigration) renderSrvWhere() {
 	if h := strings.TrimSpace(s.Hosts); h != "" {
 		note := bodyText("Source servers to set up: "+h+".", 12, ui.WeightNormal, "#74551f")
 		kids := []ui.Widget{note}
-		if m.target == "here" {
+		if m.target == "here" || m.target == "hvhost" && s.hostTarget != "" {
 			ib := ui.SecondaryButton("Install agents on these servers now", "", func() { m.srvInstall(nil) })
 			ib.Disabled = m.srvPushing()
 			kids = append(kids, ib)
@@ -1337,7 +1363,7 @@ func (m *NewMigration) renderSrvWhere() {
 	}
 	if m.target == "here" {
 		if !m.srvHere() {
-			m.add(m.alert("This computer (" + comp + ") is not a Hyper-V host. Run this application on the Hyper-V host that will run the new VMs, or choose another target."))
+			m.add(m.alert("This computer (" + comp + ") is not a Hyper-V host. Choose Another Hyper-V host to run the migration from here."))
 			return
 		}
 		m.heading("Folder for the copies on this host")
@@ -1372,27 +1398,44 @@ func (m *NewMigration) renderSrvWhere() {
 		m.add(formHelp("Each server's disks are saved as SERVER-disk0.vhdx, SERVER-disk1.vhdx and so on. This host is prepared and paired with the jobs for you: there is no pairing code, thumbprint or Receive panel to set up. Keep this application open on " + on + " while servers replicate."))
 		return
 	}
+	hv := m.target == "hvhost"
+	if hv && m.renderHvHost() {
+		return
+	}
 	tgt := vmTargetName(m.target)
 	if m.target == "physical" {
 		tgt = "the new physical server"
 	}
-	m.heading("Target machine on " + tgt)
-	if m.target == "physical" {
+	if !hv {
+		m.heading("Target machine on " + tgt)
+	}
+	if hv {
+		m.add(formHelp("Type the Hyper-V host that will run the new VMs. This application sets it up to receive the copies, over PowerShell remoting."))
+	} else if m.target == "physical" {
 		m.add(formHelp("Set up a running Windows server below to receive copies, or boot the physical server from media and enter its connection details under Technical details."))
 	} else {
 		m.add(formHelp("Set up a running Windows VM on " + tgt + " below to receive copies, or boot a new VM there from media and enter its connection details under Technical details."))
 	}
-	cf := pageField("Target Windows computer (name or address)", w.recvComputer)
+	ct := "Target Windows computer (name or address)"
+	if hv {
+		ct = "Hyper-V host (name or address)"
+	}
+	cf := pageField(ct, w.recvComputer)
 	ff := pageField("Folder on it for copies (optional)", w.recvFolder)
 	m.two(cf, ff)
 	m.add(spaceOver(8, 0, w.recvSign.box))
 	m.two(w.recvUserF, w.recvPassF)
 	pt := "Start the receiver on it"
+	if hv {
+		pt = "Set up this host"
+	}
 	if strings.TrimSpace(s.Hosts) != "" {
 		pt = "Set up source and target"
 		if s.recvBusy {
 			pt = "Setting up…"
 		}
+	} else if s.recvBusy && hv {
+		pt = "Setting up…"
 	} else if s.recvBusy {
 		pt = "Starting…"
 	}
@@ -1416,6 +1459,9 @@ func (m *NewMigration) renderSrvWhere() {
 			c.Tone = ui.ToneBad
 		}
 		m.add(c)
+	}
+	if hv {
+		return
 	}
 	// Technical details opens as a right-side drawer (rule 330).
 	m.add(under8(ui.HBox(0, foldText("Technical details", 12.5, true, "#1f5fbf", func() { m.openFold("Technical details", m.srvTechBody) }), ui.Spacer())))
@@ -1597,10 +1643,19 @@ func (m *NewMigration) srvWhereWhy() string {
 		return ""
 	}
 	a, t, c := s.w.recv.Values()
-	if a == "" || t == "" || c == "" {
+	if m.target == "hvhost" && s.hostTarget == "" {
+		if s.recvBusy {
+			return "Setting up the host…"
+		}
+		return "Choose the Hyper-V host above, or set one up."
+	}
+	if why := m.hvNot(); why != "" {
+		return why
+	}
+	if s.hostTarget == "" && (a == "" || t == "" || c == "") {
 		return "Set up the target above, or enter its connection details under Technical details."
 	}
-	if !receiverReady(a, t, c) {
+	if !m.srvRecvReady() {
 		return "Enter the receiver address, 64-character thumbprint and 20-character pairing code under Technical details."
 	}
 	if s.recvChecking {
@@ -1898,12 +1953,19 @@ func (m *NewMigration) srvChecks() []nwChk {
 		}
 	} else {
 		addr, _, _ := s.w.recv.Values()
+		if why := m.hvNot(); why != "" {
+			add("block", why, "where")
+		}
 		if s.recvOk {
 			what := "writes " + plural(len(s.recvDisks), "disk") + " directly"
 			if s.recvFolderMode {
 				what = "saves VHDX files"
 			}
-			add("ok", "Target at "+addr+" answered ("+what+").", "")
+			who := "Target"
+			if h := m.pairedHost(); h != nil {
+				who = "Hyper-V host " + h.Name
+			}
+			add("ok", who+" at "+addr+" answered ("+what+").", "")
 		} else {
 			add("block", "Set up or check the target in Where before starting.", "where")
 		}
@@ -2101,7 +2163,15 @@ func (m *NewMigration) renderSrvReview() {
 		if s.recvFolderMode {
 			mode = " (VHDX folder)"
 		}
-		row("Where", vmTargetName(m.target)+", target "+addr+mode+".", 1)
+		where := vmTargetName(m.target) + ", target " + addr + mode
+		if h := m.pairedHost(); h != nil {
+			where = "Hyper-V host " + h.Name + " at " + addr
+			if h.Folder != "" {
+				where += ", copies in " + h.Folder
+			}
+			where += ". The new VMs run there"
+		}
+		row("Where", where+".", 1)
 		if s.recvOk && !s.recvFolderMode {
 			rows, _, _ := m.srvDiskPlan(s.diskTargets)
 			for i, p := range rows {
@@ -2254,6 +2324,9 @@ func (m *NewMigration) srvTemplate(picked []JobRow) map[string]any {
 		if !l.Running {
 			t["folder"] = strings.TrimSpace(s.Folder)
 		}
+	}
+	if !local && s.hostTarget != "" {
+		t["target"] = s.hostTarget
 	}
 	// svcJobSettings
 	byAgent := map[string][]string{}

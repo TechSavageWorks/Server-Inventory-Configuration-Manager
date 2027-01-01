@@ -62,6 +62,11 @@ type JobRow struct {
 	// StillOn: the old server should have shut down after its cutover and
 	// did not (rule 686).
 	StillOn bool `json:"stillOn"`
+	// JobName is the job's own name when its server has several jobs, and
+	// DiskPick what New migration chose for a conversion that has not run
+	// (rule 684).
+	JobName  string    `json:"jobName"`
+	DiskPick *DiskPick `json:"diskPick"`
 	// CutoverMissed says why a set cutover did not happen (rule 399).
 	CutoverMissed string `json:"cutoverMissed"`
 	// OldVM is the powered-off old VMware VM that waits for a person, and
@@ -325,6 +330,15 @@ var (
 	reNutanix = regexp.MustCompile(`(?i)nutanix`)
 	reProxmox = regexp.MustCompile(`(?i)proxmox`)
 )
+
+// DiskPick is what was chosen for a disk conversion before it runs.
+type DiskPick struct {
+	Source   string `json:"source"`
+	Target   string `json:"target"`
+	Format   string `json:"format"`
+	Verify   *bool  `json:"verify"`
+	Platform string `json:"platform"`
+}
 
 // HowText is asHowText: the source side and the target.
 func HowText(r JobRow) string {

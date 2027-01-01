@@ -1458,6 +1458,12 @@ func (r *Replicate) jobColumns() []*ui.ListColumn {
 		}
 		return ""
 	}}
+	next.Tip = func(k string, _ ui.Point, _ ui.Rect) string {
+		if a, j, ok := r.rowJob(k); ok {
+			return rpNextWhy(j, !a.Live.Reachable)
+		}
+		return ""
+	}
 	next.Paint = func(x *ui.Ctx, c ui.Canvas, k string, cell ui.Rect) {
 		f := x.Theme.SansFont(x.FzSize(12.5, 10.5), ui.WeightNormal)
 		t := next.Text(k)
@@ -1529,7 +1535,7 @@ func (r *Replicate) rowAction(k string) (string, bool) {
 	if v := r.rmViewOf(a.ID, j.Spec.ID); v.CanFailNow && v.Status.State == "down" {
 		return failNowText, true
 	}
-	if !r.rowStale(a) && !r.rollbackUntold(a.ID, j) && rpSeeded(j) && !rpCutAsked(j) && !a.cutRuns && j.Status.State != "cut-over" && j.Status.State != "cutting-over" {
+	if !r.rowStale(a) && !r.rollbackUntold(a.ID, j) && rpSeeded(j) && !rpCutAsked(j) && !a.cutRuns && j.Status.State != "cut-over" && j.Status.State != "cutting-over" && !rpHeldByTest(j.Status) {
 		return "Cut over", true
 	}
 	return "", false

@@ -38,7 +38,7 @@ func TestFixesAndAgents(t *testing.T) {
 	if n, a := FixesAndAgents(nil); n != 0 || a != "" {
 		t.Fatalf("%d %q", n, a)
 	}
-	if n, a := FixesAndAgents([]JobRow{{Kind: "job"}, {Kind: "plan"}, {Kind: "x", State: "agent"}}); n != 0 || a != "2 agents" {
+	if n, a := FixesAndAgents([]JobRow{{Kind: "job", Agent: "a1"}, {Kind: "job", Agent: "a1"}, {Kind: "plan"}, {Key: "a2", Kind: "x", State: "agent"}}); n != 0 || a != "2 agents" {
 		t.Fatalf("%d %q", n, a)
 	}
 }

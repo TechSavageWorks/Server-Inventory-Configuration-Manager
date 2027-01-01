@@ -339,6 +339,25 @@ func (f *CopiesFailover) tickPoll() {
 	f.bh.tick(now)
 }
 
+// hostName is fvHostName: the computer that runs the VMs of this page, by name
+// for a paired host and "" for this one (rule 684).
+func (f *CopiesFailover) hostName() string {
+	if f.target == "" || f.rp == nil {
+		return ""
+	}
+	for _, t := range f.rp.Targets {
+		if t.ID != f.target || t.IsLocal {
+			continue
+		}
+		if t.Live.Info != nil && t.Live.Info.Computer != "" {
+			return t.Live.Info.Computer
+		}
+		h, _ := rpHostPort(t.Address)
+		return h
+	}
+	return ""
+}
+
 func (f *CopiesFailover) targetQuery(hasOther bool) string {
 	if f.target == "" {
 		return ""
@@ -1415,7 +1434,7 @@ func (f *CopiesFailover) renderRuns(list []FvRun) {
 			kids = append(kids, steps)
 		}
 		if r.VMID != "" && f.Jobs != nil {
-			t := ConsoleTarget{Platform: "hyperv", ID: r.VMID, Name: r.Name}
+			t := ConsoleTarget{Platform: "hyperv", ID: r.VMID, Name: r.Name, Host: f.hostName()}
 			acts = append(acts, ui.SecondaryButton("Console", "", func() {
 				if f.ctx != nil {
 					f.Jobs.Consoles().Open(f.ctx, t)

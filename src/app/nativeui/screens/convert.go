@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -136,8 +137,12 @@ type Convert struct {
 	lastStatus string
 	// hidden is the serial of the last run while it does not show, because
 	// Jobs opened a plan that it does not belong to (rule 527).
-	hidden     *uint64
-	hideFirst  bool // OpenRow came before the first state
+	hidden    *uint64
+	hideFirst bool // OpenRow came before the first state
+	// pickFolder is the folder New migration chose, until the disk's check
+	// gave the file's name; pick waits for the first state.
+	pickFolder string
+	pick       *DiskPick
 	local      []cvLocalDisk
 	localShown bool
 
@@ -305,6 +310,10 @@ func (c *Convert) load() {
 			if c.hideFirst {
 				c.hideFirst = false
 				c.hideLast(true)
+			}
+			if p := c.pick; p != nil {
+				c.pick = nil
+				c.FillPick(p)
 			}
 			noteConfirmStyle(st.UI.ConfirmStyle)
 			c.render()
@@ -476,11 +485,52 @@ func (c *Convert) doInspect() {
 					c.target.SetValue(c.suggested)
 					c.targetEdited = false
 				}
+				if c.pickFolder != "" && c.suggested != "" {
+					c.target.SetValue(c.pickFolder + `\` + c.suggested[strings.LastIndex(c.suggested, `\`)+1:])
+					c.targetEdited = true
+				}
+				c.pickFolder = ""
 			}
 			c.render()
 			c.relayout()
 		})
 	}()
+}
+
+var cvFileName = regexp.MustCompile(`(?i)\.[a-z0-9]{2,6}$`)
+
+// FillPick is cvFillPick: what New migration's steps chose for a conversion
+// that has not run (rule 684). A target without a file name is a folder: the
+// suggested name goes in it. Changes made here since are kept.
+func (c *Convert) FillPick(p *DiskPick) {
+	if c.state == nil {
+		c.pick = p
+		return
+	}
+	if p == nil || p.Source == "" || c.state.Convert.Running || strings.TrimSpace(c.source.Value) == p.Source {
+		return
+	}
+	if p.Format != "" && (len(c.formats) == 0 || c.formatBy(p.Format) != nil) {
+		c.format = p.Format
+	}
+	c.source.SetValue(p.Source)
+	c.targetEdited, c.suggested, c.pickFolder = cvFileName.MatchString(p.Target), "", ""
+	c.target.SetValue("")
+	if c.targetEdited {
+		c.target.SetValue(p.Target)
+	} else {
+		c.pickFolder = strings.TrimRight(p.Target, `\`)
+	}
+	c.verify.Checked = p.Verify == nil || *p.Verify
+	c.render() // the destinations are known after this
+	if s := c.send.platform; !s.Disabled {
+		for _, o := range s.Options {
+			if o.Value == p.Platform {
+				s.Value = p.Platform
+			}
+		}
+	}
+	c.doInspect()
 }
 
 // OpenDisk takes a VM's disk from another screen and checks it; a running

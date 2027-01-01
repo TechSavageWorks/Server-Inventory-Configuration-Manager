@@ -235,7 +235,7 @@ func rpTransferSnapshot(j RpJob, plan *VSPlan, offline bool, now time.Time) rpTr
 				m.Rate = BytesShort(float64(sn.Sent)/secs) + "/s"
 				m.Wire = BytesShort(float64(sn.Payload)/secs) + "/s"
 				if left > 0 {
-					m.Eta = rpAge(math.Ceil(float64(left) * secs / float64(sn.Sent)))
+					m.Eta = XferDuration(math.Ceil(float64(left) * secs / float64(sn.Sent)))
 				}
 			}
 			out.Meters = append(out.Meters, rpNamedMeter{p.Letter + ": · File " + itoa(sn.File) + " of " + itoa(sn.Files), m})

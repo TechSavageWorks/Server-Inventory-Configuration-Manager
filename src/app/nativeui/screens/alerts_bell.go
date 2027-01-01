@@ -12,16 +12,16 @@ import (
 // FixesAndAgents counts the Jobs rows that need you, and says how many
 // servers have the agent ("" for none).
 func FixesAndAgents(rows []JobRow) (fixes int, agents string) {
-	n := 0
+	seen := map[string]bool{} // a server with several jobs has one agent
 	for _, r := range rows {
 		if NeedsYou(r) {
 			fixes++
 		}
 		if r.Kind == "job" || r.State == "agent" {
-			n++
+			seen[firstNonEmpty(r.Agent, r.Key)] = true
 		}
 	}
-	if n > 0 {
+	if n := len(seen); n > 0 {
 		agents = plural(n, "agent")
 	}
 	return fixes, agents

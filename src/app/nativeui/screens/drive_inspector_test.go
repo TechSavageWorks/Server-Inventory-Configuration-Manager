@@ -46,7 +46,7 @@ func TestDriveInspector(t *testing.T) {
 	r := j.row("job:a1:DC01")
 	items := j.jobItems(r)
 	c := items[0]
-	if c.Badge != "Copying" || c.Tone != "active" || c.Pct != 50 || c.Amount != "20.0 GB to check" || c.Rate != "100 MB/s" || c.Eta != "3 minutes left" || c.Ctx != "30.0 MB/s sent" {
+	if c.Badge != "Copying" || c.Tone != "active" || c.Pct != 50 || c.Amount != "20.0 GB to check" || c.Rate != "100 MB/s" || c.Eta != "about 3 min left" || c.Ctx != "30.0 MB/s sent" {
 		t.Fatalf("%+v", c)
 	}
 	if c.Live == nil || c.Live.Facts[0][0] != "Disk progress" || c.Live.Facts[1][0] != "Checked" || c.Switch != "Disk C: · 50%" {
@@ -81,7 +81,7 @@ func TestDriveInspector(t *testing.T) {
 	var m RateMeter
 	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	m.Measure("k", 0, 0, 100<<20, t0)
-	if sp, left := m.Measure("k", 10<<20, 10<<20, 100<<20, t0.Add(2*time.Second)); sp != "5.0 MB/s" || left != "under a minute" {
+	if sp, left := m.Measure("k", 10<<20, 10<<20, 100<<20, t0.Add(2*time.Second)); sp != "5.0 MB/s" || left != "" {
 		t.Fatal(sp, left)
 	}
 }

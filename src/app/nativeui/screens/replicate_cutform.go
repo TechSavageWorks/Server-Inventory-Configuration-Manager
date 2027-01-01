@@ -110,7 +110,7 @@ func (r *Replicate) cutOpenText(agent, job string, j RpJob) (text string, resume
 	done := j.Status.State == "cut-over" || r.cutCarries(agent, j) != nil
 	pl := r.net.livePlanFor(agent, j)
 	cv := r.rpLiveCutoverFor(agent, job)
-	mine := cv != nil && pl != nil && cv.Agent == pl.Agent && cv.Job == pl.Job
+	mine := cv != nil && pl != nil && cv.Job == pl.Job
 	resume = done && pl != nil && !(mine && (lcDone(cv) || cv.Running))
 	switch {
 	case mine && cv.Error != "" && !cv.Running && !cv.Done && done && rpTime(cv.StartedAgain) != "":
@@ -131,7 +131,7 @@ func (r *Replicate) postCutover(agent, job string, j RpJob) bool {
 	}
 	pl, cv := r.net.livePlanFor(agent, j), r.rpLiveCutoverFor(agent, job)
 	_, resume := r.cutOpenText(agent, job, j)
-	return !resume && !(cv != nil && pl != nil && cv.Agent == pl.Agent && cv.Job == pl.Job && cv.Running)
+	return !resume && !(cv != nil && pl != nil && cv.Job == pl.Job && cv.Running)
 }
 
 // rdyUnread is rdyUnread (rule 407): nothing failed, the servers' answers are
@@ -182,6 +182,10 @@ func rdyBlockText(res *RdyResult) string {
 	return "its readiness is blocked."
 }
 
+// rpTestHolds is why a job whose copy a test VM runs from can't be cut over
+// (rule 684).
+const rpTestHolds = "Cutover is off while a test VM runs from the copy. End the test first."
+
 // canCutNow is syncRpButtons' canCut, with the readiness block: a files job
 // needs every drive's clean copy, others their first round.
 func (r *Replicate) canCutNow(agent, job string, j RpJob) (bool, string) {
@@ -196,6 +200,9 @@ func (r *Replicate) canCutNow(agent, job string, j RpJob) (bool, string) {
 	}
 	if rdy := r.rdyFor(agent, job); rdy != nil && rdy.Decision == "blocked" && st.State != "cut-over" && st.State != "cutting-over" && r.cutCarries(agent, j) == nil {
 		return false, "Cutover is off: " + rdyBlockText(rdy)
+	}
+	if rpHeldByTest(st) {
+		return false, rpTestHolds
 	}
 	return true, ""
 }
@@ -432,7 +439,7 @@ func (w *cutWin) sync() {
 	done, busy := st.State == "cut-over" || carry != nil, st.State == "cutting-over" && carry == nil
 	pl := r.net.livePlanFor(w.agent, j)
 	cv := r.rpLiveCutoverFor(w.agent, w.job)
-	mine := cv != nil && pl != nil && cv.Agent == pl.Agent && cv.Job == pl.Job
+	mine := cv != nil && pl != nil && cv.Job == pl.Job
 	_, resume := r.cutOpenText(w.agent, w.job, j)
 	cutDone := done && !resume
 	canCut, cutWhy := r.canCutNow(w.agent, w.job, j)

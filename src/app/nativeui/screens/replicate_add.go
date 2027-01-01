@@ -58,8 +58,13 @@ type rpAdd struct {
 	results   *ui.Box
 	log       *logPane
 	serial    int
-	pending   map[string]any
-	trusted   map[string]any
+	// pushed are the results shown, seen the installed servers that were in
+	// the list since; foundSig is what the found table was drawn from.
+	pushed   []RpPushResult
+	seen     map[string]bool
+	foundSig string
+	pending  map[string]any
+	trusted  map[string]any
 
 	// Target: start the service, or pair one that runs.
 	tHost     *ui.TextField
@@ -396,6 +401,7 @@ func (a *rpAdd) sync() {
 			}
 			a.serial = st.Serial
 		}
+		a.follow(pushing)
 		if pushing && strings.TrimSpace(a.status.Text) == "" {
 			a.status.Text, a.status.Tone = "Installing. Each server takes about a minute.", ui.ToneMuted
 		}
@@ -403,9 +409,81 @@ func (a *rpAdd) sync() {
 	r.relayout()
 }
 
+// follow is rpFoundFollow and rpPushFollow: a server paired or removed since
+// the search changes what the table says, and one uninstalled or removed since
+// is no longer called installed and answering (rule 684).
+func (a *rpAdd) follow(pushing bool) {
+	if len(a.r.found) > 0 && a.foundKey() != a.foundSig {
+		a.renderFound()
+	}
+	if pushing {
+		return
+	}
+	left := make([]RpPushResult, 0, len(a.pushed))
+	for _, p := range a.pushed {
+		there := false
+		for _, g := range a.r.agents() {
+			h, _ := rpHostPort(g.Address)
+			there = there || sameServer(g.Name, p.Host) || sameServer(h, p.Host)
+		}
+		if p.OK && !there && a.seen[p.Host] {
+			continue
+		}
+		if p.OK && there {
+			if a.seen == nil {
+				a.seen = map[string]bool{}
+			}
+			a.seen[p.Host] = true
+		}
+		left = append(left, p)
+	}
+	if len(left) != len(a.pushed) {
+		a.renderResults(left)
+	}
+}
+
+func (a *rpAdd) foundKey() string {
+	var b strings.Builder
+	for _, f := range a.r.found {
+		fmt.Fprintf(&b, "%v|%s|%s|%s\n", f.Known, f.Name, f.Host, f.Thumbprint)
+	}
+	for _, g := range a.r.agents() {
+		fmt.Fprintf(&b, "%s|%s|%s|%s\n", g.ID, g.Name, g.Address, g.Thumbprint)
+	}
+	return b.String()
+}
+
+// rpThumbKey is rpThumbKey: a thumbprint without its separators.
+func rpThumbKey(t string) string {
+	return strings.ToUpper(strings.Map(func(c rune) rune {
+		if strings.ContainsRune("0123456789abcdefABCDEF", c) {
+			return c
+		}
+		return -1
+	}, t))
+}
+
+// addedAgent is the found agent's own entry in this console: the one the
+// application names, or the one with its certificate.
+func (a *rpAdd) addedAgent(f NwFoundAgent) (RpAgentRow, bool) {
+	if id, ok := f.Known.(string); ok && id != "" {
+		if g, ok := a.r.agent(id); ok {
+			return g, true
+		}
+		return RpAgentRow{}, false
+	}
+	for _, g := range a.r.agents() {
+		if f.Thumbprint != "" && rpThumbKey(g.Thumbprint) == rpThumbKey(f.Thumbprint) {
+			return g, true
+		}
+	}
+	return RpAgentRow{}, false
+}
+
 // renderResults is the push results list (pushResultItem with
 // rpPushFixes, and Trust this key for a Linux server's SSH key).
 func (a *rpAdd) renderResults(res []RpPushResult) {
+	a.pushed = res
 	for _, p := range res {
 		if !p.OK && !p.Waiting && p.HostKey != nil {
 			a.pending[p.Host] = p.HostKey
@@ -581,6 +659,7 @@ func (a *rpAdd) sameAgent(f NwFoundAgent) (RpAgentRow, bool) {
 // renderFound is rpRenderFound: Server, Agent, Port, Certificate, State and
 // Pair, Pair again or Update agent.
 func (a *rpAdd) renderFound() {
+	a.foundSig = a.foundKey()
 	console := ""
 	if a.r.state != nil {
 		console = a.r.state.ConsoleVersion
@@ -603,16 +682,14 @@ func (a *rpAdd) renderFound() {
 		}
 		older := f.OS != "linux" && rpOlder(f.Version, console)
 		same, isSame := RpAgentRow{}, false
-		knownAs := ""
-		if k, ok := f.Known.(string); ok && k != "" {
-			knownAs = k
-		} else {
+		added, isAdded := a.addedAgent(f)
+		if !isAdded {
 			same, isSame = a.sameAgent(f)
 		}
 		state := "Not added"
 		switch {
-		case knownAs != "":
-			state = "Added as " + knownAs
+		case isAdded:
+			state = "Added as " + agentName(added)
 		case isSame:
 			state = "Added as " + agentName(same) + ", certificate changed"
 		}
@@ -623,7 +700,7 @@ func (a *rpAdd) renderFound() {
 		switch {
 		case older:
 			btnText = "Update agent"
-		case knownAs != "" || isSame:
+		case isAdded || isSame:
 			btnText = "Pair again"
 		}
 		b := ui.SecondaryButton(btnText, "", func() { a.pairFound(f, older) })

@@ -419,6 +419,9 @@ func (m *NewMigration) startTask() {
 		if tgt.ID != "new" {
 			body = map[string]any{"action": "joinplan", "plan": tgt.ID, "keys": keys, "fresh": true}
 		}
+		if p := m.imgPick(); p != nil {
+			body["disk"] = p
+		}
 		api := m.api
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)

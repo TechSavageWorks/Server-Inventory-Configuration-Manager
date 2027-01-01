@@ -46,6 +46,7 @@ type DiskStatus struct {
 	Size      int64  `json:"size"`
 	Verified  bool   `json:"verified"`
 	Chunks    int    `json:"chunks"`
+	Passes    int    `json:"passes"`
 	Done      int    `json:"done"`
 	Read      int64  `json:"read"`
 	Sent      int64  `json:"sent"`
@@ -66,6 +67,8 @@ type DriveItem struct {
 	Pct               int
 	// Tone is the bar's color: danger, warning, active, good or muted.
 	Tone, Badge string
+	// Held: a VM runs from the copy, so nothing is written into it.
+	Held bool
 	// Waiting is the in-use files waiting for cutover on this drive.
 	Waiting int
 	// Excluded is the card's note on data that stays behind.

@@ -215,6 +215,47 @@ func (j *Jobs) openTest(x *ui.Ctx, act string, rows []JobRow) {
 	}
 }
 
+// testElsewhere is asTestElsewhere: the other Hyper-V host that receives the
+// copies of every one of these jobs, or "". A test VM runs there, so its Start
+// VMs from copies opens (rule 684).
+func testElsewhere(api API, rows []JobRow, onUI func(func()), then func(target string)) {
+	for _, r := range rows {
+		if r.Kind != "job" {
+			then("")
+			return
+		}
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		var st RpFull
+		at := ""
+		if api.Get(ctx, "/api/repl/state", &st) == nil {
+			at = testTarget(&st, rows)
+		}
+		onUI(func() { then(at) })
+	}()
+}
+
+func testTarget(st *RpFull, rows []JobRow) string {
+	at := ""
+	for _, r := range rows {
+		var t *RpTargetRow
+		for _, a := range st.Agents {
+			for _, j := range a.Live.Jobs {
+				if a.ID == r.Agent && j.Spec.ID == r.Job {
+					t = rpTargetForJob(st, j)
+				}
+			}
+		}
+		if t == nil || t.IsLocal || at != "" && at != t.ID {
+			return ""
+		}
+		at = t.ID
+	}
+	return at
+}
+
 // openForm opens the native form for a form action, or reports false.
 func (j *Jobs) openForm(act string, rows []JobRow) bool {
 	if j.ctx == nil || len(rows) == 0 {
@@ -229,7 +270,19 @@ func (j *Jobs) openForm(act string, rows []JobRow) bool {
 		j.openCutover(j.ctx, rows)
 	case "wave":
 		j.openWave(j.ctx, rows)
-	case "test", "endtest":
+	case "test":
+		if j.OpenFailover == nil {
+			j.openTest(j.ctx, act, rows)
+			break
+		}
+		testElsewhere(j.api, rows, j.onUI, func(target string) {
+			if target != "" {
+				j.OpenFailover(target)
+				return
+			}
+			j.openTest(j.ctx, act, rows)
+		})
+	case "endtest":
 		j.openTest(j.ctx, act, rows)
 	case "install":
 		j.openInstall(j.ctx, rows)

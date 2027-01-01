@@ -76,6 +76,23 @@ func (j *Jobs) attachPlans() {
 	j.list.OnGroupContext = j.planMenu
 }
 
+// planDoneWord is what a plan's rows did that are done: one-off tasks finish,
+// servers are cut over (rule 684).
+func planDoneWord(mine []JobRow) string {
+	only, some := len(mine) > 0, false
+	for _, r := range mine {
+		only = only && r.Kind == "task" && r.State != "cutover"
+		some = some || r.Kind == "task" && r.State == "finished"
+	}
+	switch {
+	case only:
+		return " finished"
+	case some:
+		return " done"
+	}
+	return " cut over"
+}
+
 // planHead is asPlanHead. It is kept until something it shows or acts on
 // changes, so a poll never takes a button away under the pointer.
 func (j *Jobs) planHead(id string) *ui.Box {
@@ -141,7 +158,7 @@ func (j *Jobs) planHead(id string) *ui.Box {
 		}
 		done := "Empty"
 		if p.Count > 0 {
-			done = formatCount(cut) + " of " + formatCount(p.Count) + " cut over"
+			done = formatCount(cut) + " of " + formatCount(p.Count) + planDoneWord(mine)
 		}
 		line.Children = append(line.Children, ui.NewChip(done, tone))
 		if rolling > 0 {

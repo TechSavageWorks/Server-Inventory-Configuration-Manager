@@ -15,15 +15,18 @@ import (
 // DiskTransfer is replTransfer: what one round of a disk planned, sent and
 // had confirmed by the receiver.
 type DiskTransfer struct {
-	Planned       int64   `json:"planned"`
-	Remaining     int64   `json:"remaining"`
-	Confirmed     int64   `json:"confirmed"`
-	Checkpoint    int64   `json:"checkpoint"`
-	ResumeFailed  bool    `json:"resumeFailed"`
-	SampledAt     string  `json:"sampledAt"`
-	VerifyTotal   int64   `json:"verifyTotal"`
-	VerifyBytes   int64   `json:"verifyBytes"`
-	RateKnown     bool    `json:"rateKnown"`
+	Planned      int64  `json:"planned"`
+	Remaining    int64  `json:"remaining"`
+	Confirmed    int64  `json:"confirmed"`
+	Checkpoint   int64  `json:"checkpoint"`
+	ResumeFailed bool   `json:"resumeFailed"`
+	SampledAt    string `json:"sampledAt"`
+	VerifyTotal  int64  `json:"verifyTotal"`
+	VerifyBytes  int64  `json:"verifyBytes"`
+	RateKnown    bool   `json:"rateKnown"`
+	// RateEarly: the copy only started, so its speed says nothing about the
+	// time left yet (rule 684).
+	RateEarly     bool    `json:"rateEarly"`
 	ReadRate      float64 `json:"readRate"`
 	SendRate      float64 `json:"sendRate"`
 	ExtraRead     int64   `json:"extraRead"`
@@ -75,6 +78,7 @@ type RateMeter struct {
 
 type rateSample struct {
 	t, moved    time.Time
+	first       time.Time
 	read, done  float64
 	rate, crate float64
 }
@@ -91,7 +95,7 @@ func (r *RateMeter) Measure(key string, read, done, total float64, now time.Time
 	}
 	m := r.m[key]
 	if m == nil || done < m.done {
-		m = &rateSample{t: now, read: read, done: done}
+		m = &rateSample{t: now, first: now, read: read, done: done}
 		r.m[key] = m
 	} else if now.Sub(m.t) >= 1500*time.Millisecond && (read > m.read || done > m.done) {
 		sec := now.Sub(m.t).Seconds()
@@ -117,7 +121,7 @@ func (r *RateMeter) Measure(key string, read, done, total float64, now time.Time
 	if m.rate >= 1024 {
 		speed = BytesShort(m.rate) + "/s"
 	}
-	if !(done >= total || m.crate == 0 || m.rate < 1024) {
+	if !(done >= total || m.crate == 0 || m.rate < 1024 || now.Sub(m.first) < 15*time.Second) {
 		left = XferDuration((total - done) / m.crate)
 	}
 	return speed, left
@@ -198,8 +202,8 @@ func diskMeter(d DiskStatus, st JobStatus, offline bool, now time.Time) *DiskMet
 	}
 	if measured {
 		m.Rate, m.Wire = BytesShort(t.ReadRate)+"/s", BytesShort(t.SendRate)+"/s"
-		if t.ReadRate > 0 && left > 0 {
-			m.Eta = rpAge(math.Ceil(float64(left) / t.ReadRate))
+		if !t.RateEarly && t.ReadRate > 0 && left > 0 {
+			m.Eta = XferDuration(math.Ceil(float64(left) / t.ReadRate))
 		}
 	}
 	b := func(v int64) string { return BytesShort(float64(v)) }
@@ -231,6 +235,12 @@ func diskMeter(d DiskStatus, st JobStatus, offline bool, now time.Time) *DiskMet
 // whose agent does not answer (rpAway).
 func DiskItemAt(d DiskStatus, st JobStatus, specID string, meter *RateMeter, now time.Time, away bool) DriveItem {
 	syncing := st.State == "syncing" || st.State == "cutting-over"
+	// The host keeps the copy for a VM that runs from it: a planned pause,
+	// not a failed disk.
+	held := st.State == "held"
+	if held {
+		d.Error = ""
+	}
 	key := specID + "|" + d.Source
 	byData := syncing && d.Error == "" && d.WorkTotal > 0
 	speed, left := "", ""
@@ -248,6 +258,12 @@ func DiskItemAt(d DiskStatus, st JobStatus, specID string, meter *RateMeter, now
 	}
 	cover := diskCover(d)
 	hasChunks := d.Chunks > 0
+	// A disk added to a job that copied before has had no round itself
+	// (rule 684).
+	fresh := false
+	for _, x := range st.Disks {
+		fresh = fresh || !hasChunks && d.Passes == 0 && !syncing && (x.Chunks > 0 || x.Passes > 0)
+	}
 	dp := 0
 	switch {
 	case hasChunks && byData && cover >= 0:
@@ -258,22 +274,26 @@ func DiskItemAt(d DiskStatus, st JobStatus, specID string, meter *RateMeter, now
 		dp = 0
 	case hasChunks:
 		dp = int(math.Floor(float64(d.Done) * 100 / float64(d.Chunks)))
-	case d.Error == "" && !syncing && st.Rounds > 0:
+	case d.Error == "" && !fresh && !syncing && st.Rounds > 0:
 		dp = 100
 	}
 	active := syncing && d.Error == "" && dp < 100
 	dd := d
-	it := DriveItem{Key: "disk:" + d.Source, Kind: "disk", Name: d.Source, Pct: dp, Disk: &dd}
+	it := DriveItem{Key: "disk:" + d.Source, Kind: "disk", Name: d.Source, Pct: dp, Disk: &dd, Held: held}
 	switch {
 	case d.Error != "":
 		it.Tone, it.Badge = "danger", "Failed"
 	case active:
 		it.Tone, it.Badge = "active", "Copying"
+	case held:
+		it.Tone, it.Badge = "muted", "Paused"
 	case away:
 		it.Tone, it.Badge = "muted", "Not copying"
 		if st.Rounds > 0 {
 			it.Badge = "Last known"
 		}
+	case fresh:
+		it.Tone, it.Badge = "muted", "Not copied yet"
 	case d.Verified:
 		it.Tone, it.Badge = "good", "Verified"
 	case dp >= 100 || (!syncing && st.Rounds > 0):
@@ -339,7 +359,7 @@ func DiskItemAt(d DiskStatus, st JobStatus, specID string, meter *RateMeter, now
 		if d.Sent > 0 {
 			it.Ctx = b(d.Sent) + " sent"
 		}
-	case st.Rounds > 0 && d.Size > 0:
+	case st.Rounds > 0 && d.Size > 0 && !fresh:
 		sent := d.Sent
 		if sent == 0 {
 			sent = st.LastSent
@@ -390,7 +410,7 @@ func DiskItemAt(d DiskStatus, st JobStatus, specID string, meter *RateMeter, now
 		it.Where += " · Next receiver: " + ForwardText(d.Forward, now)
 	}
 	it.Last = "Not copied yet"
-	if rp := rpTime(st.RecoveryPoint); rp != "" {
+	if rp := rpTime(st.RecoveryPoint); rp != "" && !fresh {
 		it.Last = "Last copy " + FmtWhen(rp, now, false)
 	}
 	it.Sub = "Goes to " + target
@@ -445,6 +465,8 @@ func DriveDiag(it DriveItem) (tone, title, text string) {
 	}
 	d := it.Disk
 	switch {
+	case it.Held:
+		return "", "Disk " + d.Source + " is paused", "A VM runs from this copy, so nothing is written into it. It goes on by itself when that ends."
 	case d.Error != "":
 		return "danger", "Disk " + d.Source + " needs attention", "The last replication round hit an error on this disk. Check the receiver connection below; rounds retry automatically."
 	case it.Tone == "active":

@@ -335,7 +335,7 @@ func (m *NewMigration) renderWhere() {
 		c := &ui.Choice{Title: t[0], Desc: t[1]}
 		if id == "here" && m.source == "servers" {
 			if m.as != nil && !m.srvHere() {
-				c.Needs, c.Disabled = "This computer ("+comp+") is not a Hyper-V host. Run this application on the Hyper-V host that will run the new VMs.", true
+				c.Needs, c.Disabled = "This computer ("+comp+") is not a Hyper-V host. Choose Another Hyper-V host to run the migration from here.", true
 			}
 		} else if id == "here" && m.source == "vms" && !v.HyperVHere {
 			c.Needs, c.Disabled = "This computer ("+comp+") is not a Hyper-V host. Choose Another Hyper-V host or cluster to run the migration from here.", true
@@ -352,7 +352,14 @@ func (m *NewMigration) renderWhere() {
 			return
 		}
 		if ids[i] != m.target {
+			was := m.target
 			m.target, m.method, m.filled, m.reached = ids[i], "", "", 1
+			if m.source == "servers" && (m.target == "hvhost" || was == "hvhost") {
+				m.hvPick("")
+				if m.target == "hvhost" {
+					m.srvLoad()
+				}
+			}
 		}
 		m.render()
 		m.relayout()

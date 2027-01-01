@@ -45,7 +45,7 @@ func (m *NewMigration) methodIDs() []string {
 }
 
 func (m *NewMigration) targetKind() string {
-	if m.target == "here" || m.target == "hvremote" {
+	if m.target == "here" || m.target == "hvremote" || m.target == "hvhost" {
 		return "hyperv"
 	}
 	return m.target

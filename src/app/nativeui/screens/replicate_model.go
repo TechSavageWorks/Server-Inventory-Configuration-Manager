@@ -1006,7 +1006,7 @@ func rpNextRound(j RpJob, stale bool, now time.Time) string {
 		case pl != nil && pl.Every > 0:
 			return "Every " + strconv.Itoa(pl.Every) + " min"
 		case pl != nil && pl.Agent != "" && pl.Job != "" && (pl.Watch || !pl.WatchOff):
-			return "Within seconds"
+			return rpFilesNext(pl, now)
 		}
 		return "When you choose"
 	case st.State == "syncing":
@@ -1016,6 +1016,94 @@ func rpNextRound(j RpJob, stale bool, now time.Time) string {
 		return FmtWhen(w, now, false)
 	}
 	return "Soon"
+}
+
+// rpFilesSlow is rpFilesSlow: when a job that copies changes as they happen
+// copies next, and why. The drive that waits longest decides. The pauses are
+// those of volwatch.go (rule 684).
+func rpFilesSlow(pl *VSPlan) (due time.Time, why string) {
+	if pl == nil {
+		return
+	}
+	for _, p := range pl.Pairs {
+		last, err := time.Parse(time.RFC3339, p.LastPass)
+		if p.Dest == "" || p.FinalOK || p.State != "done" || err != nil || rpTime(p.LastPass) == "" {
+			continue
+		}
+		wait, say := time.Duration(0), ""
+		switch {
+		case p.NoJournal != "":
+			wait, say = 15*time.Minute, "is compared in full every 15 minutes, because its change journal can’t be used."
+		case p.FileSystem != "" && !strings.EqualFold(p.FileSystem, "NTFS"):
+			wait, say = 15*time.Minute, "is compared in full every 15 minutes, because it has no change journal."
+		case p.Failed != 0 || p.SnapMissed:
+			wait, say = 15*time.Minute, "left files behind and copies them again 15 minutes later."
+		case p.WatchStatus != nil && p.WatchStatus.Mode == "deferred":
+			wait, say = 2*time.Minute, "has changes that need a full pass, which starts a few minutes after the last one."
+		default:
+			continue
+		}
+		if d := last.Add(wait); due.IsZero() || d.After(due) {
+			due, why = d, p.Letter+": "+say
+		}
+	}
+	return
+}
+
+// rpFilesNext is rpFilesNext.
+func rpFilesNext(pl *VSPlan, now time.Time) string {
+	due, _ := rpFilesSlow(pl)
+	switch {
+	case due.IsZero():
+		return "Within seconds"
+	case due.After(now):
+		return FmtWhen(due.UTC().Format(time.RFC3339), now, false)
+	}
+	return "Soon"
+}
+
+// rpNextWhy is the Next round cell's tooltip: why a job that copies changes
+// as they happen waits.
+func rpNextWhy(j RpJob, stale bool) string {
+	st := j.Status.State
+	if stale || j.files == nil || j.files.plan == nil || j.files.plan.Every > 0 || j.files.state == "syncing" ||
+		j.files.plan.Paused || j.files.plan.JobUnavailable || j.files.plan.Agent == "" || j.files.plan.Job == "" || j.files.plan.WatchOff && !j.files.plan.Watch ||
+		st == "paused" || st == "cut-over" || rpCutAt(j) != "" {
+		return ""
+	}
+	_, why := rpFilesSlow(j.files.plan)
+	return why
+}
+
+// rpHeldByTest is rpHeldByTest: a VM started from the copy holds it. The
+// moved server's own hold is another case (rule 344).
+func rpHeldByTest(st RpStatus) bool {
+	return st.State == "held" && !strings.Contains(st.Message, "as the moved server")
+}
+
+// rpOpenCut says that a cutover of this server is not finished, or ""
+// (rule 684).
+func (r *Replicate) rpOpenCut(agent string) string {
+	a, ok := r.agent(agent)
+	if !ok {
+		return ""
+	}
+	for _, j := range a.Live.Jobs {
+		st := j.Status.State
+		if st != "cut-over" && st != "cutting-over" {
+			continue
+		}
+		cv := r.rpLiveCutoverFor(agent, j.Spec.ID)
+		mine := cv != nil && cv.Job == j.Spec.ID && rpTime(cv.RolledBack) == ""
+		if st == "cutting-over" || mine && (cv.Running || !cv.Done && (cv.Error != "" || cv.Paused != nil) || r.lcRestartOf(agent, cv) != "") {
+			say := "The cutover of " + j.Spec.Name + " is not finished. "
+			if n := j.Spec.StopServices; len(n) > 0 {
+				return say + "Its services on the old server are stopped (" + strings.Join(n, ", ") + ") and stay stopped."
+			}
+			return say + "The old server is out of service until it is finished or rolled back."
+		}
+	}
+	return ""
 }
 
 // Agent state chips (agentState in renderRpAgents).

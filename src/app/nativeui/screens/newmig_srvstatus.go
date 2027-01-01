@@ -215,7 +215,7 @@ func (m *NewMigration) renderSrvStatus() {
 	title += "Replicating " + plural(len(s.agents), "server")
 	to := "to this Hyper-V host"
 	if m.target != "" && m.target != "here" {
-		to = "to " + vmTargetName(m.target)
+		to = "to " + m.srvTargetName()
 	} else if l.Running {
 		to += ", copies in " + l.Folder
 	}
@@ -472,6 +472,16 @@ func (m *NewMigration) srvRun() {
 	s := m.srv()
 	if m.srvRunWhy(true) != "" {
 		m.srvSyncRun()
+		return
+	}
+	if s.Action == "test" && m.OpenFailover != nil {
+		testElsewhere(m.api, m.srvActionRows("test"), m.post, func(target string) {
+			if target != "" {
+				m.OpenFailover(target)
+				return
+			}
+			m.srvOpenAct()
+		})
 		return
 	}
 	if srvNeedsWindow(s.Action) {

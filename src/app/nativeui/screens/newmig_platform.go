@@ -42,6 +42,9 @@ var vmTargetNames = map[string]string{"hyperv": "Hyper-V", "scale": "Scale Hyper
 
 // vmTargetName is vmTargetName.
 func vmTargetName(t string) string {
+	if t == "hvhost" {
+		return NwTargetInfo[t][0]
+	}
 	if n, ok := vmTargetNames[t]; ok {
 		return n
 	}

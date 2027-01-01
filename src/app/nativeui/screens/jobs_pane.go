@@ -279,7 +279,7 @@ func (j *Jobs) rowTrackStates(r JobRow) []string {
 		}
 	case "failed":
 		m = failed
-		if r.Kind == "plan" && (r.Seeded || r.LagSeconds >= 0) && (cutNotStarted(r.Reason) || r.StateText == cutStoppedText) {
+		if r.Kind == "job" && r.StateText == cutStoppedText || r.Kind == "plan" && (r.Seeded || r.LagSeconds >= 0) && (cutNotStarted(r.Reason) || r.StateText == cutStoppedText) {
 			m = []string{trkDone, trkDone, trkTodo, trkFailed}
 		}
 	default:

@@ -119,6 +119,8 @@ type lmWin struct {
 	stopBox                    *ui.Box
 	askBox, startWarnBox       *ui.Box
 	liveSig                    string
+	// settled: that question no longer matters (rule 684).
+	settled bool
 	// neverRan: the target said that it never started as the moved server.
 	neverRan                   bool
 	steps                      *ui.Box
@@ -198,8 +200,11 @@ func (r *Replicate) openRollback(agent, job string) *lmWin {
 		w.confirm("power", "Start the original server?", "Keep the replacement isolated. Windows may start applications automatically.", "Turn on")
 	})
 	w.powerOffline = ui.SecondaryButton("Start it without its network", "", func() {
-		review := w.review()
-		w.r.ask("Start the original server without its network?", []string{"Its network adapters could not be connected again. It starts with them disconnected; connect them in vSphere once you are ready.", "Keep the replacement isolated.", cfmNames([]string{w.computer})}, "Start without network", false, func() {
+		review, stay := w.review(), lmIsolated
+		if w.settled {
+			stay = lmCanStay
+		}
+		w.r.ask("Start the original server without its network?", []string{"Its network adapters could not be connected again. It starts with them disconnected; connect them in vSphere once you are ready.", stay, cfmNames([]string{w.computer})}, "Start without network", false, func() {
 			if w.closed {
 				return
 			}
@@ -335,8 +340,18 @@ func (w *lmWin) openBMC() {
 	d.Open(w.r.ctx)
 }
 
+// What the questions of Roll back say of the replacement: it stays on once it
+// is known that it never started as the moved server (rule 684).
+const (
+	lmIsolated = "Keep the replacement isolated."
+	lmCanStay  = "The replacement never started as the moved server, so it can stay on."
+)
+
 func (w *lmWin) confirm(action, title, detail, button string) {
 	review := w.review()
+	if w.settled {
+		detail = strings.Replace(detail, lmIsolated, lmCanStay, 1)
+	}
 	b := map[string]*ui.Button{"leave": w.leave, "power": w.power, "rollback": w.rollb}[action]
 	// Rule 672: the question closes when its step is no longer needed.
 	w.askedBy = b
@@ -602,6 +617,7 @@ func (w *lmWin) draw() {
 		never, settled = true, true
 	}
 	reviewed := never || w.writes.Value != ""
+	w.settled = settled
 	isolated := settled || w.isolated.Checked
 	canAct := verified && reviewed && !busy && !st.Restoring
 	svc := ""

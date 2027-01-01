@@ -276,6 +276,7 @@ func (app *application) openNativeWindow(address string) bool {
 		rep.OpenTool("failover")
 		fv.ShowTarget(target)
 	}
+	jobs.OpenFailover, wizard.OpenFailover = rep.OpenFailover, rep.OpenFailover
 	rep.OpenPlan = func(id string) {
 		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "servers"
 		show()
@@ -311,7 +312,7 @@ func (app *application) openNativeWindow(address string) bool {
 		show()
 		jobs.OpenFor("", "", key)
 	}
-	jobs.RestoreChoices, jobs.ConvertRow = rst.ShowChoices, conv.OpenRow
+	jobs.RestoreChoices, jobs.ConvertRow, jobs.ConvertPick = rst.ShowChoices, conv.OpenRow, conv.FillPick
 	jobs.OpenTask = func(which string) {
 		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, screens.TaskTool(which)
 		show()

@@ -155,7 +155,24 @@ func (r *Replicate) targetPane(id string) {
 		kids = append(kids, newDrivePills(store))
 	}
 	if (!t.Live.Reachable || t.Live.NeedsKey) && t.Live.Error != "" {
-		kids = append(kids, cardNote(t.Live.Error))
+		if e := t.Live.Error; rpNoAnswer.MatchString(e) {
+			at := t.Address
+			if at == "" {
+				at = "its port"
+			}
+			kids = append(kids, bodyText(firstNonEmpty(t.Name, t.Address)+" does not answer. Check that it is on, that its Target Service runs and that no firewall blocks "+at+", then choose Refresh.", 12, ui.WeightNormal, "#5d6878"),
+				ui.HBox(0, foldText("Details", 12, false, "#2563eb", func() { openDetails(r.ctx, firstNonEmpty(t.Name, t.Address), e) }), ui.Spacer()))
+		} else {
+			kids = append(kids, cardNote(e))
+		}
+	}
+	armed := r.arm["target"+t.ID]
+	if armed && jc > 0 {
+		keep := " keep"
+		if jc == 1 {
+			keep = " keeps"
+		}
+		kids = append(kids, bodyText(plural(jc, "job")+keep+" copying to it, but this computer can no longer show or cut over the drives there.", 12, ui.WeightNormal, "#7a5410"))
 	}
 	r.body.Children = append(kids, r.noteLine()...)
 	r.tasks.Primary = &ui.Task{Text: "Failover & prep", Icon: "cutover", OnClick: func() { r.openFailoverOn(t.ID) }}
@@ -176,8 +193,15 @@ func (r *Replicate) targetPane(id string) {
 	r.tasks.Groups = []ui.TaskGroup{{Tasks: []*ui.Task{
 		{Text: "Refresh", Icon: "sync", Disabled: r.busy, OnClick: func() { r.targetsPost(map[string]any{"action": "refresh"}, "") }},
 	}}}
+	remove := "Remove from list"
+	if armed {
+		remove = "Confirm remove from list"
+	}
 	r.tasks.Danger = []*ui.Task{
-		{Text: "Remove", Icon: "delete", Disabled: r.busy, Tooltip: "Takes the target off this console's list; the Target service keeps running there", OnClick: func() {
+		{Text: remove, Icon: "delete", Disabled: r.busy, Tooltip: "Takes the target off this console's list; the Target service keeps running there", OnClick: func() {
+			if !r.armed("target" + t.ID) {
+				return
+			}
 			r.takenOff = t.ID
 			r.targetsPost(map[string]any{"action": "remove", "id": t.ID}, "The target was taken off the list.")
 		}},
@@ -281,7 +305,22 @@ func (r *Replicate) agentPane(id string) {
 
 // forget is Remove from list: the first press arms it for 6 seconds.
 func (r *Replicate) forget(a RpAgentRow) {
-	key := "forget" + a.ID
+	if say := r.rpOpenCut(a.ID); say != "" && !r.arm["forget"+a.ID] {
+		name := firstNonEmpty(a.Name, a.Address)
+		r.ask("Remove "+name+" from the list?", []string{say, "Finish the cutover or roll it back first. After the removal nothing here reminds you of it. The agent keeps running on the server, and it can be added again with its key.", cfmNames([]string{name})}, "Remove anyway", true, func() {
+			r.agentPost(map[string]any{"action": "forget", "id": a.ID}, "Removed from the list. Its cutover is not finished: add the server again with its key to finish it or roll it back.")
+		})
+		return
+	}
+	if !r.armed("forget" + a.ID) {
+		return
+	}
+	r.agentPost(map[string]any{"action": "forget", "id": a.ID}, "Removed from the list. The agent keeps running on the server; add it again with its key to manage it.")
+}
+
+// armed is rpArm: the first press arms a button for 6 seconds, and the
+// second within that time does it.
+func (r *Replicate) armed(key string) bool {
 	if !r.arm[key] {
 		r.arm = map[string]bool{key: true}
 		r.showPane()
@@ -296,11 +335,14 @@ func (r *Replicate) forget(a RpAgentRow) {
 				}
 			})
 		}()
-		return
+		return false
 	}
 	r.arm = map[string]bool{}
-	r.agentPost(map[string]any{"action": "forget", "id": a.ID}, "Removed from the list. The agent keeps running on the server; add it again with its key to manage it.")
+	return true
 }
+
+// rpNoAnswer is a raw error that only says that nothing answered.
+var rpNoAnswer = regexp.MustCompile(`(?i)dial tcp|i/o timeout|deadline exceeded|connectex|: EOF$`)
 
 // rpJobMessage is rpJobStatusMessage.
 func rpJobMessage(a RpAgentRow, j RpJob, now time.Time) string {
@@ -533,7 +575,15 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 	}
 	if seeded && !platformTest && !spec.FilesOnly && alive.Reachable && !done && !busy {
 		// Not on a platform with its own test: Start VMs from copies.
-		add(&ui.Task{Text: "Test failover", Icon: "test", Disabled: off, OnClick: r.openFailover})
+		add(&ui.Task{Text: "Test failover", Icon: "test", Disabled: off, OnClick: func() {
+			if _, j, ok := r.job(agentID, jobID); ok {
+				if t := rpTargetForJob(r.state, j); t != nil {
+					r.openFailoverOn(t.ID)
+					return
+				}
+			}
+			r.openFailover()
+		}})
 	}
 	if done {
 		fin := "Finish the move…"
@@ -694,7 +744,7 @@ func (r *Replicate) buttonReasons(agentID string, j RpJob) string {
 		out = append(out, "Sync now is off because the job is paused: choose Resume to replicate again. Change still works while paused.")
 	}
 	can, why := r.canCutNow(agentID, j.Spec.ID, j)
-	blocked := strings.HasPrefix(why, "Cutover is off: ")
+	blocked := strings.HasPrefix(why, "Cutover is off: ") || why == rpTestHolds
 	if !done && !busy && !can && !blocked {
 		out = append(out, why)
 	}
@@ -702,7 +752,11 @@ func (r *Replicate) buttonReasons(agentID string, j RpJob) string {
 		if own.Stale {
 			out = append(out, fmt.Sprintf("%s started this cutover but has not been heard from for %d minutes. Press Take over to carry on from this console.", own.Console, (own.QuietSeconds+30)/60))
 		} else {
-			out = append(out, own.Console+" is running this cutover. Wait for it to finish, or use that console.")
+			say := own.Console + " is running this cutover. Wait for it to finish, or use that console. If it stops answering, Take over appears here 10 minutes after it was last heard from"
+			if own.QuietSeconds >= 60 {
+				say += " (" + plural(int(own.QuietSeconds/60), "minute") + " so far)"
+			}
+			out = append(out, say+".")
 		}
 	}
 	if !done && !busy && !can && blocked {

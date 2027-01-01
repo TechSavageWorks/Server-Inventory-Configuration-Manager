@@ -93,11 +93,15 @@ type RsMove struct {
 	Old       string `json:"old"`
 	New       string `json:"new"`
 	NewIsHere bool   `json:"newIsHere"`
-	OldUser   string `json:"oldUser"`
-	NewUser   string `json:"newUser"`
-	LimitGB   int    `json:"limitGB"`
-	ReadAt    string `json:"readAt"`
-	Read      *struct {
+	// Wanted is the new server New migration's steps named before anything
+	// was read; WantedHere is this computer, chosen there (rule 684).
+	Wanted     string `json:"wanted"`
+	WantedHere bool   `json:"wantedHere"`
+	OldUser    string `json:"oldUser"`
+	NewUser    string `json:"newUser"`
+	LimitGB    int    `json:"limitGB"`
+	ReadAt     string `json:"readAt"`
+	Read       *struct {
 		LocalUsers           int      `json:"localUsers"`
 		LocalGroups          int      `json:"localGroups"`
 		Shares               int      `json:"shares"`
@@ -230,9 +234,11 @@ type rsLive struct {
 	pick    map[string]bool
 	pickKey string
 	moveKey string
-	busy    bool
-	signKey string
-	logW    *logDrawer
+	// hereChosen: this computer was picked by hand on this screen.
+	hereChosen bool
+	busy       bool
+	signKey    string
+	logW       *logDrawer
 
 	old, oldUser, oldPass *ui.TextField
 	newName, newUser      *ui.TextField
@@ -269,8 +275,13 @@ func newRsLive(r *Restore) *rsLive {
 	l.newSign.build()
 	l.here = &radioOpt{Text: "This server", On: true}
 	l.other = &radioOpt{Text: "Another server"}
-	l.here.OnPick = func() { l.here.On, l.other.On = true, false; l.sync(); r.retarget() }
-	l.other.OnPick = func() { l.here.On, l.other.On = false, true; l.sync(); r.retarget() }
+	l.here.OnPick = func() {
+		l.hereChosen = l.hereChosen || !l.here.On
+		l.here.On, l.other.On = true, false
+		l.sync()
+		r.retarget()
+	}
+	l.other.OnPick = func() { l.hereChosen = false; l.here.On, l.other.On = false, true; l.sync(); r.retarget() }
 	for _, f := range []*ui.TextField{l.old, l.oldUser, l.oldPass} {
 		f.OnChange = func(string) { l.sync() }
 		f.OnEnter = l.look
@@ -709,26 +720,37 @@ func (l *rsLive) sync() {
 // no new server yet leaves the one chosen here alone.
 func (l *rsLive) showsMove() bool {
 	m := l.move()
+	to, here := m.goesTo()
 	switch {
 	case !rlSameServer(l.old.Value, m.Old):
 		return false
-	case m.NewIsHere:
+	case here:
 		return l.newHere()
-	case m.New != "":
-		return !l.newHere() && rlSameServer(l.newName.Value, m.New)
+	case to != "":
+		return !l.newHere() && rlSameServer(l.newName.Value, to)
 	}
 	return true
+}
+
+// goesTo is the move's new server, or this computer: the one it was read for,
+// else the one New migration's steps named.
+func (m RsMove) goesTo() (name string, here bool) {
+	if m.New != "" || m.NewIsHere || m.Read != nil {
+		return m.New, m.NewIsHere
+	}
+	return m.Wanted, m.WantedHere && m.Wanted == ""
 }
 
 // fill shows the move there is. Without a stored new server "Another server"
 // is picked with no name, which nothing can be copied or restored to.
 func (l *rsLive) fill() {
 	m := l.move()
+	to, here := m.goesTo()
 	l.old.SetValue(m.Old)
-	l.here.On, l.other.On = m.NewIsHere, !m.NewIsHere
+	l.here.On, l.other.On, l.hereChosen = here, !here, false
 	l.newName.SetValue("")
-	if !m.NewIsHere {
-		l.newName.SetValue(m.New)
+	if !here {
+		l.newName.SetValue(to)
 	}
 	if m.LimitGB > 0 {
 		l.r.cats["webfiles"].limit.SetValue(strconv.Itoa(m.LimitGB))
@@ -772,7 +794,8 @@ func (l *rsLive) render() {
 	// The servers shown are those of the move there is, also when New migration
 	// or Jobs opened the screen on it: this computer is never the new server
 	// unless it was chosen.
-	if key := m.Old + "|" + m.New + "|" + strconv.FormatBool(m.NewIsHere); key != l.moveKey {
+	to, here := m.goesTo()
+	if key := m.Old + "|" + to + "|" + strconv.FormatBool(here); key != l.moveKey {
 		l.moveKey = key
 		if m.Old != "" && !l.showsMove() {
 			l.fill()
@@ -865,6 +888,9 @@ func (l *rsLive) read() {
 	here := l.newHere()
 	body := l.oldBody()
 	body["newIsHere"] = here
+	if here && l.hereChosen {
+		body["hereChosen"] = true
+	}
 	body["new"], body["newUser"], body["newPassword"] = "", "", ""
 	if !here {
 		body["new"] = strings.TrimSpace(l.newName.Value)

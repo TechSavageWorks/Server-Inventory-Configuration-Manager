@@ -73,6 +73,12 @@ type Jobs struct {
 	// ConvertRow says the same for Convert disk images: whether it hides the
 	// last conversion, which is another plan's (rule 527).
 	ConvertRow func(hide bool)
+	// ConvertPick fills Convert disk images with what New migration chose
+	// for a conversion that has not run.
+	ConvertPick func(p *DiskPick)
+	// OpenFailover opens Start VMs from copies on a target ("" is this
+	// computer).
+	OpenFailover func(target string)
 	// Notice shows an error over whatever tool is open.
 	Notice func(text string)
 	// OpenAgent and OpenMove are the page's Open on an agent row (Replicate
@@ -452,7 +458,10 @@ func (j *Jobs) rowMore(k string) float64 {
 func (j *Jobs) columns() []*ui.ListColumn {
 	text := func(f func(JobRow) string) func(string) string { return func(k string) string { return f(j.row(k)) } }
 	server := &ui.ListColumn{Key: "server", Title: "Server", Width: 188, Mono: true, Weight: ui.WeightSemibold, BodyInk: true, Text: text(func(r JobRow) string { return r.Name })}
-	withRoles(server, func(k string) vmRoles { return rolesOfRow(j.row(k)) }, func(k string) *ui.Chip { return failoverChip(j.row(k)) })
+	withRolesNote(server, func(k string) vmRoles { return rolesOfRow(j.row(k)) }, func(k string) (string, string) {
+		name := j.row(k).JobName
+		return name, "This server has several jobs. This row is the job " + name
+	}, func(k string) *ui.Chip { return failoverChip(j.row(k)) })
 	badgeTip := server.Tip
 	server.Tip = func(k string, p ui.Point, in ui.Rect) string {
 		r := j.row(k)
@@ -1191,7 +1200,11 @@ func (j *Jobs) showPane() {
 	if ticks > 1 {
 		chips = append(chips, ui.NewCountPill(ticks), j.clearPill())
 	}
-	j.pane.SetHead(r.Name, HowText(r), chips...)
+	how := HowText(r)
+	if r.JobName != "" {
+		how = r.JobName + " · " + how
+	}
+	j.pane.SetHead(r.Name, how, chips...)
 	j.pane.SetWhere(whereLabel(WaveText(r, j.state)))
 	st, ny := StageOf(r), NeedsYou(r)
 	ci := indexOf(StageOrder, st)
@@ -1333,6 +1346,9 @@ func (j *Jobs) openTask(r JobRow) *ui.Task {
 			j.RestoreChoices(notItsRun)
 		case task == "convert" && j.ConvertRow != nil:
 			j.ConvertRow(notItsRun)
+			if j.ConvertPick != nil && r.DiskPick != nil {
+				j.ConvertPick(r.DiskPick)
+			}
 		}
 		j.OpenTask(which)
 		if strings.HasPrefix(which, "past:") {

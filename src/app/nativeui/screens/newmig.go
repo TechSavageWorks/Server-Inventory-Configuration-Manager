@@ -42,6 +42,7 @@ var NwSources = []NwSource{
 var NwTargetInfo = map[string][2]string{
 	"here":       {"This Hyper-V host", "This computer, or its failover cluster. Copies, syncs and cutover all run here."},
 	"hvremote":   {"Another Hyper-V host or cluster", "Run from this computer: it connects to the host with PowerShell remoting, copies, syncs and cuts over. Nothing is installed on the host."},
+	"hvhost":     {"Another Hyper-V host", "Run from this computer: the servers copy straight to that host, and the new VMs are made and started there."},
 	"scale":      {"Scale HyperCore", "The new VM boots receiver media and gets the copy."},
 	"nutanix":    {"Nutanix AHV", "Prism Central creates the VM; the copy goes straight onto its disks."},
 	"proxmox":    {"Proxmox VE", "An API token creates the VM; the copy goes straight onto its disks."},
@@ -58,7 +59,7 @@ var NwTargetInfo = map[string][2]string{
 func NwTargetsFor(src string) []string {
 	return map[string][]string{
 		"vms":     {"here", "hvremote", "scale", "nutanix", "proxmox", "physical"},
-		"servers": {"here", "scale", "nutanix", "proxmox", "physical"},
+		"servers": {"here", "hvhost", "scale", "nutanix", "proxmox", "physical"},
 		"shares":  {"fileserver", "fileremote"},
 		"sqldbs":  {"sqlserver"},
 		"roles":   {"winserver"},
@@ -281,6 +282,9 @@ type NewMigration struct {
 	PlanSig     func(plan string) string
 	PlanSaid    func() (string, bool)
 	ReadPlans   func()
+	// OpenFailover opens Start VMs from copies on a target ("" is this
+	// computer).
+	OpenFailover func(target string)
 	// OpenPlan opens Plan settings on a plan.
 	OpenPlan func(id string)
 	// OpenTool shows another tool (showTool), such as replicate.

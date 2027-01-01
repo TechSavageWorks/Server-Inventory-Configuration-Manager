@@ -917,7 +917,7 @@ func (m *NewMigration) renderOtherHow() {
 	case "roles":
 		if m.method == "servermove" {
 			m.heading("Live server role move")
-			m.add(formHelp("Reads IIS sites, certificates, local accounts, shares, scheduled tasks and roles over PowerShell remoting, copies them to the new server and restores with automatic rollback."))
+			m.add(formHelp("Reads IIS sites, certificates, local accounts, shares and roles over PowerShell remoting, copies them to the new server and restores with automatic rollback. Scheduled tasks and files in shares are not part of it."))
 		} else {
 			m.heading("Restore from a collected package")
 			m.add(formHelp("Checks every file against its SHA-256 manifest, backs up current configuration before changing each item, and restores roles onto this server."))
@@ -1040,6 +1040,11 @@ func (m *NewMigration) otherChecks(add func(s, t, fix string)) {
 	case "roles":
 		if m.method == "servermove" {
 			add("ok", "Live server role move via PowerShell remoting.", "")
+			if n := strings.TrimSpace(o.RoleNew); n != "" {
+				add("ok", "New server: "+n+".", "")
+			} else {
+				add("warn", "No new server was typed, so the roles go onto this computer ("+m.thisComputer()+").", "where")
+			}
 			if old := strings.TrimSpace(o.RoleOld); o.bad["role"] && old != "" {
 				add("warn", old+" could not be read. "+o.msg["role"], "what")
 			}
@@ -1129,7 +1134,15 @@ func (m *NewMigration) otherSummary(step int) string {
 	if m.source == "images" && strings.TrimSpace(o.ImgTarget) != "" {
 		return name + " (" + strings.TrimSpace(o.ImgTarget) + ")"
 	}
+	if m.source == "roles" && m.method == "servermove" {
+		return name + " (" + firstNonEmpty(strings.TrimSpace(o.RoleNew), "this computer, "+m.thisComputer()) + ")"
+	}
 	return name
+}
+
+// thisComputer is vmComputer.
+func (m *NewMigration) thisComputer() string {
+	return firstNonEmpty(m.st.ComputerName, "this computer")
 }
 
 // otherKeys is nwTaskKeys for the other sources.
@@ -1175,7 +1188,7 @@ func (m *NewMigration) startOther(pname string, commit func(keys []string, focus
 			var out json.RawMessage
 			err := api.Post(ctx, path, body, &out)
 			m.post(func() {
-				if err != nil && then != nil && path != "/api/migrate/discover" && path != "/api/servermove/discover" {
+				if err != nil && then != nil && path != "/api/migrate/discover" {
 					fail(err.Error())
 					return
 				}
@@ -1292,7 +1305,7 @@ func (m *NewMigration) startOther(pname string, commit func(keys []string, focus
 		})
 		return true
 	case m.source == "roles" && m.method == "servermove" && strings.TrimSpace(o.RoleOld) != "":
-		run("/api/servermove/discover", map[string]any{"old": strings.TrimSpace(o.RoleOld), "new": strings.TrimSpace(o.RoleNew)}, func(json.RawMessage) {
+		run("/api/servermove/discover", map[string]any{"old": strings.TrimSpace(o.RoleOld), "new": strings.TrimSpace(o.RoleNew), "newChosen": true}, func(json.RawMessage) {
 			commit([]string{"task:servermove"}, "task:servermove")
 		})
 		return true
