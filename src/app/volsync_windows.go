@@ -969,6 +969,8 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	ctx, stopFull := context.WithCancel(parent)
 	defer stopFull()
 	var full atomic.Bool
+	var copier atomic.Int64 // the running robocopy's process
+	startUsed, _, _ := vsPairSpace(p)
 	done := make(chan struct{})
 	go func() {
 		ticker := time.NewTicker(10 * time.Second)
@@ -979,6 +981,9 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 				return
 			case <-ticker.C:
 				if used, total, ok := vsPairSpace(p); ok {
+					if pid := copier.Load(); pid != 0 && !vsHadWholeCopy(p) {
+						used = vsCopiedNow(startUsed, vsWrittenBy(int(pid)), used)
+					}
 					a.vsSetPair(p.Letter, func(q *vsPair) { vsSample(q, used, total, time.Now().UTC()) })
 				}
 				if u, t, ok := vsSpace(p.Dest); ok && spaceLow(uint64(t-u), uint64(t)) && !full.Load() {
@@ -1038,11 +1043,13 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		} else if nerr != nil && ctx.Err() == nil {
 			err = fmt.Errorf("the changed files on %s could not all be picked out to be copied again: %w", p.Dest, nerr)
 		} else if err = command.Start(); err == nil {
+			copier.Store(int64(command.Process.Pid))
 			stop := func() {}
 			if touched > 0 {
 				stop = a.vsWatchTouched(p.Letter, command.Process.Pid, touched)
 			}
 			err = command.Wait()
+			copier.Store(0)
 			stop()
 		}
 	}

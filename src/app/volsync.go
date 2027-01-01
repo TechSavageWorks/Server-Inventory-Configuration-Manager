@@ -203,6 +203,16 @@ func vsSample(q *vsPair, used, total int64, now time.Time) {
 	q.DestUsed, q.DestTotal, q.SampledAt = used, total, now
 }
 
+// vsCopiedNow is how much of a first copy is there. robocopy makes each file
+// full size before it fills it, so the space in use runs ahead of the copy:
+// 99% of a drive of a few large files after seconds (rule 705).
+func vsCopiedNow(start, written, used int64) int64 {
+	if written > 0 && start+written < used {
+		return start + written
+	}
+	return used
+}
+
 // vsPlan is the old server and its drives, saved without a password.
 type vsPlan struct {
 	Native         *nativeReservation `json:"native,omitempty"`

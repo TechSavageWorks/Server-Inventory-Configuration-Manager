@@ -165,3 +165,28 @@ func TestSetupAnswerIsReadFromItsFile(t *testing.T) {
 		t.Fatal("a cut-off file was read")
 	}
 }
+
+// A server that can't run VMs is refused before the setup sends it anything
+// (rule 706): the check stands before the program is read and sent.
+func TestReceiverSetupLooksForHyperVFirst(t *testing.T) {
+	data, err := os.ReadFile("Install-ReplicationAgent.ps1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	check, send := strings.Index(text, "throw ('NOHYPERV: "), strings.Index(text, "': sending the agent ('")
+	if check < 0 || send < 0 || check > send {
+		t.Fatalf("Hyper-V is looked for at %d, the program is sent at %d", check, send)
+	}
+	m := replNoHyperV("HV-ASH", errors.New("NOHYPERV: the Hyper-V role is not installed on HV-ASH."))
+	if m == nil || !strings.Contains(m.Say, "is not a Hyper-V host") || !strings.Contains(m.Say, "Nothing was installed") {
+		t.Fatalf("no role: %+v", m)
+	}
+	m = replNoHyperV("HV-ASH", errors.New("NOHYPERVTOOLS: the Hyper-V module is not installed on HV-ASH."))
+	if m == nil || !strings.Contains(m.Say, "PowerShell tools") {
+		t.Fatalf("no module: %+v", m)
+	}
+	if replNoHyperV("HV-ASH", nil) != nil || replNoHyperV("HV-ASH", errors.New("Access is denied.")) != nil {
+		t.Fatal("another failure was taken for a missing Hyper-V role")
+	}
+}

@@ -54,7 +54,7 @@ func (a *application) fmOpenPermanent(response http.ResponseWriter, record replA
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
-	_, _, id, m := a.replPushReceiver(ctx, host, "", user, password, vmReceiverDefaultPort)
+	_, _, id, m := a.replPushReceiver(ctx, host, "", user, password, vmReceiverDefaultPort, false)
 	if m != nil {
 		writeUserError(response, http.StatusBadGateway, m)
 		return
