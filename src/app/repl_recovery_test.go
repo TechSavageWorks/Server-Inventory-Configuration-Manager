@@ -296,3 +296,66 @@ func TestRecoveryQueueAndRatesNeedFreshMeasurements(t *testing.T) {
 		t.Fatal("disk queue", x)
 	}
 }
+
+// Rule 700: a files-only job changed so that Windows goes as a disk keeps
+// the copies of its other drives, and what is left of the copy of Windows as
+// files is no drive that waits.
+func TestChangingHowWindowsGoesKeepsTheOtherDrivesCopies(t *testing.T) {
+	now := time.Now().UTC()
+	files := func() *vsPlan {
+		p := &vsPlan{Agent: "source", Job: "job", Source: "server-one", SystemMethod: "files", Pairs: []vsPair{
+			{Letter: "C", Dest: `C:\Staged`, System: true, State: "done", LastPass: now, LastOK: now, PassCount: 2},
+			{Letter: "D", Dest: "E", State: "done", LastPass: now, LastOK: now, PassCount: 3},
+			{Letter: "F", Dest: "G", State: "done", LastPass: now, LastOK: now, PassCount: 1}}}
+		for i := range p.Pairs {
+			p.Pairs[i].Receipt = vsNewPassReceipt(vsPassScope(p, p.Pairs[i]), p.Pairs[i], now.Add(-time.Minute), now, false, vsCursor{})
+		}
+		p.Pairs[2].Receipt.Scope = "of another plan"
+		return p
+	}
+	asDisk := files()
+	asDisk.SystemMethod, asDisk.SystemSet = "vhdx", true
+	asDisk.Pairs[0].Dest, asDisk.Pairs[0].State = "", ""
+
+	p := files()
+	started := *p
+	started.Pairs = append([]vsPair(nil), p.Pairs...)
+	vsApplySystemChoiceToPlan(p, asDisk)
+	if d := p.Pairs[1]; !d.Receipt.matches(p, d) {
+		t.Fatal("the other drive lost its copy", d.Receipt)
+	}
+	if f := p.Pairs[2]; f.Receipt.matches(p, f) {
+		t.Fatal("a receipt of another plan became good")
+	}
+	if vsPassScopeAfter(&started, p, p.Pairs[1]) != vsPassScope(p, p.Pairs[1]) {
+		t.Fatal("a pass that ran during the change has no good receipt")
+	}
+	p.Pairs[0].State = "waiting"
+	if d := p.Pairs[1]; !d.Receipt.matches(p, d) {
+		t.Fatal("the state of Windows, which goes as a disk, ended the other drive's copy")
+	}
+	p.Pairs[0].State = ""
+	moved := *p
+	moved.Pairs = append([]vsPair(nil), p.Pairs...)
+	moved.Pairs[1].Dest = "H"
+	if vsPassScopeAfter(&started, &moved, moved.Pairs[1]) == vsPassScope(&moved, moved.Pairs[1]) {
+		t.Fatal("a pass to the old drive counts for the new one")
+	}
+
+	// An older version left the receipt of Windows as files in the plan.
+	p.Pairs = p.Pairs[:2]
+	p.Pairs[1].Receipt = vsNewPassReceipt(vsPassScope(p, p.Pairs[1]), p.Pairs[1], now.Add(-time.Minute), now, false, vsCursor{})
+	if p.Pairs[0].Receipt == nil {
+		t.Fatal("the test needs the old receipt")
+	}
+	row := replAgentRow{ID: "source", Live: replAgentLive{Reachable: true, Checked: now}}
+	v := replJobView{Spec: replJobSpec{ID: "job", RPOMinutes: 15, Disks: make([]replDiskMap, 1)}}
+	v.Status.RecoveryPoint, v.Status.Rounds = now.Add(-2*time.Minute), 1
+	if r := recoveryForJob(row, v, p, now); r.AgeSeconds != 120 {
+		t.Fatal("age of a job with a disk and a drive", r.AgeSeconds, r.Hold)
+	}
+	v = replJobView{Spec: replJobSpec{ID: "job", RPOMinutes: 15, FilesOnly: true}}
+	if r := recoveryForJob(row, v, p, now); r.AgeSeconds != -1 {
+		t.Fatal("a job without a disk forgot Windows", r)
+	}
+}

@@ -89,6 +89,8 @@ func vsLocalSystemFacts(p *vsPair, system string) vsSystemFacts {
 
 func vsSetSystemMethod(plan *vsPlan, want, system string, f vsSystemFacts) *userMsg {
 	p := vsSystemPair(plan)
+	good := vsReceiptsNow(plan)
+	defer func() { good.keep(plan) }()
 	method, refused := vsSystemDecision(plan, f, want)
 	if refused != "" {
 		return &userMsg{Say: refused, Do: "Resolve this before selecting files."}
@@ -121,7 +123,7 @@ func vsSetSystemMethod(plan *vsPlan, want, system string, f vsSystemFacts) *user
 	if p.Dest != "" {
 		p.State, p.FinalOK, p.Error, p.Note = "", false, "", ""
 	}
-	p.Dest, p.Base = "", 0
+	p.Dest, p.Base, p.Receipt = "", 0, nil
 	return nil
 }
 
