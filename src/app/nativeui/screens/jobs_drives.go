@@ -462,16 +462,19 @@ func (g *DriveGrid) Paint(x *ui.Ctx, c ui.Canvas) {
 	box(0, "Network speed", speed, !(g.Speed > 0))
 	box(1, "Hard errors", fmt.Sprint(g.Errors), g.Errors == 0)
 	if n := g.waitingDrives(); n > 0 {
-		tot := 0
+		tot, title := 0, "In-use files waiting for cut over ("
 		for _, it := range g.Items {
 			tot += it.Waiting
+			if it.Waiting > 0 && it.ErrKind.HasNonInUse() {
+				title = "Files not copied yet (" // some failed for another reason
+			}
 		}
 		h := 8 + 15 + 4 + float64(n)*15 + 8 + 2
 		r := ui.Rect{X: sx, Y: g.Bounds.Y + 59, W: side, H: h}
 		c.FillRoundRect(r, 6, fill)
 		c.StrokeRoundRect(r, 6, 1, line)
 		hf, rf, mf := t.SansFont(12, ui.WeightSemibold), t.SansFont(12, ui.WeightNormal), t.MonoFont(12, ui.WeightNormal)
-		ui.TextCentered(c, hf, t.Ink, r.X+11, ui.Rect{X: r.X, Y: r.Y + 9, W: r.W, H: 15}, "In-use files waiting for cut over ("+formatCount(tot)+")")
+		ui.TextCentered(c, hf, t.Ink, r.X+11, ui.Rect{X: r.X, Y: r.Y + 9, W: r.W, H: 15}, title+formatCount(tot)+")")
 		yy := r.Y + 9 + 15 + 4
 		for _, it := range g.Items {
 			if it.Waiting == 0 {

@@ -105,7 +105,16 @@ func TestUnfinishedCopyNamesTheHalfWrittenFiles(t *testing.T) {
 	}
 	bad := p
 	bad.State, bad.Error = "failed", "The network path was not found"
-	if it := PairItem(bad, "", pl, "BIRCH", now); it.Badge != "Failed" || it.Half != "" {
+	gone := bad
+	gone.Half = &VSHalf{Gone: []string{"a", "b"}}
+	if it := PairItem(gone, "", pl, "BIRCH", now); it.Badge != "Failed" || it.Amount != "2 files missing" {
+		t.Errorf("a failed drive's missing files: %q %q", it.Badge, it.Amount)
+	}
+	gone.Half = &VSHalf{Unsure: true}
+	if it := PairItem(gone, "", pl, "BIRCH", now); it.Half != "" {
+		t.Errorf("nothing is named: %q", it.Half)
+	}
+	if it := PairItem(bad, "", pl, "BIRCH", now); it.Badge != "Failed" || it.Half != text || it.Amount != "9 files may be half written" {
 		t.Errorf("a failed drive keeps its reason: %q", it.Badge)
 	}
 }

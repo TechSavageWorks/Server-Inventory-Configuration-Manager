@@ -45,3 +45,15 @@ func TestEachVMFromACopyAsksForItsNetwork(t *testing.T) {
 		t.Error(s)
 	}
 }
+
+// The list beside the drives calls only files in use "in-use" (rule 696).
+func TestFilesThatFailedAreNotCalledInUse(t *testing.T) {
+	for want, kind := range map[string]ErrKind{"In-use files waiting for cut over (2)": {InUse: 2, Total: 2}, "Files not copied yet (2)": {InUse: 1, Denied: 1, Total: 2}} {
+		g := &DriveGrid{Items: []DriveItem{{Key: "file:D", Name: "D:", Waiting: 2, ErrKind: kind}}}
+		u := ui.NewUI(ui.Light, nativeuitest.NewHost(), g)
+		u.Resize(ui.Size{W: 900, H: 400})
+		if svg := nativeuitest.SVG(u, ui.Size{W: 900, H: 400}); !strings.Contains(svg, want) {
+			t.Errorf("lacks %q", want)
+		}
+	}
+}

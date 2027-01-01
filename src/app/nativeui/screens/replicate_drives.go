@@ -557,7 +557,8 @@ func (r *Replicate) noticeSeeded() {
 			if was, known := r.seenSeeded[key]; !first && now && known && !was && j.Status.State != "cut-over" {
 				done = append(done, j.Spec.Name+" on "+agentName(a))
 			}
-			seen[key] = now
+			// A copy that failed since does not make the next one the first.
+			seen[key] = now || r.seenSeeded[key]
 		}
 	}
 	r.seenSeeded = seen

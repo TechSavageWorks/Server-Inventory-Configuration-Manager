@@ -123,6 +123,17 @@ func TestListTakesTheTargetsPlan(t *testing.T) {
 	if said != "" {
 		t.Fatal("said twice")
 	}
+	// A copy that fails and recovers is not an initial copy (rule 696).
+	good := r.vs.Plan.Pairs[0]
+	r.vs.Plan.Pairs[0] = VSPair{Letter: "D", Dest: `X:\`, State: "running", UsedBytes: drGB}
+	r.refresh()
+	r.noticeSeeded()
+	r.vs.Plan.Pairs[0] = good
+	r.refresh()
+	r.noticeSeeded()
+	if said != "" {
+		t.Fatal("said again after a failed copy")
+	}
 	if _, jj, _ := r.job("a1", "j1"); rpStateText(jj) != "In sync" {
 		t.Fatal(rpStateText(jj))
 	}

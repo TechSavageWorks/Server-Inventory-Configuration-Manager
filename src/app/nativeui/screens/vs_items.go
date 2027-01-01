@@ -976,9 +976,13 @@ func PairItem(p VSPair, agentErr string, pl *VSPlan, dest string, now time.Time)
 	if tone == "good" && !p.FinalOK && pl != nil && pl.JobUnavailable {
 		tone, badge = "muted", "Last known: in sync"
 	}
-	half := halfText(p, now)
+	half, failedHalf := halfText(p, now), ""
 	if p.State == "failed" || p.Full {
-		half = "" // its own reason comes first
+		// Its own reason comes first, beside the files it took (rule 696).
+		if half != "" && !p.Full && (len(p.Half.Gone) > 0 || p.Half.count() > 0) {
+			failedHalf = half
+		}
+		half = ""
 	}
 	if paused && p.State == "running" {
 		badge = "Stopping"
@@ -1084,7 +1088,7 @@ func PairItem(p VSPair, agentErr string, pl *VSPlan, dest string, now time.Time)
 			it.Amount = b(expected) + " to copy"
 		}
 	}
-	if half != "" {
+	if half += failedHalf; half != "" {
 		it.Half, it.Amount, it.Eta = half, p.Half.amount(), ""
 	}
 	it.Name = p.Letter + ":"
