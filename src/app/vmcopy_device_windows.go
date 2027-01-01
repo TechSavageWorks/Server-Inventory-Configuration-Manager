@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"os"
 	"strings"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -28,6 +29,24 @@ func (replWindowsPlatform) bootDeviceID() string {
 		return ""
 	}
 	return info.deviceID()
+}
+
+var procGetSystemFirmwareTable = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetSystemFirmwareTable")
+
+// machineID identifies this computer, not its disk (rule 687). It reads the
+// SMBIOS table Windows keeps in memory; nothing is started for it.
+func (replWindowsPlatform) machineID() string {
+	const rsmb = 0x52534D42 // 'RSMB'
+	size, _, _ := procGetSystemFirmwareTable.Call(rsmb, 0, 0, 0)
+	if size < 8 || size > 1<<20 {
+		return ""
+	}
+	buf := make([]byte, size)
+	got, _, _ := procGetSystemFirmwareTable.Call(rsmb, 0, uintptr(unsafe.Pointer(&buf[0])), size)
+	if got == 0 || got > size {
+		return ""
+	}
+	return replSMBIOSMachine(buf[:got])
 }
 
 // Hyper-V can supply a unique SCSI device name even when the serial is

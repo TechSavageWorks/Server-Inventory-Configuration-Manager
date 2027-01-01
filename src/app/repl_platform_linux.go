@@ -43,6 +43,12 @@ func (replLinuxPlatform) BootedAt() time.Time {
 	return replBootedFrom(string(raw), time.Now())
 }
 
+// machineID identifies this computer, not its disk (rule 687).
+func (replLinuxPlatform) machineID() string {
+	const dmi = "/sys/class/dmi/id/"
+	return replMachineDigest(replSysRead(dmi+"sys_vendor"), replSysRead(dmi+"product_name"), replSysRead(dmi+"product_uuid"))
+}
+
 func replSysRead(path string) string {
 	raw, err := os.ReadFile(path)
 	if err != nil {

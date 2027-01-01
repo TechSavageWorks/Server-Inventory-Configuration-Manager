@@ -784,15 +784,19 @@ type replAgent struct {
 	bootedAt            func() time.Time
 	sourcePin           string
 	bootDevice          string // local Windows hardware pin, independent of the copied installation
-	jobsNote            string // rule 334: the job records came from an earlier copy or were lost
-	mu                  sync.Mutex
-	dir                 string
-	platform            replPlatform
-	jobs                map[string]*replJob
-	alerts              []replAlert
-	alertID             int
-	now                 func() time.Time
-	newSink             func(ctx context.Context, link replReceiverLink, target string) (replSink, error)
+	// machine identifies this computer, whatever disk it runs from (rule 687).
+	machine string
+	// shareLook, for tests, is the wait between two looks at the shares.
+	shareLook time.Duration
+	jobsNote  string // rule 334: the job records came from an earlier copy or were lost
+	mu        sync.Mutex
+	dir       string
+	platform  replPlatform
+	jobs      map[string]*replJob
+	alerts    []replAlert
+	alertID   int
+	now       func() time.Time
+	newSink   func(ctx context.Context, link replReceiverLink, target string) (replSink, error)
 	// probeReceiver asks a receiver for its disks with the job's pin and
 	// code; reachReceiver uses it to choose between the receiver's addresses.
 	probeReceiver func(ctx context.Context, address, thumbprint, code string) (bool, []vmReceiverDisk, error)
@@ -920,6 +924,11 @@ func newReplAgent(dir string, platform replPlatform) (*replAgent, error) {
 			a.bootDevice = id
 		}
 	}
+	if local, ok := platform.(interface{ machineID() string }); ok {
+		if id := local.machineID(); recoveryDigest(id) {
+			a.machine = id
+		}
+	}
 	// A Windows shadow copy grows inside the volume it copies, so the
 	// volume's free space decides whether a round may start. A Linux LVM
 	// snapshot takes its space from the volume group, and lvcreate refuses
@@ -938,6 +947,28 @@ func newReplAgent(dir string, platform replPlatform) (*replAgent, error) {
 		var saved replSaved
 		if err := json.Unmarshal(raw, &saved); err != nil {
 			return nil, fmt.Errorf("the job records in %s are damaged: %w", dir, err)
+		}
+		copied := replReadCopied(dir, a.bootDevice, a.machine)
+		var found, paused []string // rule 687
+		if copied.Sure {
+			known, at := replMovedServerJobs(dir)
+			for _, id := range a.replFinalCopyJobs(saved.Jobs) {
+				if !known[id] {
+					found = append(found, id)
+				}
+			}
+			if len(found) > 0 {
+				if len(known) == 0 {
+					at = a.now().UTC().Truncate(time.Second)
+				}
+				for id := range known {
+					found = append(found, id)
+				}
+				sort.Strings(found)
+				if err := replWriteMoved(dir, found, at, len(known) == 0); err != nil {
+					return nil, fmt.Errorf("this new server could not record that it was cut over, so its copied jobs were not started: %w", err)
+				}
+			}
 		}
 		moved, movedAt := replMovedServerJobs(dir)
 		if len(moved) > 0 {
@@ -970,8 +1001,16 @@ func newReplAgent(dir string, platform replPlatform) (*replAgent, error) {
 				}
 				job.status.CutoverAttempt, job.status.Phase, job.status.NextRun = 0, "", time.Time{}
 				job.status.LastError = ""
-				job.status.Message = "Cut over: the new server now runs as the moved server. Replication of the old server has ended."
+				job.status.Message = replMovedText
 				job.recovery = nil
+				if copied.Sure {
+					// What was open when the disk was copied is the old server's.
+					for i := range saved.Alerts {
+						if saved.Alerts[i].Job == item.Spec.ID {
+							saved.Alerts[i].Cleared = true
+						}
+					}
+				}
 			}
 			// A raw system image includes jobs.json from inside the final
 			// snapshot. On the actual destination this is not a source crash.
@@ -984,6 +1023,10 @@ func newReplAgent(dir string, platform replPlatform) (*replAgent, error) {
 				job.status.CutoverAttempt, job.status.Phase = 0, ""
 				job.status.NextRun, job.status.LastError = time.Time{}, ""
 				job.recovery = nil
+			}
+			if copied.Sure && !moved[item.Spec.ID] && job.status.State != replStateCutDone && item.Spec.ReturnID == "" && !a.targetsBootDevice(job.spec) {
+				job.pauseOnCopy()
+				paused = append(paused, item.Spec.ID)
 			}
 			// Versions up to 3.6.53 left a stopped round's own error on its disk.
 			for i := range job.status.Disks {
@@ -1031,6 +1074,22 @@ func newReplAgent(dir string, platform replPlatform) (*replAgent, error) {
 		}
 		a.alerts, a.alertID = saved.Alerts, saved.AlertID
 		a.dropAskedLocked()
+		if len(found)+len(paused) > 0 {
+			for _, id := range found {
+				if job := a.jobs[id]; job != nil {
+					a.logLocked(job, "This server was started from the cutover's copy. %s", replMovedText)
+				}
+			}
+			for _, id := range paused {
+				if job := a.jobs[id]; job != nil {
+					a.logLocked(job, "%s", replOnCopy)
+				}
+			}
+			// Before the running marker names this computer.
+			if err := a.saveLocked(); err != nil {
+				return nil, fmt.Errorf("this copied server could not save that its jobs are stopped, so they were not started: %w", err)
+			}
+		}
 	}
 	return a, nil
 }
@@ -3679,13 +3738,23 @@ func (a *replAgent) restartInterruptedServices() {
 				continue
 			}
 		}
-		if len(job.status.ShareLocks) > 0 && (interrupted || a.moved[job.spec.ID]) {
+		if len(job.status.ShareLocks) > 0 && (interrupted || a.moved[job.spec.ID] || job.status.Message == replOnCopy) {
+			job.recovering = true
 			shares = append(shares, job)
 		}
 	}
 	a.mu.Unlock()
 	for _, job := range shares {
-		a.unlockShares(job, a.jobLog(job))
+		// A server that has just started can need minutes for its shares.
+		job := job
+		a.wg.Add(1)
+		go func() {
+			defer a.wg.Done()
+			a.unlockShares(job, a.jobLog(job))
+			a.mu.Lock()
+			job.recovering = false
+			a.mu.Unlock()
+		}()
 	}
 	for _, item := range list {
 		log := a.jobLog(item.job)
