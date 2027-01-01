@@ -219,12 +219,13 @@ func (a *application) vsWatchApply(parent context.Context, plan *vsPlan, p vsPai
 	a.volsync.mu.Unlock()
 	defer cancel()
 
-	counts, err := transfer(ctx, plan, p, s, user, password)
-	stopped := a.vsCuttingOver(plan) || err == context.Canceled
 	names := make([]string, 0, len(s.files))
 	for _, f := range s.files {
 		names = append(names, f.Path)
 	}
+	had := vsHalfThere(p.Dest, names)
+	counts, err := transfer(ctx, plan, p, s, user, password)
+	stopped := a.vsCuttingOver(plan) || err == context.Canceled
 	a.volsync.mu.Lock()
 	defer a.volsync.mu.Unlock()
 	defer func() { go a.vsHalfLook() }()
@@ -241,7 +242,7 @@ func (a *application) vsWatchApply(parent context.Context, plan *vsPlan, p vsPai
 						status.Mode, status.Detail = "waiting", "Paused. The last confirmed journal position was retained."
 					}
 					live.Pairs[i].WatchStatus = &status
-					vsHalfQuick(&live.Pairs[i], names, err == nil, pending.CheckedAt)
+					vsHalfQuick(&live.Pairs[i], names, had, err == nil, pending.CheckedAt)
 					a.vsSaveLocked()
 				}
 			}
@@ -251,11 +252,11 @@ func (a *application) vsWatchApply(parent context.Context, plan *vsPlan, p vsPai
 	if stopped || ctx.Err() != nil {
 		status.Mode, status.Detail = "waiting", "Quick copy stopped. The last confirmed journal position was retained."
 		q.WatchStatus = &status
-		vsHalfQuick(q, names, false, pending.CheckedAt)
+		vsHalfQuick(q, names, had, false, pending.CheckedAt)
 	} else {
 		ok := err == nil && counts.files+counts.deferred == int64(len(s.files))
 		vsWatchRecord(q, status, next, counts, ok, time.Now().UTC())
-		vsHalfQuick(q, names, ok, pending.CheckedAt)
+		vsHalfQuick(q, names, had, ok, pending.CheckedAt)
 	}
 	if err := a.vsSavePlanLocked(); err != nil {
 		q.Journal = p.Journal

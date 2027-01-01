@@ -1126,7 +1126,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		}
 	}
 	listing := vsLiveListing(summary, incremental)
-	failedDetails := vsFailedFileDetails(judged, 100)
+	failedDetails := vsFailedFileDetails(judged, vsHalfLostKeep)
 	// Files a program holds open (SQL Server databases), files denied access
 	// over file sharing (error 5), and when robocopy cannot copy them, the
 	// system drive's junctions and symbolic links come from a shadow copy the
@@ -1313,6 +1313,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	paused, half := false, false
 	a.vsSetPair(p.Letter, func(q *vsPair) {
 		vsHalfOwn(q)
+		vsHalfLost(q, failedDetails)
 		q.DestUsed, q.DestTotal, q.Rate, q.SnapNow = used, total, 0, nil
 		if errors.Is(context.Cause(parent), errVSJobPaused) {
 			paused = true

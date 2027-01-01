@@ -868,3 +868,5 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [686](rules/681-690.md#rule-686) | The old server's planned shutdown survives the end of its agent, and a server that stays on is red |
 | [687](rules/681-690.md#rule-687) | An agent that starts on another computer from a copy never runs the old server's job |
 | [688](rules/681-690.md#rule-688) | The watch for the old server counts from when the next start was set again |
+| [689](rules/681-690.md#rule-689) | Files that a stopped copy took off the new server are named |
+| [690](rules/681-690.md#rule-690) | An open question ends when what it asks about has changed |
