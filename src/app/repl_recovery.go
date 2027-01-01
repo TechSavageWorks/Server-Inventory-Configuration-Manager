@@ -28,7 +28,7 @@ func vsPassScope(plan *vsPlan, p vsPair) string {
 	}
 	members := make([]string, 0, len(plan.Pairs))
 	for _, d := range plan.Pairs {
-		if strings.TrimSpace(d.Dest) == "" && d.State == "" {
+		if strings.TrimSpace(d.Dest) == "" && (d.State == "" || d.System && plan.SystemMethod == "vhdx") {
 			continue
 		}
 		members = append(members, strings.ToUpper(d.Letter)+"|"+strings.ToLower(d.Dest))
@@ -36,6 +36,45 @@ func vsPassScope(plan *vsPlan, p vsPair) string {
 	sort.Strings(members)
 	data, _ := json.Marshal([]any{plan.Agent, plan.Job, strings.ToLower(plan.Source), plan.SystemMethod, members, strings.ToUpper(p.Letter), strings.ToLower(p.Dest), p.System})
 	return fmt.Sprintf("%x", sha256.Sum256(data))
+}
+
+// A change of how Windows comes over leaves every other drive's copy as it
+// was, so a receipt that was good before the change stays good after it
+// (rule 700). Receipts that did not match stay as they are.
+type vsGoodReceipts map[string]bool
+
+func vsReceiptsNow(plan *vsPlan) vsGoodReceipts {
+	good := vsGoodReceipts{}
+	if plan != nil {
+		for _, p := range plan.Pairs {
+			if !p.System && p.Receipt != nil && p.Receipt.Scope != "" && p.Receipt.Scope == vsPassScope(plan, p) {
+				good[strings.ToUpper(p.Letter)] = true
+			}
+		}
+	}
+	return good
+}
+
+func (good vsGoodReceipts) keep(plan *vsPlan) {
+	for i, p := range plan.Pairs {
+		if !p.System && p.Receipt != nil && good[strings.ToUpper(p.Letter)] {
+			r := *p.Receipt
+			r.Scope = vsPassScope(plan, p)
+			plan.Pairs[i].Receipt = &r
+		}
+	}
+}
+
+// vsPassScopeAfter is the scope of a pass that began under started, read
+// when it ends: only Windows may have changed its method meanwhile.
+func vsPassScopeAfter(started, now *vsPlan, p vsPair) string {
+	if started == nil || now == nil {
+		return ""
+	}
+	plan := *started
+	plan.Pairs = append([]vsPair(nil), started.Pairs...)
+	vsApplySystemChoiceToPlan(&plan, now)
+	return vsPassScope(&plan, p)
 }
 
 func vsNewPassReceipt(scope string, p vsPair, start, end time.Time, journal bool, mark vsCursor) *vsPassReceipt {
@@ -311,7 +350,10 @@ func recoveryForJob(row replAgentRow, v replJobView, plan *vsPlan, now time.Time
 	if plan != nil {
 		for _, p := range plan.Pairs {
 			if strings.TrimSpace(p.Dest) == "" {
-				if p.State != "" || p.Receipt != nil {
+				// Windows goes as a disk of this job: what is left of an
+				// earlier copy as files is no drive that waits (rule 700).
+				asDisk := disk && p.System && plan.SystemMethod == "vhdx"
+				if !asDisk && (p.State != "" || p.Receipt != nil) {
 					missing = true
 				}
 				continue
