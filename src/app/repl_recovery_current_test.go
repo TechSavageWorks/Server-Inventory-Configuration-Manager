@@ -33,4 +33,12 @@ func TestDrivesKeptCurrentByQuickCopiesAreNotBehind(t *testing.T) {
 			t.Fatal(name, r.Overdue, r.Current)
 		}
 	}
+	// Rule 705: a change journal that is off never gives another comparison.
+	r = read(func(p *vsPair) { p.WatchStatus.Mode = "deferred" })
+	if !strings.Contains(r.Summary+r.Hold, "its change journal can't be read") || strings.Contains(r.Summary, "another successful comparison") {
+		t.Fatalf("%q %q", r.Summary, r.Hold)
+	}
+	if replAge(70*time.Second) != "1 minute" || replAge(130*time.Second) != "2 minutes" {
+		t.Fatal(replAge(70 * time.Second))
+	}
 }
