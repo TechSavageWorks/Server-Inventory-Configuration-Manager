@@ -867,3 +867,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [685](rules/681-690.md#rule-685) | A VM never starts from copies without one of its server's disks unless that is confirmed |
 | [686](rules/681-690.md#rule-686) | The old server's planned shutdown survives the end of its agent, and a server that stays on is red |
 | [687](rules/681-690.md#rule-687) | An agent that starts on another computer from a copy never runs the old server's job |
+| [688](rules/681-690.md#rule-688) | The watch for the old server counts from when the next start was set again |
