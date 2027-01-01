@@ -48,6 +48,7 @@ func (a *application) handleReplAfterCut(response http.ResponseWriter, request *
 		return
 	}
 	var spec replJobSpec
+	leaving := false
 	rows, _ := console.Rows()
 	for _, row := range rows {
 		if row.ID != input.Agent {
@@ -55,7 +56,7 @@ func (a *application) handleReplAfterCut(response http.ResponseWriter, request *
 		}
 		for _, view := range row.Live.Jobs {
 			if view.Spec.ID == input.Job {
-				spec = view.Spec
+				spec, leaving = view.Spec, acLeaving(view.Status, time.Now())
 			}
 		}
 	}
@@ -83,7 +84,11 @@ func (a *application) handleReplAfterCut(response http.ResponseWriter, request *
 		targets = t.List()
 	}
 	cut, starting := acCutover(a.livecut.View(), targets, input.Agent, input.Job, time.Now())
-	facts.Starting = starting
+	facts.Starting, facts.Leaving = starting, leaving
+	if leaving && facts.Identity == "old" {
+		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "checks": acEvaluate(facts, nil), "checkedAt": time.Now().UTC()})
+		return
+	}
 	facts.OldOff = lcOldOffNote(cut, input.Agent, input.Job)
 	if facts.Identity == "moved" {
 		// Rule 294's "after" choice: the moved server's agent reads every

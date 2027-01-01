@@ -48,6 +48,7 @@ type acFacts struct {
 	Answered  bool
 	AnswerErr string
 	Starting  bool   // the restart into the moved server was only minutes ago
+	Leaving   bool   // the old server finished its cutover and is about to go off
 	Address   string // the address the agent answered at
 	Computer  string // the computer name the agent reports
 	Expected  string // the old server's name
@@ -120,6 +121,12 @@ func acStarting(v *lcView, agent, job string, now time.Time) bool {
 		}
 	}
 	return false
+}
+
+// acLeaving says whether a job's old server is still within the time its
+// planned shutdown may take. After that, its answer is a failure.
+func acLeaving(status replJobStatus, now time.Time) bool {
+	return replShuttingDown(status) && now.Before(status.Shutdown.Due.Add(replShutdownGrace))
 }
 
 // acCutover finds the record of a job's cutover for the after-cutover checks
@@ -346,6 +353,11 @@ func acEvaluate(f acFacts, wantServices []string) []acCheck {
 	var out []acCheck
 	add := func(id, area, name, result, evidence, covers string) {
 		out = append(out, acCheck{ID: id, Area: area, Name: name, Result: result, Evidence: evidence, Covers: covers})
+	}
+	if f.Leaving && f.Identity == "old" {
+		// Rule 701: what an old server on its way out says is no result.
+		add("answers", "identity", "Moved server answers", "running", "The old server still answers at "+orText(f.Address, "the server's address")+". It was told to shut down after the cutover, which can take a few minutes. This is checked again until the new server answers.", "")
+		return out
 	}
 	if !f.Answered {
 		why := f.AnswerErr
