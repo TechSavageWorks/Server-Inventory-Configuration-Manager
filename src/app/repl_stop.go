@@ -29,6 +29,8 @@ type replRunning struct {
 	// so a different digest at the next start means the previous run was on
 	// another machine, not that something here ended the agent.
 	Boot string `json:"boot,omitempty"`
+	// Machine is the digest of the computer itself (rule 687).
+	Machine string `json:"machine,omitempty"`
 }
 
 // replMovedStart is logged instead of an unclean stop when the marker came
@@ -37,9 +39,9 @@ const replMovedStart = "The agent started on a copied disk. Its previous run was
 
 // replCheckPreviousStop reads the marker left by the previous run, if any,
 // and returns why that run ended ("" for a clean stop, or for a run on
-// another machine whose disk was copied here: see replMovedFrom) and when
+// another machine whose disk was copied here: see replCopiedFrom) and when
 // it started. boot is this machine's boot disk digest, "" when unknown.
-func replCheckPreviousStop(dir, boot string) (string, time.Time) {
+func replCheckPreviousStop(dir, boot, machine string) (string, time.Time) {
 	raw, err := os.ReadFile(filepath.Join(dir, replRunningMarker))
 	if err != nil {
 		return "", time.Time{}
@@ -48,7 +50,7 @@ func replCheckPreviousStop(dir, boot string) (string, time.Time) {
 	if json.Unmarshal(raw, &previous) != nil {
 		previous = replRunning{}
 	}
-	if replMovedFrom(previous, boot) {
+	if replCopiedFrom(previous, boot, machine).Copied {
 		return "", previous.Started
 	}
 	crashPath := filepath.Join(dir, "Logs", replCrashLog)
@@ -71,25 +73,8 @@ func replCheckPreviousStop(dir, boot string) (string, time.Time) {
 // security software.
 const replEDRHint = "Security software is the usual cause: look in SentinelOne, Microsoft Defender or CrowdStrike for a detection or quarantine of the agent, release it, and add the exclusions in the application's endpoint protection guide (docs/EDR-EXCLUSIONS.md)."
 
-// replMovedFrom reports a marker written on a different boot disk. Both
-// digests must be known: an older marker without one keeps the warning.
-func replMovedFrom(previous replRunning, boot string) bool {
-	return recoveryDigest(previous.Boot) && recoveryDigest(boot) && previous.Boot != boot
-}
-
-// replPreviousRunMoved reads the marker and reports whether it came with a
-// copied disk, for the start-up log line.
-func replPreviousRunMoved(dir, boot string) bool {
-	raw, err := os.ReadFile(filepath.Join(dir, replRunningMarker))
-	if err != nil {
-		return false
-	}
-	var previous replRunning
-	return json.Unmarshal(raw, &previous) == nil && replMovedFrom(previous, boot)
-}
-
-func replMarkRunning(dir, version, boot string) error {
-	raw, _ := json.Marshal(replRunning{Started: time.Now().UTC(), PID: os.Getpid(), Version: version, Boot: boot})
+func replMarkRunning(dir, version, boot, machine string) error {
+	raw, _ := json.Marshal(replRunning{Started: time.Now().UTC(), PID: os.Getpid(), Version: version, Boot: boot, Machine: machine})
 	return replWriteFileAtomic(filepath.Join(dir, replRunningMarker), raw)
 }
 

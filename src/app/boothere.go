@@ -466,5 +466,8 @@ func replHeldMessage(err error) string {
 	if err != nil && strings.Contains(err.Error(), bhHoldReason) {
 		return "Paused: the target was prepared to start from this copy as the moved server, so it keeps the copy as it is. Roll back the move (or Finish the rollback, when the old server already runs again) releases it, and rounds then resume by themselves."
 	}
+	if err != nil && strings.Contains(err.Error(), "the production VM ") {
+		return "Paused: a new server runs from this copy on the target, so the copy stays as it is. Roll the move back to replicate again."
+	}
 	return "Paused while a VM runs from the copy on the target (a test failover). Rounds resume by themselves when the test ends."
 }

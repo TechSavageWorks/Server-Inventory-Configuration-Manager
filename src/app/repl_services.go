@@ -401,8 +401,16 @@ func (a *replAgent) stopForCutover(ctx context.Context, job *replJob, names []st
 // Recovery initiated by the operator or after an agent interruption also
 // needs a visible warning if Windows or systemd refuses to start a service.
 func (a *replAgent) recoverJobServices(job *replJob, names []string, log func(string)) {
-	a.unlockShares(job, log)
+	// On a server that has just started the shares can take minutes to
+	// appear; its services don't wait for them.
+	late := a.justStarted()
+	if !late {
+		a.unlockShares(job, log)
+	}
 	err := a.platform.StartServices(names, log)
+	if late {
+		a.unlockShares(job, log)
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	job.recovering = false
