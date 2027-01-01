@@ -32,6 +32,12 @@ type vsHalf struct {
 	Only     []string `json:"only,omitempty"`
 	// Unsure: some folders could not be read, so there may be more.
 	Unsure bool `json:"unsure,omitempty"`
+	// Gone are files the stopped copy took off the new server: robocopy
+	// removes the file it writes when that fails half way (rule 689). Try are
+	// those to look for; GoneMore says that not all of them were named.
+	Gone     []string `json:"gone,omitempty"`
+	Try      []string `json:"try,omitempty"`
+	GoneMore bool     `json:"goneMore,omitempty"`
 }
 
 const vsHalfKeep = 20
@@ -65,6 +71,59 @@ func vsHalfOwn(q *vsPair) {
 	q.Half = &h
 }
 
+// vsNotOpened are failures before anything is written: the file on the new
+// server stays as it was, or was never there.
+var vsNotOpened = map[string]bool{"2": true, "3": true, "5": true, "32": true, "33": true, "1307": true, "1314": true, "1920": true}
+
+// vsHalfTry adds files that may be missing now.
+func vsHalfTry(q *vsPair, names []string) {
+	if q.Half == nil {
+		return
+	}
+	h := *q.Half
+	h.Try = append([]string(nil), h.Try...)
+	for _, n := range names {
+		if n != "" && !strings.HasSuffix(n, `\`) && !containsFold(h.Try, n) {
+			h.Try = append(h.Try, n)
+		}
+	}
+	q.Half = &h
+}
+
+// vsHalfLostKeep is how many failures of a pass are read by name.
+const vsHalfLostKeep = 100
+
+// vsHalfLost notes the files a pass failed on while it wrote them.
+func vsHalfLost(q *vsPair, failed []vsFailedFile) {
+	var names []string
+	for _, f := range failed {
+		if !vsNotOpened[f.Code] {
+			names = append(names, vsRelOnDrive(f.Path))
+		}
+	}
+	vsHalfTry(q, names)
+	if q.Half != nil && len(names) > 0 && len(failed) >= vsHalfLostKeep {
+		h := *q.Half
+		h.GoneMore = true
+		q.Half = &h
+	}
+}
+
+// vsHalfThere are the files of names that are on the new server now.
+func vsHalfThere(root string, names []string) []string {
+	var out []string
+	for _, n := range names {
+		if info, err := os.Lstat(vsHalfPath(root, n)); err == nil && info.Mode().IsRegular() {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+func vsHalfPath(root, rel string) string {
+	return filepath.Join(root, filepath.FromSlash(strings.ReplaceAll(rel, `\`, "/")))
+}
+
 // vsHalfStopped asks for a look at the drive after a copy that did not
 // finish. With names only those files, and the ones already known, are read.
 func vsHalfStopped(q *vsPair, names []string, all bool) {
@@ -75,7 +134,7 @@ func vsHalfStopped(q *vsPair, names []string, all bool) {
 	all = all || h.Checking && len(h.Only) == 0
 	h.Checking, h.Only = true, nil
 	if !all && !h.Unsure && h.More == 0 {
-		h.Only = append(append([]string{}, h.Files...), names...)
+		h.Only = append(append(append(append([]string{}, h.Files...), h.Gone...), h.Try...), names...)
 	}
 	if !all && h.Only != nil && len(h.Only) == 0 {
 		h.Checking, h.Only = false, nil
@@ -89,12 +148,16 @@ func vsHalfStopped(q *vsPair, names []string, all bool) {
 
 // vsHalfQuick settles the note after a quick copy of a few named files. It
 // never asks for a look through the whole drive: these run every few seconds.
-func vsHalfQuick(q *vsPair, names []string, ok bool, at time.Time) {
+// had are those of them that were on the new server before it.
+func vsHalfQuick(q *vsPair, names, had []string, ok bool, at time.Time) {
 	if ok && q.Half == nil || !vsHadWholeCopy(*q) {
 		return
 	}
 	if q.Half == nil {
 		q.Half = &vsHalf{At: at}
+	}
+	if !ok {
+		vsHalfTry(q, had)
 	}
 	if q.Half.Unsure || q.Half.More > 0 {
 		return
@@ -183,7 +246,7 @@ func vsHalfFind(root string, h vsHalf, stop func() bool) (out *vsHalf, ok bool) 
 			if stop() {
 				return nil, false
 			}
-			info, err := os.Lstat(filepath.Join(root, filepath.FromSlash(strings.ReplaceAll(rel, `\`, "/"))))
+			info, err := os.Lstat(vsHalfPath(root, rel))
 			switch {
 			case err == nil && info.Mode().IsRegular() && vsHalfDate(info.ModTime()):
 				add(rel)
@@ -221,7 +284,22 @@ func vsHalfFind(root string, h vsHalf, stop func() bool) (out *vsHalf, ok bool) 
 			}
 		}
 	}
-	if len(found) == 0 && len(h.Own) == 0 && !unsure {
+	gone := []string{}
+	if _, err := os.Stat(root); err != nil {
+		gone, unsure = h.Gone, true // the drive itself can't be read
+	} else {
+		for _, rel := range append(append([]string(nil), h.Gone...), h.Try...) {
+			if stop() {
+				return nil, false
+			}
+			if _, err := os.Lstat(vsHalfPath(root, rel)); os.IsNotExist(err) && !containsFold(gone, rel) {
+				gone = append(gone, rel)
+			}
+		}
+		h.Try = nil
+	}
+	h.Gone = gone
+	if len(found) == 0 && len(h.Own) == 0 && len(gone) == 0 && !h.GoneMore && !unsure {
 		return nil, true
 	}
 	h.Files, h.More, h.Unsure, h.Checking, h.Only = found, more, unsure, false, nil
@@ -270,8 +348,24 @@ func vsHalfText(p vsPair) string {
 		}
 	case h.Checking:
 		s += ", so files on the new server may be half written. The application is looking for them."
-	default:
+	case h.Unsure || len(h.Gone) == 0 && !h.GoneMore:
 		s += ", so files on the new server may be half written. Some folders could not be read to find them."
+	default:
+		s += "."
+	}
+	if n := len(h.Gone); n > 0 {
+		shown := h.Gone
+		if n > 5 {
+			shown = shown[:5]
+		}
+		s += fmt.Sprintf(" It took %s off the new server: %s", vmPlural(n, "file", "files"), strings.Join(shown, ", "))
+		if n > len(shown) {
+			s += fmt.Sprintf(" and %d more", n-len(shown))
+		}
+		s += "."
+	}
+	if h.GoneMore {
+		s += " More files may be missing there."
 	}
 	return s + " A finished copy puts that right."
 }

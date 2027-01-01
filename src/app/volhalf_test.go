@@ -82,26 +82,26 @@ func TestHalfInterruptedByRestart(t *testing.T) {
 func TestHalfQuickCopy(t *testing.T) {
 	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
 	q := halfPair(now)
-	vsHalfQuick(&q, []string{"a"}, true, now)
+	vsHalfQuick(&q, []string{"a"}, nil, true, now)
 	if q.Half != nil {
 		t.Fatal("a good quick copy leaves no note")
 	}
-	vsHalfQuick(&q, []string{"a"}, false, now)
+	vsHalfQuick(&q, []string{"a"}, nil, false, now)
 	if q.Half == nil || len(q.Half.Only) != 1 {
 		t.Fatalf("%+v", q.Half)
 	}
 	q.Half = &vsHalf{At: now, Files: []string{"a"}}
-	vsHalfQuick(&q, []string{"a", "b"}, true, now)
+	vsHalfQuick(&q, []string{"a", "b"}, nil, true, now)
 	if !q.Half.Checking || len(q.Half.Only) != 1 || q.Half.Only[0] != "a" {
 		t.Fatalf("%+v", q.Half)
 	}
 	q.Half = &vsHalf{At: now, Unsure: true}
-	vsHalfQuick(&q, []string{"a"}, false, now)
+	vsHalfQuick(&q, []string{"a"}, nil, false, now)
 	if q.Half.Checking {
 		t.Fatal("a quick copy never asks for a look through the whole drive")
 	}
 	q.Half = &vsHalf{At: now, Checking: true}
-	vsHalfQuick(&q, []string{"a"}, false, now)
+	vsHalfQuick(&q, []string{"a"}, nil, false, now)
 	if !q.Half.Checking || q.Half.Only != nil {
 		t.Fatal("a look through the whole drive that is due stays due")
 	}
@@ -173,5 +173,66 @@ func TestHalfInRowAndRecovery(t *testing.T) {
 		if row.State == asInSync || !row.UsableAt.IsZero() || !strings.Contains(row.Reason, `Data\big1.bin`) || !strings.Contains(row.Recovery.Summary, `Data\big1.bin`) {
 			t.Fatalf("%s: %+v %s", state, row, row.Recovery.Summary)
 		}
+	}
+}
+
+// Rule 689, lab finding 392: robocopy removes the file it was writing when the
+// network goes away, so a whole file of the last copy is gone.
+func TestFilesAStoppedCopyTookAwayAreNamed(t *testing.T) {
+	now, root := time.Now(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "back.bin"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	q := halfPair(now)
+	vsHalfBegin(&q, now)
+	vsHalfLost(&q, []vsFailedFile{{Path: `\\OLD01\D$\big.bin`, Code: "59"}, {Path: `\\OLD01\D$\back.bin`, Code: "64"}, {Path: `\\OLD01\D$\open.mdf`, Code: "32"}, {Path: `\\OLD01\D$\Data\`, Code: "53"}})
+	q.State, q.Failed = "failed", 3
+	vsHalfAfterPass(&q, false)
+	never := func() bool { return false }
+	got, ok := vsHalfFind(root, *q.Half, never)
+	if !ok || got == nil || len(got.Gone) != 1 || got.Gone[0] != "big.bin" || len(got.Files) != 0 || got.Try != nil {
+		t.Fatalf("%+v", got)
+	}
+	q.Half = got
+	if s := vsHalfNow(q); !strings.Contains(s, "is not finished. It took 1 file off the new server: big.bin. A finished copy") {
+		t.Fatal(s)
+	}
+	// It stays named through a next copy that fails, and until it is back.
+	vsHalfBegin(&q, now)
+	vsHalfAfterPass(&q, false)
+	if got, _ = vsHalfFind(root, *q.Half, never); got == nil || len(got.Gone) != 1 {
+		t.Fatalf("%+v", got)
+	}
+	if far, _ := vsHalfFind(filepath.Join(root, "away"), *got, never); far == nil || len(far.Gone) != 1 || !far.Unsure {
+		t.Fatalf("a drive that can't be read: %+v", far)
+	}
+	if err := os.WriteFile(filepath.Join(root, "big.bin"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ = vsHalfFind(root, *got, never); got != nil {
+		t.Fatalf("it is back: %+v", got)
+	}
+
+	// A quick copy counts only what was there before it.
+	q = halfPair(now)
+	vsHalfQuick(&q, []string{"new.txt", "was.txt"}, []string{"was.txt"}, false, now)
+	if got, _ = vsHalfFind(root, *q.Half, never); got == nil || len(got.Gone) != 1 || got.Gone[0] != "was.txt" {
+		t.Fatalf("%+v", got)
+	}
+	if there := vsHalfThere(root, []string{"big.bin", "no.bin"}); len(there) != 1 || there[0] != "big.bin" {
+		t.Fatal(there)
+	}
+
+	// More failures than are read by name.
+	q = halfPair(now)
+	vsHalfBegin(&q, now)
+	many := make([]vsFailedFile, vsHalfLostKeep)
+	for i := range many {
+		many[i] = vsFailedFile{Path: `D:\big.bin`, Code: "59"}
+	}
+	vsHalfLost(&q, many)
+	vsHalfAfterPass(&q, false)
+	if got, _ = vsHalfFind(root, *q.Half, never); got == nil || !strings.Contains(vsHalfText(vsPair{Letter: "D", Half: got}), "is not finished. More files may be missing there.") {
+		t.Fatalf("%+v", got)
 	}
 }
