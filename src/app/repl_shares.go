@@ -149,6 +149,31 @@ func (a *replAgent) unlockShares(job *replJob, log func(string)) {
 	if !ok {
 		return
 	}
+	if missing := a.waitForShares(locker, locks); len(missing) > 0 {
+		gone := map[string]bool{}
+		for _, name := range missing {
+			gone[name] = true
+		}
+		var there []replShareLock
+		for _, l := range locks {
+			if !gone[l.Name] {
+				there = append(there, l)
+			}
+		}
+		text := "The file shares " + strings.Join(missing, ", ") + " are not on this server, so they did not get their permissions back. If one of them comes back, it is read-only for clients: check its share permissions."
+		log(text)
+		a.mu.Lock()
+		a.alertLocked(job, "warning", "share-unlock", text)
+		a.saveLocked()
+		a.mu.Unlock()
+		if locks = there; len(locks) == 0 {
+			a.mu.Lock()
+			job.status.ShareLocks = nil
+			a.saveLocked()
+			a.mu.Unlock()
+			return
+		}
+	}
 	if err := locker.UnlockShares(locks, log); err != nil {
 		msg := "The file shares " + replShareNames(locks) + " could not all get their permissions back: " + err.Error() + ". Check the shares' permissions on the source."
 		log(msg)
