@@ -118,6 +118,8 @@ type Replicate struct {
 	planReadW *saidLine
 	// cutSaid is the note of a cutover asked for here, until it ends.
 	cutSaid *cutSaid
+	// soonAt is when a note that a round starts soon was first shown.
+	soonAt time.Time
 	meter   *RateMeter
 	// vs is this computer's live move plan (GET /api/repl/volsync), for the
 	// drives a job copies as files.

@@ -367,7 +367,14 @@ func TestServersGoToAnotherHyperVHost(t *testing.T) {
 	if w := m.whyNot(1); w != "Setting up the host…" {
 		t.Fatal(w)
 	}
+	m.render()
+	if b := findButton(m, "Setting up…"); b == nil || b.Tooltip != "Setting up HV08. This can take a few minutes." {
+		t.Fatalf("the waiting button %+v", b)
+	}
 	q.drain(func() bool { return s.recvOk && m.pairedHost() != nil })
+	if p := srvPosts(&api.nwSrvAPI, "/api/repl/receiverpush"); len(p) != 1 || p[0]["hyperV"] != true {
+		t.Fatal("Hyper-V isn't asked for first", p)
+	}
 	if _, th, code := s.w.recv.Values(); s.hostTarget != "t8" || th != "" || code != "" {
 		t.Fatal(s.hostTarget, th, code)
 	}

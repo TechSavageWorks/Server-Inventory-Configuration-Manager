@@ -971,6 +971,9 @@ func (m *NewMigration) srvPushReceiver() {
 		return
 	}
 	body := map[string]any{"computer": comp, "folder": strings.TrimSpace(s.RecvFolder), "user": "", "password": ""}
+	if m.target == "hvhost" {
+		body["hyperV"] = true // looked for before anything is installed (rule 706)
+	}
 	if other {
 		u := strings.TrimSpace(w.recvUser.Value)
 		body["user"], body["password"] = u, w.recvPass.Value
@@ -1440,7 +1443,9 @@ func (m *NewMigration) renderSrvWhere() {
 		pt = "Starting…"
 	}
 	pb := ui.PrimaryButton(pt, m.srvSetupBoth)
-	pb.Disabled = s.recvBusy
+	if pb.Disabled = s.recvBusy; s.recvBusy {
+		pb.Tooltip = "Setting up " + strings.TrimSpace(s.RecvComputer) + ". This can take a few minutes."
+	}
 	pmsg := formHelp(s.recvNote)
 	if s.recvErr {
 		pmsg.Tone = ui.ToneBad

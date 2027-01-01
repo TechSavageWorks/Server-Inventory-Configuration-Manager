@@ -123,9 +123,9 @@ func rpAge(sec float64) string {
 	s := math.Max(0, sec)
 	switch {
 	case s < 90:
-		return fmt.Sprintf("%d seconds", int(math.Round(s)))
+		return plural(int(math.Round(s)), "second")
 	case s < 7200:
-		return fmt.Sprintf("%d minutes", int(math.Round(s/60)))
+		return plural(int(math.Round(s/60)), "minute")
 	case s < 172800:
 		return fixed(s/3600, 1) + " hours"
 	}

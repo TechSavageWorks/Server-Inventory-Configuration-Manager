@@ -90,6 +90,21 @@ func (r *Replicate) cutSaidSync(agent, job string, done, runs bool) {
 	r.cutSaid = nil
 }
 
+// soonSync is rpSoonSync: "starts within a few seconds" goes once the round
+// runs, or after a minute (rule 705).
+func (r *Replicate) soonSync(state string) {
+	if !strings.Contains(r.note, "starts within a few seconds") {
+		r.soonAt = time.Time{}
+		return
+	}
+	if r.soonAt.IsZero() {
+		r.soonAt = time.Now()
+	}
+	if state == "syncing" || time.Since(r.soonAt) > time.Minute {
+		r.note, r.soonAt = "", time.Time{}
+	}
+}
+
 // cardNote is .rp-card-note: gray, one line and its Details when long.
 func cardNote(text string) ui.Widget {
 	return ui.NewErrLine(bodyText(text, 12, ui.WeightNormal, "#5d6878"))
@@ -501,6 +516,7 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 	}
 	asked := rpCutAsked(j)
 	r.cutSaidSync(agentID, jobID, done && !resume, busy || asked || lvRunning)
+	r.soonSync(j.Status.State)
 	kids = append(kids, r.noteLine()...)
 	kids = append(kids, r.planReadLine(agentID, jobID, j)...)
 	r.body.Children = kids
