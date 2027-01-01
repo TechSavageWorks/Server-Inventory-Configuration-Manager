@@ -812,16 +812,29 @@ func replAgentErrorHint(err error) string {
 	return ""
 }
 
-// CuttingOver says whether a server's agent that answers cuts over now.
+// replCutoverRuns says whether a cutover was asked for and has not ended:
+// everything is compared before it (rule 424), or it runs.
+func replCutoverRuns(status replJobStatus) bool {
+	return status.State == replStateCutover || status.State != replStateCutDone && !status.CutoverAsked.IsZero()
+}
+
+// replCutoverUnheard is how long the last word of an agent that stopped
+// answering in the middle of a cutover still counts.
+const replCutoverUnheard = 5 * time.Minute
+
+// CuttingOver says whether a server cuts over now, from the moment it is
+// asked for until the old server is told to go off. An agent that does not
+// answer for a moment (it restarts, the network broke) counts by what it said
+// last; one that shuts its server down is done once it is silent.
 func (c *replConsole) CuttingOver() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, live := range c.live {
-		if live == nil || !live.Reachable {
+		if live == nil || !live.Reachable && time.Since(live.Observed) > replCutoverUnheard {
 			continue
 		}
 		for _, job := range live.Jobs {
-			if job.Status.State == replStateCutover {
+			if replCutoverRuns(job.Status) || live.Reachable && replShuttingDown(job.Status) {
 				return true
 			}
 		}

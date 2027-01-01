@@ -230,7 +230,7 @@ func TestAServerThatStayedOnIsRedInJobs(t *testing.T) {
 // Rule 686, lab finding 388: the application's own update waits for a
 // server's cutover, not only for a plan's.
 func TestAServerCutoverHoldsTheUpdateBack(t *testing.T) {
-	live := &replAgentLive{Reachable: true, Jobs: []replJobView{{Status: replJobStatus{State: replStateSyncing}}}}
+	live := &replAgentLive{Reachable: true, Jobs: []replJobView{{Spec: replJobSpec{Name: "APP01"}, Status: replJobStatus{State: replStateSyncing}}}}
 	console := &replConsole{live: map[string]*replAgentLive{"a": live}}
 	if console.CuttingOver() {
 		t.Fatal("a copy round is no cutover")
@@ -239,9 +239,43 @@ func TestAServerCutoverHoldsTheUpdateBack(t *testing.T) {
 	if !console.CuttingOver() {
 		t.Fatal("the cutover was not seen")
 	}
-	live.Reachable = false
+	// An agent that is silent for a moment counts by its last word.
+	live.Reachable, live.Observed = false, time.Now().Add(-time.Minute)
+	if !console.CuttingOver() {
+		t.Fatal("a short break let the update in")
+	}
+	live.Observed = time.Now().Add(-time.Hour)
 	if console.CuttingOver() {
 		t.Fatal("an agent that is gone holds updates back for ever")
+	}
+	// The cutover was asked for; everything is compared first.
+	live.Reachable, live.Observed = true, time.Now()
+	for _, state := range []string{replStateSyncing, replStateIdle} {
+		live.Jobs[0].Status = replJobStatus{State: state, CutoverAsked: time.Now()}
+		if !console.CuttingOver() || replUpdateCutoverNear(live.Jobs, time.Now()) == "" {
+			t.Fatalf("the cutover that is prepared was not seen (%s)", state)
+		}
+	}
+	// It is finished, and the old server goes off in some seconds.
+	live.Jobs[0].Status = replJobStatus{State: replStateCutDone, Shutdown: &replShutdownPlan{Due: time.Now()}}
+	if !console.CuttingOver() {
+		t.Fatal("the update did not wait for the old server's shutdown")
+	}
+	live.Reachable = false // it is off
+	if console.CuttingOver() {
+		t.Fatal("a server that went off holds the update back")
+	}
+}
+
+// An agent update between the rounds before a cutover would drop the cutover.
+func TestAnAgentUpdateWaitsForACutoverThatIsPrepared(t *testing.T) {
+	agent := &replAgent{now: time.Now, jobs: map[string]*replJob{"j": {spec: replJobSpec{ID: "j"}, status: replJobStatus{State: replStateIdle}}}}
+	if why := replAgentBusyReason(agent); why != "" {
+		t.Fatal(why)
+	}
+	agent.jobs["j"].status.CutoverAsked = time.Now()
+	if why := replAgentBusyReason(agent); !strings.Contains(why, "cutting over") {
+		t.Fatalf("%q", why)
 	}
 }
 

@@ -94,7 +94,7 @@ func replSameAuthenticodeSigner(selfSigner, candidateSigner string) error {
 func replAgentBusyReason(agent *replAgent) string {
 	if agent != nil {
 		for _, job := range agent.Jobs() {
-			if job.Status.State == replStateCutover {
+			if replCutoverRuns(job.Status) { // also between the rounds before it
 				return "a job is cutting over; wait until cutover ends before updating the agent"
 			}
 			if job.Status.State == replStateSyncing {
