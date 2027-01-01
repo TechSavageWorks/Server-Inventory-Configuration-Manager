@@ -22,6 +22,12 @@ func TestDisksHeldByATestVMOrNeverCopied(t *testing.T) {
 	if it.Badge != "Paused" || it.Tone != "muted" || title != "Disk 0 is paused" || !strings.HasPrefix(text, "A VM runs from this copy") {
 		t.Fatalf("%+v %q %q", it, title, text)
 	}
+	// A job paused by hand with a saved position: no VM runs from its copy.
+	p := d
+	p.Error, p.Transfer = "", &DiskTransfer{Planned: 10 << 30, Remaining: 4 << 30, Confirmed: 6 << 30, Checkpoint: 6 << 30}
+	if _, title, text = DriveDiag(DiskItemAt(p, JobStatus{State: "paused", Rounds: 1}, "j1", nil, now, false)); title != "Disk 0 is paused" || !strings.HasPrefix(text, "The copy stopped part way") {
+		t.Fatalf("%q %q", title, text)
+	}
 	st.State, d.Error = "idle", ""
 	st.Disks = []DiskStatus{{Source: "0", Passes: 3}, {Source: "1", Size: 5 << 30}}
 	it = DiskItemAt(st.Disks[1], st, "j1", nil, now, false)

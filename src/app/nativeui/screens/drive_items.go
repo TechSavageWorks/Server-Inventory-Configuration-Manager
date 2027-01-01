@@ -469,6 +469,8 @@ func DriveDiag(it DriveItem) (tone, title, text string) {
 		return "", "Disk " + d.Source + " is paused", "A VM runs from this copy, so nothing is written into it. It goes on by itself when that ends."
 	case d.Error != "":
 		return "danger", "Disk " + d.Source + " needs attention", "The last replication round hit an error on this disk. Check the receiver connection below; rounds retry automatically."
+	case it.Badge == "Paused":
+		return "", "Disk " + d.Source + " is paused", "The copy stopped part way and keeps its place. It goes on from there with the next round."
 	case it.Tone == "active":
 		t := "Reading and sending changed disk blocks."
 		if it.Amount != "" {
