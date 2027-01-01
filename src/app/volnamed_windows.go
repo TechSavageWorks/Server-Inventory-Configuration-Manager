@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"golang.org/x/sys/windows"
 )
 
 // Rule 699: a pass whose journal names a new or deleted file on the system
@@ -61,6 +63,13 @@ func (a *application) vsCopyNamed(ctx context.Context, reader vsJournalReader, s
 			return out, fmt.Errorf("%d changed paths and %d open files are too many to copy by name", len(changes), len(open))
 		}
 		stats := vsFinalPrestat(ctx, source, p.Dest, changes, open)
+		// A file that is being deleted there, or that only the system may
+		// open, can't be read over the network (rule 703).
+		var denied []string
+		changes, open, denied = vsNamedDenied(changes, open, func(rel string) bool {
+			s, ok := stats[strings.ToLower(rel)]
+			return ok && errors.Is(s.err, windows.ERROR_ACCESS_DENIED)
+		})
 		ops, err := vsFinalPlanOps(changes, open, p.System, func(rel string) (vsEntryKind, vsEntryKind, error) {
 			if s, ok := stats[strings.ToLower(rel)]; ok {
 				return s.src, s.dst, s.err
@@ -90,7 +99,7 @@ func (a *application) vsCopyNamed(ctx context.Context, reader vsJournalReader, s
 		res, err := a.vsFinalApply(ctx, reader, "", "", source, p, ops, links, &run)
 		out.Files += run.FilesCopied
 		out.Wire += run.BytesDone
-		for _, rel := range res.held {
+		for _, rel := range append(denied, res.held...) {
 			if !containsFold(out.Held, rel) {
 				out.Held = append(out.Held, rel)
 			}
@@ -101,6 +110,15 @@ func (a *application) vsCopyNamed(ctx context.Context, reader vsJournalReader, s
 			counts, err = vsApplySelection(ctx, reader, source, p, selection, links, vsScopedCopy)
 			out.Files += counts.files
 			out.Wire += counts.wire
+		}
+		if err == nil && len(out.Held) > vsNamedOpen {
+			return out, fmt.Errorf("%d files could not be read", len(out.Held))
+		}
+		if err == nil && len(res.gone) > 0 {
+			// A lost connection reads like deleted files here too.
+			if id, e := vsFileIdentity(source); e != nil || id != sourceID {
+				return out, errors.New("the old server's drive stopped answering")
+			}
 		}
 		if err == nil {
 			out.Mark, out.Paths = reply.Cursor, len(changes)
@@ -131,4 +149,25 @@ func (a *application) vsTryNamed(ctx context.Context, reader vsJournalReader, so
 		q.Note = fmt.Sprintf("NTFS journal checked %d paths. Copied %d files (%s transferred).", n.Paths, n.Files, vmFormatBytes(n.Wire))
 	})
 	return n.Mark, n.Held, true
+}
+
+// vsNamedStateOf reads one path of the old drive, and how its copy compares.
+func vsNamedStateOf(src, dst string) (vsNamedState, error) {
+	s, err := os.Lstat(src)
+	if os.IsNotExist(err) {
+		return vsNamedState{Gone: true}, nil
+	}
+	if errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+		return vsNamedState{}, nil // as in vsNamedDenied
+	}
+	if err != nil {
+		return vsNamedState{}, err
+	}
+	st := vsNamedState{Dir: s.IsDir()}
+	if dst != "" {
+		if d, err := os.Lstat(dst); err == nil {
+			st.Same = d.Size() == s.Size() && d.ModTime().Equal(s.ModTime())
+		}
+	}
+	return st, nil
 }

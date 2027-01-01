@@ -29,6 +29,14 @@ func lcWaitsForRestart(v *lcView) bool {
 	return prepared
 }
 
+// Failover says whether the job's last run here was a failover: its old
+// server was gone, so this computer was only prepared (rule 702).
+func (r *lcRunner) Failover(job string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.mode == "failover" && r.view != nil && r.view.Job == job
+}
+
 // AddRestart opens a prepared cutover again for its restart alone; Run then
 // checks once more that the old server is off and restarts this computer.
 func (r *lcRunner) AddRestart(agent, job string) error {

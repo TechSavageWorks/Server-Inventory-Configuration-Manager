@@ -674,6 +674,7 @@ type vsFinalApplied struct {
 	copied, snapped []string
 	snapBytes       int64
 	held            []string // only of a quiet run: in use on the old server
+	gone            []string // only of a quiet run: deleted there meanwhile
 }
 
 // vsFinalMirrorArgs copies one folder whole, like the full pass would, with
@@ -766,7 +767,8 @@ func (a *application) vsFinalApply(ctx context.Context, reader replSnapReader, s
 	}
 	var inUse []string
 	var transient sync.Mutex // a 1450 retry runs alone
-	runCopy := func(args []string, expected int) error {
+	runCopy := func(args []string, rels []string) error {
+		expected := len(rels)
 		if p.NoAudit {
 			args = vsNoAuditArgs(args) // rule 301: auditing is written by the check
 		}
@@ -785,6 +787,30 @@ func (a *application) vsFinalApply(ctx context.Context, reader replSnapReader, s
 			transient.Lock()
 			summary, text, code = vsFinalRobocopy(ctx, append(append([]string{}, args...), "/J"))
 			transient.Unlock()
+		}
+		if run.quiet && (code < 0 || code >= 8 || summary.Files[4] > 0 || summary.Dirs[4] > 0 || expected > 0 && summary.Files[1] != int64(expected)) {
+			// Rule 703: a file that vanished or is locked is no reason to
+			// compare the whole drive.
+			if dir, err := vsNamedStateOf(args[0], ""); err == nil && dir.Gone {
+				mu.Lock()
+				res.gone = append(res.gone, args[0])
+				mu.Unlock()
+				return nil
+			}
+			if !summary.Found || code < 0 || code >= 16 {
+				return fmt.Errorf("robocopy ended with code %d", code)
+			}
+			held, gone, err := vsNamedSettle(text, source, summary, rels, func(rel string) (vsNamedState, error) {
+				return vsNamedStateOf(filepath.Join(source, rel), filepath.Join(p.Dest, rel))
+			})
+			if err != nil {
+				return err
+			}
+			mu.Lock()
+			inUse, res.gone = append(inUse, held...), append(res.gone, gone...)
+			mu.Unlock()
+			progress(summary.Files[1], summary.Bytes[1])
+			return nil
 		}
 		if !summary.Found || code < 0 || code >= 16 {
 			return fmt.Errorf("robocopy ended with code %d", code)
@@ -834,7 +860,7 @@ func (a *application) vsFinalApply(ctx context.Context, reader replSnapReader, s
 			if dir := filepath.Dir(rel); dir != "." && (!vsPlainPath(source, dir) || !vsPlainPath(p.Dest, dir)) {
 				return fmt.Errorf("%s is under a link", rel)
 			}
-			return runCopy(vsFinalMirrorArgs(source, p.Dest, rel, links, p.System), 0)
+			return runCopy(vsFinalMirrorArgs(source, p.Dest, rel, links, p.System), nil)
 		})
 	}
 	if err := parallel(jobs); err != nil {
@@ -861,18 +887,19 @@ func (a *application) vsFinalApply(ctx context.Context, reader replSnapReader, s
 			if dir != "." {
 				src, dst = filepath.Join(source, dir), filepath.Join(p.Dest, dir)
 			}
-			if err := runCopy(vsFinalNamedArgs(src, dst, names, links), len(names)); err != nil {
+			rels := make([]string, len(names))
+			for i, n := range names {
+				rels[i] = n
+				if dir != "." {
+					rels[i] = dir + `\` + n
+				}
+			}
+			if err := runCopy(vsFinalNamedArgs(src, dst, names, links), rels); err != nil {
 				return err
 			}
-			for _, n := range names {
-				rel := n
-				if dir != "." {
-					rel = dir + `\` + n
-				}
-				mu.Lock()
-				res.copied = append(res.copied, rel)
-				mu.Unlock()
-			}
+			mu.Lock()
+			res.copied = append(res.copied, rels...)
+			mu.Unlock()
 			return nil
 		})
 	}

@@ -881,3 +881,6 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [699](rules/691-700.md#rule-699) | A busy Windows drive is copied by name, not compared whole |
 | [700](rules/691-700.md#rule-700) | Changing how Windows goes keeps the other drives' copies |
 | [701](rules/701-710.md#rule-701) | An old server on its way out is no failed check |
+| [702](rules/701-710.md#rule-702) | After a failover the restart is the next step, and it is a button |
+| [703](rules/701-710.md#rule-703) | One vanished or locked file does not compare the whole drive |
+| [704](rules/701-710.md#rule-704) | The block copy says which file it writes, whatever way the copy came |

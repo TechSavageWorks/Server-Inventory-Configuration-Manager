@@ -1170,8 +1170,12 @@ func (o *lcWindowsOps) Prepare() error {
 }
 
 func (o *lcWindowsOps) Restart() error {
-	restart := o.a.bhRestart
-	if vsFilesSystem(o.plan) {
+	restart, files := o.a.bhRestart, vsFilesSystem(o.plan)
+	if o.plan == nil { // a failover whose plan is gone (rule 702)
+		rec := o.a.sfLoadRecord()
+		files = sfReady(rec) && rec.Job == o.job
+	}
+	if files {
 		o.stageName("restart", "Asking Windows to restart. Windows Recovery then swaps the old server in and the moved server starts; the after-cutover checks confirm it.")
 		restart = o.a.sfRestart
 	} else {
