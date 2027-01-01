@@ -31,6 +31,8 @@ type vsSelection struct {
 	// (rule 273). Only quick copies set it; without it a missing source
 	// file sends the batch back to the scheduled pass as before.
 	remove func(ctx context.Context, dst string) error
+	// left takes the files that the old server deleted meanwhile (rule 696).
+	left *[]string
 }
 
 // Reasons a quick copy can settle by name alone (rule 273): a file deleted,
