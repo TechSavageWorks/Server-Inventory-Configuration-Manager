@@ -1115,6 +1115,11 @@ func vsJudgePass(in vsPassInput) vsPassResult {
 		}
 	case !vsPassOK(in.Code):
 		res.State = "failed"
+		// Robocopy's own total can miss a file it names; the page shows
+		// one number everywhere.
+		if _, ok := vsFirstBlockingFailure(res.FailedDetails); ok {
+			res.Failed = vsMax64(res.Failed, int64(len(res.FailedDetails)))
+		}
 		res.Error = vsFailureErrorMessage(in.Code, res.Failed, res.FailedDetails, in.Final, in.SnapTried, in.SnapWhy, in.Snap)
 	default:
 		res.State, res.Error, res.Failed, res.FailedDetails, res.SnapError = "done", "", 0, nil, ""

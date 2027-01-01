@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -216,5 +217,22 @@ func TestDirectoryFixScriptChangesOnlyWhatItNames(t *testing.T) {
 	}
 	if !strings.Contains(text, "#requires -version 3.0") && !strings.Contains(text, "#Requires -Version 3.0") {
 		t.Error("the script does not say it needs PowerShell 3.0")
+	}
+}
+
+// Windows refuses to replace a record while the page reads it.
+func TestAnUndoneRecordIsWrittenOnceItsReaderIsDone(t *testing.T) {
+	tries := 0
+	if err := dxRenameSoon(func() error {
+		if tries++; tries < 5 {
+			return errors.New("in use")
+		}
+		return nil
+	}, func(time.Duration) {}); err != nil || tries != 5 {
+		t.Fatal(err, tries)
+	}
+	tries = 0
+	if err := dxRenameSoon(func() error { tries++; return errors.New("in use") }, func(time.Duration) {}); err == nil || tries != 41 {
+		t.Fatal(err, tries)
 	}
 }

@@ -710,6 +710,8 @@ type replJob struct {
 	pending *replJobSpec
 	// interrupted: the agent's previous run ended during this job's round.
 	interrupted bool
+	// cutUndone: that round was a cutover, which is rolled back now.
+	cutUndone bool
 	// restartServices: the agent's previous run ended during a cutover
 	// that had stopped services; they are started again (rollback).
 	restartServices bool
@@ -784,19 +786,26 @@ type replAgent struct {
 	bootedAt            func() time.Time
 	sourcePin           string
 	bootDevice          string // local Windows hardware pin, independent of the copied installation
+	// fromCopy are the jobs that came with the copy this server was first
+	// started from, at this start only.
+	fromCopy []string
+	// bootDisk is bootDevice without the size (rule 692).
+	bootDisk string
 	// machine identifies this computer, whatever disk it runs from (rule 687).
 	machine string
 	// shareLook, for tests, is the wait between two looks at the shares.
 	shareLook time.Duration
-	jobsNote  string // rule 334: the job records came from an earlier copy or were lost
-	mu        sync.Mutex
-	dir       string
-	platform  replPlatform
-	jobs      map[string]*replJob
-	alerts    []replAlert
-	alertID   int
-	now       func() time.Time
-	newSink   func(ctx context.Context, link replReceiverLink, target string) (replSink, error)
+	// diskWait is the time between tries to bring a disk online.
+	diskWait time.Duration
+	jobsNote string // rule 334: the job records came from an earlier copy or were lost
+	mu       sync.Mutex
+	dir      string
+	platform replPlatform
+	jobs     map[string]*replJob
+	alerts   []replAlert
+	alertID  int
+	now      func() time.Time
+	newSink  func(ctx context.Context, link replReceiverLink, target string) (replSink, error)
 	// probeReceiver asks a receiver for its disks with the job's pin and
 	// code; reachReceiver uses it to choose between the receiver's addresses.
 	probeReceiver func(ctx context.Context, address, thumbprint, code string) (bool, []vmReceiverDisk, error)
@@ -924,6 +933,11 @@ func newReplAgent(dir string, platform replPlatform) (*replAgent, error) {
 			a.bootDevice = id
 		}
 	}
+	if local, ok := platform.(interface{ bootDiskID() string }); ok {
+		if id := local.bootDiskID(); recoveryDigest(id) {
+			a.bootDisk = id
+		}
+	}
 	if local, ok := platform.(interface{ machineID() string }); ok {
 		if id := local.machineID(); recoveryDigest(id) {
 			a.machine = id
@@ -948,7 +962,7 @@ func newReplAgent(dir string, platform replPlatform) (*replAgent, error) {
 		if err := json.Unmarshal(raw, &saved); err != nil {
 			return nil, fmt.Errorf("the job records in %s are damaged: %w", dir, err)
 		}
-		copied := replReadCopied(dir, a.bootDevice, a.machine)
+		copied := replReadCopied(dir, a.bootDevice, a.machine, a.bootDisk)
 		var found, paused []string // rule 687
 		if copied.Sure {
 			known, at := replMovedServerJobs(dir)
@@ -1044,6 +1058,7 @@ func newReplAgent(dir string, platform replPlatform) (*replAgent, error) {
 					job.restartServices = true
 				}
 				if job.status.State == replStateCutover {
+					job.cutUndone = !job.status.Rehearsing
 					job.status.Message = "The agent restarted during the cutover, so it was rolled back; replication carries on. Cut over again when ready."
 				} else {
 					job.status.Message = "The agent restarted during a round; it runs again now."
@@ -1074,6 +1089,8 @@ func newReplAgent(dir string, platform replPlatform) (*replAgent, error) {
 		}
 		a.alerts, a.alertID = saved.Alerts, saved.AlertID
 		a.dropAskedLocked()
+		a.diskWait = 2 * time.Second
+		a.fromCopy = append(append([]string(nil), found...), paused...)
 		if len(found)+len(paused) > 0 {
 			for _, id := range found {
 				if job := a.jobs[id]; job != nil {
@@ -3512,6 +3529,7 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 		}
 		a.mu.Lock()
 		job.status.CutoverAttempt = attempt
+		a.clearAlertsLocked(job, "cutover-undone")
 		// Save the original descriptors and their grant binding together.
 		// The destination only consumes this copy of the protected store.
 		if p := job.boot; p != nil && p.Grant.Rehearsal != "" {

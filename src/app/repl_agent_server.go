@@ -1057,7 +1057,7 @@ func runReplAgentWith(ctx context.Context, dir string, platform replPlatform, ve
 	if err != nil {
 		return err
 	}
-	copied := replReadCopied(dir, agent.bootDevice, agent.machine).Copied
+	copied := replReadCopied(dir, agent.bootDevice, agent.machine, agent.bootDisk).Copied
 	agent.notify = notify
 	agent.sourcePin = vmNormalizeThumbprint(thumbprint)
 	if agent.jobsNote != "" {
@@ -1068,11 +1068,14 @@ func runReplAgentWith(ctx context.Context, dir string, platform replPlatform, ve
 	}
 	if copied {
 		log(replMovedStart)
-	} else if reason, _ := replCheckPreviousStop(dir, agent.bootDevice, agent.machine); reason != "" {
-		log("The previous run of the agent did not stop cleanly. " + reason)
+	} else {
+		reason, started := replCheckPreviousStop(dir, agent.bootDevice, agent.machine)
+		if reason = replStopReason(reason, started, agent.sourceBootedAt()); reason != "" {
+			log("The previous run of the agent did not stop cleanly. " + reason)
+		}
 		agent.noteUncleanStop(reason)
 	}
-	if err := replMarkRunning(dir, version, agent.bootDevice, agent.machine); err != nil {
+	if err := replMarkRunning(dir, version, agent.bootDevice, agent.machine, agent.bootDisk); err != nil {
 		log("The agent could not record that it is running: " + err.Error())
 	}
 	runCtx, runCancel := context.WithCancel(ctx)
@@ -1088,6 +1091,7 @@ func runReplAgentWith(ctx context.Context, dir string, platform replPlatform, ve
 	if err != nil {
 		log(fmt.Sprintf("Consoles cannot find this agent on the network (UDP port %d is in use: %v); add it by name instead.", agentFindPort, err))
 	}
+	agent.copiedDisksOnline()
 	agent.watchCopiedBoot(runCtx)
 	agent.watchServiceStarts(runCtx)
 	// The listener watch ends the run when the port stops taking
