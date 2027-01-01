@@ -254,7 +254,6 @@ type RpSpace struct {
 type RpStatus struct {
 	JobStatus
 	Message         string `json:"message"`
-	InitialCopyAt   string `json:"initialCopyAt"`
 	LastStart       string `json:"lastStart"`
 	LastEnd         string `json:"lastEnd"`
 	NextRun         string `json:"nextRun"`
@@ -453,7 +452,7 @@ func rpJobBucketOf(j RpJob) string {
 	if st.State == "syncing" && rpTime(st.RecoveryPoint) == "" {
 		return "seeding"
 	}
-	if rpTime(st.RecoveryPoint) == "" || j.RPOSeconds > j.rpoLimit() {
+	if rpTime(st.RecoveryPoint) == "" || j.RPOSeconds > j.rpoLimit() || j.mixed != nil && rpBehind(j) {
 		return "behind"
 	}
 	return "healthy"
@@ -888,6 +887,8 @@ func rpProgressOf(j RpJob, meter *RateMeter, now time.Time) rpProgress {
 		p.Word = "Not copying"
 	case j.mixed.half() != "":
 		p.Word = halfWord
+	case rpSeeded(j) && j.Recovery != nil && j.Recovery.AgeSeconds < 0:
+		p.Word = "Recovery point unknown" // rule 700
 	case rpSeeded(j):
 		p.Word = "Ready to cut over"
 	case st.Rounds > 0:

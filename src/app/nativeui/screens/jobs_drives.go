@@ -20,6 +20,7 @@ type JobStatus struct {
 	State         string  `json:"state"`
 	Rounds        int     `json:"rounds"`
 	RecoveryPoint string  `json:"recoveryPoint"`
+	InitialCopyAt string  `json:"initialCopyAt"`
 	LastDuration  float64 `json:"lastDurationSeconds"`
 	LastSent      int64   `json:"lastSent"`
 	LastRead      *int64  `json:"lastRead"`

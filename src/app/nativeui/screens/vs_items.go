@@ -615,6 +615,9 @@ func stateText(p VSPair, pl *VSPlan, dest string, now time.Time) vsText {
 	if p.Dest != "" {
 		return vsText{text: "Not copied yet"}
 	}
+	if p.System && pl != nil && pl.SystemMethod == "vhdx" {
+		return vsText{text: "Goes as a virtual disk"}
+	}
 	return vsText{text: "Pick where it goes"}
 }
 

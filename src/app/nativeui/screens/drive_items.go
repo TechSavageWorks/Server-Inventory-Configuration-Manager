@@ -259,11 +259,13 @@ func DiskItemAt(d DiskStatus, st JobStatus, specID string, meter *RateMeter, now
 	cover := diskCover(d)
 	hasChunks := d.Chunks > 0
 	// A disk added to a job that copied before has had no round itself
-	// (rule 684).
-	fresh := false
+	// (rule 684), and neither has the first disk of a job that only copied
+	// files (rule 700).
+	fresh := rpTime(st.RecoveryPoint) == "" && rpTime(st.InitialCopyAt) == ""
 	for _, x := range st.Disks {
-		fresh = fresh || !hasChunks && d.Passes == 0 && !syncing && (x.Chunks > 0 || x.Passes > 0)
+		fresh = fresh || x.Chunks > 0 || x.Passes > 0
 	}
+	fresh = fresh && !hasChunks && d.Passes == 0 && !syncing
 	dp := 0
 	switch {
 	case hasChunks && byData && cover >= 0:
