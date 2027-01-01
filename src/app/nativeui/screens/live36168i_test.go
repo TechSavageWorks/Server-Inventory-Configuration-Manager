@@ -87,12 +87,13 @@ func TestAnOldServerThatStayedOnIsRedInReplicateServers(t *testing.T) {
 	if n := r.rowNeed(a, job); n.Hint != "Old server is on again" || rpJobAdvice(a, job, "", false, r.Now()) != "The old server was turned on again after its cutover. Shut it down, or roll the move back." {
 		t.Fatalf("turned on again: %+v", n)
 	}
-	found := false
-	for _, k := range r.tasks.Also {
-		found = found || k.Text == "Shut it down…"
+	// Between Finish the move and Job details, as on the page.
+	at := map[string]int{}
+	for i, k := range r.tasks.Groups[0].Tasks {
+		at[k.Text] = i + 1
 	}
-	if !found {
-		t.Fatal("no task")
+	if s := at["Shut it down…"]; s == 0 || s != at["Finish the move…"]+1 || s != at["Job details"]-1 {
+		t.Fatalf("the task's place: %v", at)
 	}
 	u.Layout()
 	n.Run()

@@ -599,6 +599,9 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 			}
 		}})
 	}
+	if rpStillOn(a, j) {
+		add(&ui.Task{Text: shutOffText, Tooltip: shutOffTip, Disabled: off, OnClick: func() { r.askShutOff(agentID, jobID) }})
+	}
 	add(&ui.Task{Text: "Job details", Icon: "about", OnClick: func() { r.openJobDetails(agentID, jobID) }})
 	if len(spec.Disks) > 0 && !seeded && !done && !busy && r.state.isLocal(spec.Receiver.Address) && r.rpSeedAllowed(j) == "" {
 		add(&ui.Task{Text: "Start from a restored copy…", Icon: "backup", Disabled: off, OnClick: func() { r.openSeed(agentID, jobID) }})
@@ -647,9 +650,6 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 		r.tasks.Danger = append(r.tasks.Danger, &ui.Task{Text: "Roll back the move…", Icon: "rollback", Tooltip: "Switch the moved server back and bring the old server's services back", OnClick: func() { r.openRollback(agentID, jobID) }})
 	} else if r.rollbackUntold(agentID, j) {
 		r.tasks.Also = append(r.tasks.Also, &ui.Task{Text: "Finish the rollback…", Icon: "rollback", Tooltip: untoldTip, OnClick: func() { r.openRollback(agentID, jobID) }})
-	}
-	if rpStillOn(a, j) {
-		r.tasks.Also = append(r.tasks.Also, &ui.Task{Text: shutOffText, Tooltip: shutOffTip, Disabled: off, OnClick: func() { r.askShutOff(agentID, jobID) }})
 	}
 	if !busy {
 		r.tasks.Danger = append(r.tasks.Danger, &ui.Task{Text: "Delete job", Icon: "delete", Disabled: off || iso != nil || held, OnClick: func() { r.askDelete(agentID, jobID, spec.Name) }})
