@@ -571,3 +571,22 @@ func TestAWindowsThatRanBeforeThePreparationNeverStartedAsTheMovedServer(t *test
 		t.Fatal("without a time it is not known")
 	}
 }
+
+// Rule 688, lab finding 391: a target that restarted as itself between a
+// stopped cutover and its Continue is watched like any other.
+func TestANextStartThatWasSetAgainCountsFromThen(t *testing.T) {
+	now := time.Date(2027, 1, 1, 15, 0, 0, 0, time.UTC)
+	armed, up := now.Add(-10*time.Minute), 2*time.Hour // prepared the day before
+	if !lcArmedStill(armed, time.Time{}, false, now, up) {
+		t.Fatal("Windows runs since before the next start was set")
+	}
+	if lcArmedStill(armed, time.Time{}, false, now, 5*time.Minute) {
+		t.Fatal("it restarted since, so it may be the moved server")
+	}
+	if !lcArmedStill(armed, time.Time{}, true, now, 5*time.Minute) {
+		t.Fatal("set by this process, whatever the clock says")
+	}
+	if lcArmedStill(armed, now, true, now, up) || lcArmedStill(time.Time{}, time.Time{}, true, now, up) {
+		t.Fatal("a restart was asked for, or it was never set again")
+	}
+}

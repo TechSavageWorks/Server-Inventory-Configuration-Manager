@@ -93,7 +93,7 @@ func (a *application) lcWatchOld() {
 	}
 	defer a.lcOldWatch.Unlock()
 	v := a.lcViewNow()
-	if !lcWaitsForRestart(v) || !v.Armed || !v.NeverStarted || permIsNativeVHDBoot() {
+	if !lcWaitsForRestart(v) || !a.lcWaitsArmed(v.Job) {
 		return
 	}
 	plan := a.lcBoundPlan(v.Agent, v.Job)
