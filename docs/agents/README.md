@@ -874,3 +874,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [692](rules/691-700.md#rule-692) | A moved server with the old hardware identity is known by its system disk |
 | [693](rules/691-700.md#rule-693) | A moved server brings its own data disks online |
 | [694](rules/691-700.md#rule-694) | An undone cutover says so, and a test VM asks for its network each time |
+| [695](rules/691-700.md#rule-695) | The app's own checks show in the post-cutover checklist |

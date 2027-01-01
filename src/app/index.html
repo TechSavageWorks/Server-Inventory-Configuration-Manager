@@ -35337,7 +35337,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     });
   }
   function acDraw(results,c,ac){
-    var box=byId('rpcoAuto');if(!box){box=el('div','');box.id='rpcoAuto';}
+    var box=byId('rpcoAppChecks');if(!box){box=el('div','');box.id='rpcoAppChecks';}
     results.insertBefore(box,results.firstChild);box.textContent='';
     var head=el('div','rpco-row');head.appendChild(el('strong','','Checked by the app'));
     var when=el('span','vm-note',ac&&ac.at?'Last checked '+fmtWhen(new Date(ac.at).toISOString(),{today:true}):'Checking the moved server...');head.appendChild(when);box.appendChild(head);

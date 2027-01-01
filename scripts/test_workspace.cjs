@@ -16416,13 +16416,15 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   f.repl.aftercut=[{id:'answers',area:'identity',name:'Moved server answers',result:'pass',evidence:'Its agent answered.'},{id:'readsweep',area:'identity',name:'Every copied file reads on the moved server',result:'running',evidence:'Reading every copied file on D:, E:: 1200 files (1.0 GB) read so far.',fix:'readsweep'}];
   await f.page.locator('#rpcoClose').click();await f.page.waitForFunction(()=>!document.querySelector('#rpcoDialog').open);
   await viaTask(f,'#rpcoChecklist');
-  await f.page.waitForFunction(()=>{const r=document.querySelector('#rpcoAuto [data-ac-row="readsweep"]');return r&&/Reading/.test(r.textContent);},null,{timeout:15000});
-  assert((await f.page.locator('#rpcoAuto').textContent()).includes('1200 files (1.0 GB) read so far'),'the row says how far the read got');
+  await f.page.waitForFunction(()=>{const r=document.querySelector('#rpcoAppChecks [data-ac-row="readsweep"]');return r&&/Reading/.test(r.textContent);},null,{timeout:15000});
+  assert(await f.page.locator('#rpcoAppChecks [data-ac-row="readsweep"]').isVisible(),'the checks are on the screen, not inside another control');
+  assert.equal(await f.page.locator('label #rpcoAuto').count(),1,'the DNS choice stays in its place');
+  assert((await f.page.locator('#rpcoAppChecks').textContent()).includes('1200 files (1.0 GB) read so far'),'the row says how far the read got');
   f.repl.aftercut[1]=Object.assign({},f.repl.aftercut[1],{result:'pass',evidence:'Every copied file on D:, E: was read: 5000 files, 2.0 GB.'});
-  await f.page.locator('#rpcoAuto [data-ac-sweep]').click();
-  await f.page.waitForFunction(()=>{const r=document.querySelector('#rpcoAuto [data-ac-row="readsweep"]');return r&&/Pass/.test(r.textContent);},null,{timeout:15000});
+  await f.page.locator('#rpcoAppChecks [data-ac-sweep]').click();
+  await f.page.waitForFunction(()=>{const r=document.querySelector('#rpcoAppChecks [data-ac-row="readsweep"]');return r&&/Pass/.test(r.textContent);},null,{timeout:15000});
   assert(f.replCalls.some(c=>c.action==='aftercut'&&c.body.action==='readsweep'),'Check again asks the moved server again');
-  assert.equal(await f.page.locator('#rpcoAuto [data-ac-sweep]').count(),1,'one Check again button');
+  assert.equal(await f.page.locator('#rpcoAppChecks [data-ac-sweep]').count(),1,'one Check again button');
   await f.page.locator('#rpcoClose').click();await f.page.waitForFunction(()=>!document.querySelector('#rpcoDialog').open);
   // The old server answered (rule 295): every row fails and one button
   // offers to carry on or undo the cutover, never Rename.
@@ -16432,7 +16434,7 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   assert.equal(await f.page.locator('[data-ac-fix]').count(),1,'one fix button for every failed row');
   assert.match(await f.page.locator('[data-ac-fix]').textContent(),/^(Continue the cutover…|Roll back the move…|Check again)$/);
   assert.equal(await f.page.locator('#acRename').count(),0);
-  assert(!(await f.page.locator('#rpcoAuto').textContent()).includes('Pass'),'nothing passes against the old server');
+  assert(!(await f.page.locator('#rpcoAppChecks').textContent()).includes('Pass'),'nothing passes against the old server');
   await f.page.locator('#rpcoClose').click();
   assert.deepEqual(f.errors,[]);
  }finally{await f.close();}});
