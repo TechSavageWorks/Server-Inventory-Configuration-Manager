@@ -678,7 +678,14 @@ func permFreeDriveLetter() string {
 }
 
 func permBringDiskOnline(number int) error {
-	h, err := vmOpenDiskHandle(number, false)
+	return vmSetDiskOnline(number, diskAttributeOffline, false)
+}
+
+// vmSetDiskOnline clears attributes of an offline disk. Windows takes the
+// request only from a handle that may write. keep makes it last after a
+// restart.
+func vmSetDiskOnline(number int, clear uint64, keep bool) error {
+	h, err := vmOpenDiskHandle(number, true)
 	if err != nil {
 		return err
 	}
@@ -692,10 +699,16 @@ func permBringDiskOnline(number int) error {
 	}
 	set := make([]byte, 40)
 	binary.LittleEndian.PutUint32(set[0:4], 40)
+	if keep {
+		set[4] = 1
+	}
 	binary.LittleEndian.PutUint64(set[8:16], 0)
-	binary.LittleEndian.PutUint64(set[16:24], diskAttributeOffline)
-	_, err = vmDeviceIoControl(h, ioctlDiskSetDiskAttributes, set, nil)
-	return err
+	binary.LittleEndian.PutUint64(set[16:24], clear)
+	if _, err = vmDeviceIoControl(h, ioctlDiskSetDiskAttributes, set, nil); err != nil {
+		return err
+	}
+	_, _ = vmDeviceIoControl(h, ioctlDiskUpdateProperties, nil, nil)
+	return nil
 }
 
 func permVolumesOnDisk(diskNum int) ([]string, error) {

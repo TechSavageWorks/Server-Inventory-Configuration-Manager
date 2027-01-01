@@ -25529,7 +25529,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     vmArr(s.failovers).forEach(function(f){
       var li=el('li',f.mode==='test'?'warning':'good');
       li.appendChild(el('strong','',f.name+': '));
-      li.appendChild(document.createTextNode((f.mode==='test'?'test failover on differencing disks':'production VM')+' from '+vmArr(f.copies).join(', ')+(rpWhen(f.recoveryPoint)?', recovery point '+rpWhen(f.recoveryPoint):'')+'. Started '+rpWhen(f.started)+'. '));
+      li.appendChild(document.createTextNode((f.mode==='test'?'test failover on differencing disks':'production VM')+' from '+vmArr(f.copies).join(', ')+(rpWhen(f.recoveryPoint)?', recovery point '+rpWhen(f.recoveryPoint):'')+(f.notStarted?'. Created ':'. Started ')+rpWhen(f.started)+(f.notStarted?', not started by the application. ':'. ')));
       if(f.mode!=='test'){li.appendChild(rbSlot(f.name));}
       var endWhat=f.mode==='test'?'I understand the test VM '+f.name+' and its test disks are removed':'I understand the copies of '+f.name+' are released for replication';
       var b=el('button','secondary-button',f.mode==='test'?'End test: remove the test VM':'Release the copies');b.type='button';b.setAttribute('data-fv-end',f.id);b.setAttribute('data-fv-vm',f.name);b.setAttribute('data-fv-what',endWhat);b.setAttribute('aria-haspopup','dialog');b.textContent+='…';
@@ -25551,7 +25551,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var box=byId('fvNext'),prod=list.filter(function(f){return f.mode!=='test';})[0],test=list.filter(function(f){return f.mode==='test';})[0];box.textContent='';
     var add=function(title,text,tool,label){box.appendChild(el('strong','',title));box.appendChild(el('p','',text));if(tool){var b=el('button','secondary-button',label);b.type='button';b.setAttribute('data-fv-next',tool);box.appendChild(b);}};
     if(prod){add('Next: finish the move of '+prod.name,'Sign in to '+prod.name+' and, inside it, run this application: Prepare and fix up, Check what needs fixing. It puts back the IP settings, removes the old network adapters and VMware Tools, brings data disks online and shows how to activate Windows for its license type. Then check the applications, DNS and backups.','guest','Open Prepare and fix up');}
-    else if(test){add('Test running: '+test.name,'Follow the checklist above, then End test. Replication into the copies waits until then.');}
+    else if(test){add('Test VM: '+test.name,'Follow the checklist above, then End test. Replication into the copies waits until then.');}
     else if(fvLastEnded){add('Next: cut over','The test of '+fvLastEnded+' has ended. When it looked right, cut the job over in Replicate servers (the last changes are sent and checked). Then come back here: the copies refresh by themselves, choose Production, and the VM is built with the source\'s processors, memory and adapters.','replicate','Open Replicate servers');}
     box.classList.toggle('hidden',!box.childNodes.length);
   }
@@ -34513,6 +34513,14 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var nm=trimText(byId('fvName').value),prod=byId('fvModeProd').checked;
     cfmAsk({title:'Create '+nm,text:[prod?'This creates the production VM '+nm+' on this Hyper-V host from the ticked copies. Replication into them waits until you release them.':'This creates the test VM '+nm+' on differencing disks; the copies are not changed. Replication into them waits until you end the test.'],button:'Create the VM'},fvStartNow);
   });
+  // The network and the other answers were for the VM just made. The next one
+  // asks again, so one click never puts a test VM beside the running server.
+  function fvForgetNetwork(){
+    ['fvJoinNetwork','fvSourceOff','fvWithout'].forEach(function(id){byId(id).checked=false;});
+    byId('fvSwitch').value='';byId('fvVlan').value='';
+    Array.prototype.forEach.call(byId('fvMoreNets').querySelectorAll('[data-fv-sw],[data-fv-vlan]'),function(x){x.value='';});
+    fvNetFilledFor='';
+  }
   function fvStartNow(){
     var cpus=Number(trimText(byId('fvCpus').value)),gb=Number(trimText(byId('fvMemory').value)),vlan=trimText(byId('fvVlan').value);
     if(!(cpus>=1&&cpus<=240)){vmSetStatus('fvStatus','Type 1 to 240 virtual processors.',true);return;}
@@ -34527,7 +34535,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(adapters>1){var nets=fvNetworks(),badVlan=nets.filter(function(n){return n.vlan&&!fvVlanNumber(n.vlan);})[0];if(badVlan){vmSetStatus('fvStatus','Type each VLAN as a number from 1 to 4094, or leave it blank.',true);return;}req.networks=nets.map(function(n){return {switch:n.switch,vlan:fvVlanNumber(n.vlan)};});}
     if(req.mode==='production'&&!byId('fvClusterRow').classList.contains('hidden')&&byId('fvCluster').checked){req.cluster=true;}
     var bootCopy=vmArr(fvState&&fvState.copies).filter(function(x){return x.name===req.copies[0];})[0];if(req.mode==='production'&&fvTimeSyncOff(bootCopy)){req.timeSyncOff=true;}
-    fvPost({action:'start',request:req,confirm:cfmVal(byId('fvConfirm'),name)},function(data){cfmClear(byId('fvConfirm'));fvLastEnded=null;var f=data.failover||{},cr=f.clusterResult||'';vmSetStatus('fvStatus',name+' was created'+(req.start?' and started':'')+'. Replication into its copies waits until you '+(req.mode==='test'?'end the test':'release them')+'.'+(cr.indexOf('CLUSTER-ROLE-ADDED')===0?' It is highly available in the failover cluster.':(cr?' It was not made highly available: '+cr.replace(/^CLUSTER-ROLE-FAILED\s*/,'')+' Add it in Failover Cluster Manager (Configure Role, Virtual Machine).':''))+(vmArr(f.notes).length?' '+vmArr(f.notes).join(' '):''),false);});
+    fvPost({action:'start',request:req,confirm:cfmVal(byId('fvConfirm'),name)},function(data){cfmClear(byId('fvConfirm'));fvForgetNetwork();fvLastEnded=null;var f=data.failover||{},cr=f.clusterResult||'';vmSetStatus('fvStatus',name+' was created'+(req.start?' and started':'')+'. Replication into its copies waits until you '+(req.mode==='test'?'end the test':'release them')+'.'+(cr.indexOf('CLUSTER-ROLE-ADDED')===0?' It is highly available in the failover cluster.':(cr?' It was not made highly available: '+cr.replace(/^CLUSTER-ROLE-FAILED\s*/,'')+' Add it in Failover Cluster Manager (Configure Role, Virtual Machine).':''))+(vmArr(f.notes).length?' '+vmArr(f.notes).join(' '):''),false);});
   }
   byId('fvList').addEventListener('click',function(e){
     var b=e.target.closest('[data-fv-end]');if(!b||b.disabled){return;}
@@ -35352,7 +35360,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     });
   }
   function acDraw(results,c,ac){
-    var box=byId('rpcoAuto');if(!box){box=el('div','');box.id='rpcoAuto';}
+    var box=byId('rpcoAppChecks');if(!box){box=el('div','');box.id='rpcoAppChecks';}
     results.insertBefore(box,results.firstChild);box.textContent='';
     var head=el('div','rpco-row');head.appendChild(el('strong','','Checked by the app'));
     var when=el('span','vm-note',ac&&ac.at?'Last checked '+fmtWhen(new Date(ac.at).toISOString(),{today:true}):'Checking the moved server...');head.appendChild(when);box.appendChild(head);

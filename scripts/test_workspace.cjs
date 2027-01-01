@@ -6983,11 +6983,14 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('[data-fv-copy="APP01-disk0.vhdx"]').check();await f.page.locator('[data-fv-copy="APP01-disk1.vhdx"]').check();
   assert.equal(await f.page.locator('#fvName').inputValue(),'APP01-TEST');assert.equal(await f.page.locator('#fvGen').inputValue(),'2','a GPT boot disk starts as generation 2');
   assert.equal(await f.page.locator('#fvSwitch').inputValue(),'','a test VM starts disconnected');assert.equal(await f.page.locator('#fvSwitch option').count(),3);
+  await f.page.locator('#fvSwitch').selectOption('LAN');await f.page.locator('#fvVlan').fill('120');await f.page.locator('#fvJoinNetwork').check();
   assert(await f.page.locator('#fvStartButton').isDisabled());await f.page.locator('#fvConfirm').fill('app01-test');assert(await f.page.locator('#fvStartButton').isEnabled());
   await f.page.locator('#fvStartButton').click();await f.page.waitForFunction(()=>document.querySelector('#fvList').textContent.includes('APP01-TEST'));
   const start=f.replCalls.filter(c=>c.action==='failover'&&c.method==='POST')[0].body;
-  assert.deepEqual(start,{action:'start',confirm:'app01-test',request:{mode:'test',name:'APP01-TEST',copies:['APP01-disk0.vhdx','APP01-disk1.vhdx'],generation:2,cpus:6,memoryMB:12288,secureBoot:'windows',tpm:false,switch:'',vlan:0,start:true,adapters:2,networks:[{switch:'',vlan:0},{switch:'',vlan:0}]}});
-  assert((await f.page.locator('#fvList').textContent()).includes('Do not activate the test VM'));assert((await f.page.locator('#fvNext').textContent()).includes('Test running: APP01-TEST'));
+  assert.deepEqual(start,{action:'start',confirm:'app01-test',request:{mode:'test',name:'APP01-TEST',copies:['APP01-disk0.vhdx','APP01-disk1.vhdx'],generation:2,cpus:6,memoryMB:12288,secureBoot:'windows',tpm:false,switch:'LAN',vlan:120,joinNetwork:true,start:true,adapters:2,networks:[{switch:'LAN',vlan:120},{switch:'',vlan:0}]}});
+  // The network was for this VM: the next one asks again (rule 694).
+  assert.equal(await f.page.locator('#fvSwitch').inputValue(),'');assert.equal(await f.page.locator('#fvVlan').inputValue(),'');assert(!(await f.page.locator('#fvJoinNetwork').isChecked()));
+  assert((await f.page.locator('#fvList').textContent()).includes('Do not activate the test VM'));assert((await f.page.locator('#fvNext').textContent()).includes('Test VM: APP01-TEST'));
   assert((await f.page.locator('#fvCopies').textContent()).includes('in use: test failover APP01-TEST'));
   // Rule 153: the list holds no confirmation field; End test opens its own window.
   const end=f.page.locator('[data-fv-end="f1"]');assert(await end.isEnabled());assert.equal(await f.page.locator('#fvList input').count(),0);
@@ -16413,13 +16416,15 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   f.repl.aftercut=[{id:'answers',area:'identity',name:'Moved server answers',result:'pass',evidence:'Its agent answered.'},{id:'readsweep',area:'identity',name:'Every copied file reads on the moved server',result:'running',evidence:'Reading every copied file on D:, E:: 1200 files (1.0 GB) read so far.',fix:'readsweep'}];
   await f.page.locator('#rpcoClose').click();await f.page.waitForFunction(()=>!document.querySelector('#rpcoDialog').open);
   await viaTask(f,'#rpcoChecklist');
-  await f.page.waitForFunction(()=>{const r=document.querySelector('#rpcoAuto [data-ac-row="readsweep"]');return r&&/Reading/.test(r.textContent);},null,{timeout:15000});
-  assert((await f.page.locator('#rpcoAuto').textContent()).includes('1200 files (1.0 GB) read so far'),'the row says how far the read got');
+  await f.page.waitForFunction(()=>{const r=document.querySelector('#rpcoAppChecks [data-ac-row="readsweep"]');return r&&/Reading/.test(r.textContent);},null,{timeout:15000});
+  assert(await f.page.locator('#rpcoAppChecks [data-ac-row="readsweep"]').isVisible(),'the checks are on the screen, not inside another control');
+  assert.equal(await f.page.locator('label #rpcoAuto').count(),1,'the DNS choice stays in its place');
+  assert((await f.page.locator('#rpcoAppChecks').textContent()).includes('1200 files (1.0 GB) read so far'),'the row says how far the read got');
   f.repl.aftercut[1]=Object.assign({},f.repl.aftercut[1],{result:'pass',evidence:'Every copied file on D:, E: was read: 5000 files, 2.0 GB.'});
-  await f.page.locator('#rpcoAuto [data-ac-sweep]').click();
-  await f.page.waitForFunction(()=>{const r=document.querySelector('#rpcoAuto [data-ac-row="readsweep"]');return r&&/Pass/.test(r.textContent);},null,{timeout:15000});
+  await f.page.locator('#rpcoAppChecks [data-ac-sweep]').click();
+  await f.page.waitForFunction(()=>{const r=document.querySelector('#rpcoAppChecks [data-ac-row="readsweep"]');return r&&/Pass/.test(r.textContent);},null,{timeout:15000});
   assert(f.replCalls.some(c=>c.action==='aftercut'&&c.body.action==='readsweep'),'Check again asks the moved server again');
-  assert.equal(await f.page.locator('#rpcoAuto [data-ac-sweep]').count(),1,'one Check again button');
+  assert.equal(await f.page.locator('#rpcoAppChecks [data-ac-sweep]').count(),1,'one Check again button');
   await f.page.locator('#rpcoClose').click();await f.page.waitForFunction(()=>!document.querySelector('#rpcoDialog').open);
   // The old server answered (rule 295): every row fails and one button
   // offers to carry on or undo the cutover, never Rename.
@@ -16429,7 +16434,7 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   assert.equal(await f.page.locator('[data-ac-fix]').count(),1,'one fix button for every failed row');
   assert.match(await f.page.locator('[data-ac-fix]').textContent(),/^(Continue the cutover…|Roll back the move…|Check again)$/);
   assert.equal(await f.page.locator('#acRename').count(),0);
-  assert(!(await f.page.locator('#rpcoAuto').textContent()).includes('Pass'),'nothing passes against the old server');
+  assert(!(await f.page.locator('#rpcoAppChecks').textContent()).includes('Pass'),'nothing passes against the old server');
   await f.page.locator('#rpcoClose').click();
   assert.deepEqual(f.errors,[]);
  }finally{await f.close();}});
@@ -17044,6 +17049,8 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await f.page.waitForFunction(()=>/Wrote the web page, PDF, Word and Excel report/.test((document.querySelector('#mhExportStatus')||{}).textContent||''));
   const call=f.customerCalls.filter(c=>c.method==='REPORT'&&c.body.kinds).pop();
   assert.deepEqual(call.body.kinds,['history']);assert.deepEqual(call.body.formats,['html','pdf','docx','xlsx']);assert.deepEqual(call.body.options,{});
+  // The text comes before the request to open it, so a slow machine needs a moment.
+  for(let i=0;i<50&&!f.opens.length;i++)await f.page.waitForTimeout(100);
   assert.deepEqual(f.opens.slice(-1),['statusreport:0']);
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});

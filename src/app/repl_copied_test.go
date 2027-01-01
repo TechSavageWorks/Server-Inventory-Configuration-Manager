@@ -12,6 +12,7 @@ import (
 type copiedPlatform struct {
 	*replFakePlatform
 	boot, machine string
+	disk          string
 	booted        time.Time
 	shares        []replShareLock // what the server shares now
 	later         []replShareLock // what appears at the third look
@@ -20,6 +21,7 @@ type copiedPlatform struct {
 }
 
 func (p *copiedPlatform) bootDeviceID() string { return p.boot }
+func (p *copiedPlatform) bootDiskID() string   { return p.disk }
 func (p *copiedPlatform) machineID() string    { return p.machine }
 func (p *copiedPlatform) BootedAt() time.Time  { return p.booted }
 func (p *copiedPlatform) ShareLocks() ([]replShareLock, error) {
@@ -66,7 +68,7 @@ func copiedAgent(t *testing.T, state string, change func(*replJob)) (*replAgent,
 		t.Fatal(err)
 	}
 	agent.mu.Unlock()
-	if err := replMarkRunning(agent.dir, "3.6.170", copiedOldDisk, copiedOldPC); err != nil {
+	if err := replMarkRunning(agent.dir, "3.6.170", copiedOldDisk, copiedOldPC, ""); err != nil {
 		t.Fatal(err)
 	}
 	return agent, platform, id
@@ -101,7 +103,7 @@ func TestAServerStartedFromTheFinalCopyIsTheMovedServer(t *testing.T) {
 	}
 	at := moved.jobs[id].status.CutoverAt
 	// Every later start is the same server on the same computer.
-	if err := replMarkRunning(old.dir, "3.6.170", copiedNewDisk, copiedNewPC); err != nil {
+	if err := replMarkRunning(old.dir, "3.6.170", copiedNewDisk, copiedNewPC, ""); err != nil {
 		t.Fatal(err)
 	}
 	again, err := newReplAgent(old.dir, &copiedPlatform{replFakePlatform: platform, boot: copiedNewDisk, machine: copiedNewPC})
@@ -145,7 +147,7 @@ func TestAJobThatCameWithANormalCopyIsPaused(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := replMarkRunning(old.dir, "3.6.170", "", copiedNewPC); err != nil {
+		if err := replMarkRunning(old.dir, "3.6.170", "", copiedNewPC, ""); err != nil {
 			t.Fatal(err)
 		}
 		next, err := newReplAgent(old.dir, here)
@@ -163,7 +165,7 @@ func TestAJobThatCameWithANormalCopyIsPaused(t *testing.T) {
 	}
 	// An older marker without the computer, on another disk.
 	old, platform, id := copiedAgent(t, replStateSyncing, nil)
-	if err := replMarkRunning(old.dir, "3.6.166", copiedOldDisk, ""); err != nil {
+	if err := replMarkRunning(old.dir, "3.6.166", copiedOldDisk, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	a, err := newReplAgent(old.dir, &copiedPlatform{replFakePlatform: platform, boot: copiedNewDisk, machine: copiedNewPC})
@@ -242,5 +244,35 @@ func TestATargetsOwnMarkStaysAsItIs(t *testing.T) {
 	}
 	if raw, _ := os.ReadFile(mark); string(raw) != text || replMovedByStart(old.dir) {
 		t.Fatalf("the target's mark was changed: %s", raw)
+	}
+}
+
+// Fault 394: the new VM kept the old server's hardware identity, so only
+// its system disk tells that it runs from a copy.
+func TestAMovedServerWithTheOldIdentityIsKnownByItsDisk(t *testing.T) {
+	oldID, newID := strings.Repeat("e5", 32), strings.Repeat("f6", 32)
+	for _, c := range []struct {
+		state, disk string
+		want        string
+	}{
+		{replStateCutover, newID, replStateCutDone},
+		{replStateIdle, newID, replStatePaused},
+		// The old server, also with a larger system disk, and one whose disk
+		// can't be read.
+		{replStateCutover, oldID, replStateIdle},
+		{replStateCutover, "", replStateIdle},
+	} {
+		old, platform, id := copiedAgent(t, c.state, nil)
+		if err := replMarkRunning(old.dir, "3.6.173", copiedOldDisk, copiedOldPC, oldID); err != nil {
+			t.Fatal(err)
+		}
+		a, err := newReplAgent(old.dir, &copiedPlatform{replFakePlatform: platform, boot: copiedNewDisk, machine: copiedOldPC, disk: c.disk})
+		if err != nil {
+			t.Fatal(err)
+		}
+		j := a.jobs[id]
+		if j.status.State != c.want || j.restartServices != (c.want == replStateIdle) {
+			t.Fatalf("%s on %.4s: %+v restart=%v", c.state, c.disk, j.status, j.restartServices)
+		}
 	}
 }

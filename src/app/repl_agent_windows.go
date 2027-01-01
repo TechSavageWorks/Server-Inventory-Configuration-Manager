@@ -88,6 +88,32 @@ type replWindowsPlatform struct {
 
 func (replWindowsPlatform) Name() string { return "Windows" }
 
+// AttachedDisks lists the disks with their partition tables, offline ones too.
+func (replWindowsPlatform) AttachedDisks() []replAttachedDisk {
+	var out []replAttachedDisk
+	for _, d := range vmListPhysicalDisks("") {
+		out = append(out, replAttachedDisk{Number: d.Number, Identity: d.TableID, Size: d.Size, Offline: d.Offline})
+	}
+	return out
+}
+
+func (replWindowsPlatform) DiskOnline(number int) error {
+	if err := vmSetDiskOnline(number, diskAttributeOffline|diskAttributeReadOnly, true); err != nil {
+		return err
+	}
+	handle, err := vmOpenDiskHandle(number, false)
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(handle)
+	if info, err := vmQueryDiskInfo(handle, number); err != nil {
+		return err
+	} else if info.Offline {
+		return errors.New("Windows keeps it offline")
+	}
+	return nil
+}
+
 func (replWindowsPlatform) ListDisks() ([]replDiskInfo, error) {
 	disks, err := vmListAgentDisks()
 	if err != nil {

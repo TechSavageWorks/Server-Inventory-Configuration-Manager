@@ -15,20 +15,43 @@ import (
 // Use the same device inquiry as the receiver. The Windows installation,
 // its agent certificate and the partition table all travel with the copy.
 func (replWindowsPlatform) bootDeviceID() string {
-	numbers, err := vmVolumeDiskNumbers(os.Getenv("SystemRoot"))
-	if err != nil || len(numbers) != 1 {
-		return ""
-	}
-	handle, err := vmOpenDiskHandle(numbers[0], false)
-	if err != nil {
-		return ""
-	}
-	defer windows.CloseHandle(handle)
-	info, err := vmQueryDiskInfo(handle, numbers[0])
-	if err != nil {
+	info, ok := replBootDiskInfo()
+	if !ok {
 		return ""
 	}
 	return info.deviceID()
+}
+
+// bootDiskID is the same device without its size (rule 692), so a disk that
+// was only made larger stays the same one.
+func (replWindowsPlatform) bootDiskID() string {
+	info, ok := replBootDiskInfo()
+	if !ok {
+		return ""
+	}
+	return info.diskID()
+}
+
+func (d vmWindowsDiskInfo) diskID() string {
+	if d.Size <= 0 {
+		return ""
+	}
+	d.Size, d.SectorSize = 1, 1
+	return d.deviceID()
+}
+
+func replBootDiskInfo() (vmWindowsDiskInfo, bool) {
+	numbers, err := vmVolumeDiskNumbers(os.Getenv("SystemRoot"))
+	if err != nil || len(numbers) != 1 {
+		return vmWindowsDiskInfo{}, false
+	}
+	handle, err := vmOpenDiskHandle(numbers[0], false)
+	if err != nil {
+		return vmWindowsDiskInfo{}, false
+	}
+	defer windows.CloseHandle(handle)
+	info, err := vmQueryDiskInfo(handle, numbers[0])
+	return info, err == nil
 }
 
 var procGetSystemFirmwareTable = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetSystemFirmwareTable")
