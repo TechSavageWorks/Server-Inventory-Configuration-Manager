@@ -870,3 +870,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [688](rules/681-690.md#rule-688) | The watch for the old server counts from when the next start was set again |
 | [689](rules/681-690.md#rule-689) | Files that a stopped copy took off the new server are named |
 | [690](rules/681-690.md#rule-690) | An open question ends when what it asks about has changed |
+| [691](rules/691-700.md#rule-691) | A record that is replaced while it may be read is tried again, and a failure is said |
