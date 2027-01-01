@@ -17044,6 +17044,8 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await f.page.waitForFunction(()=>/Wrote the web page, PDF, Word and Excel report/.test((document.querySelector('#mhExportStatus')||{}).textContent||''));
   const call=f.customerCalls.filter(c=>c.method==='REPORT'&&c.body.kinds).pop();
   assert.deepEqual(call.body.kinds,['history']);assert.deepEqual(call.body.formats,['html','pdf','docx','xlsx']);assert.deepEqual(call.body.options,{});
+  // The text comes before the request to open it, so a slow machine needs a moment.
+  for(let i=0;i<50&&!f.opens.length;i++)await f.page.waitForTimeout(100);
   assert.deepEqual(f.opens.slice(-1),['statusreport:0']);
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
