@@ -25,6 +25,8 @@ type DriveCards struct {
 	notes map[int]ui.Rect
 	// sents are where the texts that explain themselves on a hover were drawn.
 	sents map[int]ui.Rect
+	// halves are the amounts that stand for files missing or half written.
+	halves map[int]ui.Rect
 }
 
 const (
@@ -215,6 +217,9 @@ func (d *DriveCards) TipAt(p ui.Point) string {
 		if n := d.sents[i]; i < len(d.Items) && n.W > 0 && n.Contains(p) {
 			return d.Items[i].CtxTip
 		}
+		if h := d.halves[i]; i < len(d.Items) && h.W > 0 && h.Contains(p) {
+			return d.Items[i].Half
+		}
 	}
 	return ""
 }
@@ -233,7 +238,7 @@ func pill(x *ui.Ctx, c ui.Canvas, f ui.Font, text string, cc ui.ChipColors, at f
 func (d *DriveCards) Paint(x *ui.Ctx, c ui.Canvas) {
 	t := x.Theme
 	line := t.Themed(ui.Hex("#e4e8ef"), ui.TwinFill)
-	d.notes, d.sents = map[int]ui.Rect{}, map[int]ui.Rect{}
+	d.notes, d.sents, d.halves = map[int]ui.Rect{}, map[int]ui.Rect{}, map[int]ui.Rect{}
 	open := ""
 	if d.Inspecting != nil {
 		open = d.Inspecting()
@@ -307,8 +312,11 @@ func (d *DriveCards) Paint(x *ui.Ctx, c ui.Canvas) {
 		}
 		// The figures, and the note on data that stays behind.
 		figs, figH := cardFigures(x, it, in.W)
-		for _, f := range figs {
+		for k, f := range figs {
 			at := f.at.Offset(in.X, in.Y+68)
+			if k == 0 && it.Half != "" {
+				d.halves[i] = at
+			}
 			ui.TextCentered(c, f.font, t.Themed(f.ink, ui.TwinText), at.X, at, ui.TextFits(c, f.font, f.text, in.Right()-at.X))
 			if f.tip && it.CtxTip != "" {
 				d.sents[i] = at

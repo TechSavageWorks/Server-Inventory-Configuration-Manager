@@ -1198,6 +1198,14 @@ func PairItem(p VSPair, agentErr string, pl *VSPlan, dest string, now time.Time)
 	return it
 }
 
+// withHalf adds the files that are missing or may be half written, by name.
+func (it DriveItem) withHalf(x string) string {
+	if it.Half == "" {
+		return x
+	}
+	return x + " " + it.Half
+}
+
 // PairDiag is driveDiagSummary for a drive copied as files; srv names the
 // old server.
 func PairDiag(it DriveItem, srv string) (tone, title, text string) {
@@ -1242,7 +1250,7 @@ func PairDiag(it DriveItem, srv string) (tone, title, text string) {
 			if x == "" {
 				x = "One or more files on " + srv + " could not be copied because of errors other than open-file locks. Review the files and error detail below before cutting over."
 			}
-			return "danger", t, x
+			return "danger", t, it.withHalf(x)
 		}
 		t := "Drive copy needs attention"
 		if p.Error != "" {
@@ -1255,7 +1263,7 @@ func PairDiag(it DriveItem, srv string) (tone, title, text string) {
 		if x == "" {
 			x = "Review the error detail below and retry the shadow copy once the connection issue is cleared."
 		}
-		return "danger", t, x
+		return "danger", t, it.withHalf(x)
 	}
 	if n > 0 {
 		if ek.HasNonInUse() {
@@ -1271,7 +1279,7 @@ func PairDiag(it DriveItem, srv string) (tone, title, text string) {
 				t += " (access denied, error 5)"
 				x = "The account copying from " + srv + " does not have permission to read " + these("this file", "these files") + ". Check permissions on " + srv + " or retry the shadow copy."
 			}
-			return "danger", t, x
+			return "danger", t, it.withHalf(x)
 		}
 		return "warning", formatCount(n) + files(n) + " in use held open on old server",
 			"Shadow copy could not lock " + formatCount(n) + " active" + files(n) + " (often SQL Server databases or service logs). The final copy at Cut over takes them once the old server's applications are stopped."

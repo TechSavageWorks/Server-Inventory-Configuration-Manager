@@ -290,7 +290,9 @@ type DriveGrid struct {
 	Selected string
 	hover    int
 	// notes are the drives' notes on data that stays behind, as drawn.
-	notes  []driveNote
+	notes []driveNote
+	// halves are the amounts that stand for files missing or half written.
+	halves []driveNote
 	Speed  float64
 	Errors int
 }
@@ -311,6 +313,16 @@ func (g *DriveGrid) TipCard(p ui.Point) (ui.Widget, ui.Rect) {
 		}
 	}
 	return nil, ui.Rect{}
+}
+
+// TipAt names the files behind a drive's "3 files missing".
+func (g *DriveGrid) TipAt(p ui.Point) string {
+	for _, n := range g.halves {
+		if n.at.Contains(p) {
+			return n.it.Half
+		}
+	}
+	return ""
 }
 
 // SetReason gives a job without disks its reason, under "No disk has been
@@ -388,7 +400,7 @@ func (g *DriveGrid) Paint(x *ui.Ctx, c ui.Canvas) {
 	fill, line := t.Surface2, t.LineToken
 	left, side := g.cols()
 	y := g.Bounds.Y
-	g.notes = g.notes[:0]
+	g.notes, g.halves = g.notes[:0], g.halves[:0]
 	name, amount := t.MonoFont(13, ui.WeightBold), t.MonoFont(12, ui.WeightNormal)
 	if len(g.Items) == 0 {
 		f := t.SansFont(x.FzSize(12.5, 10.5), ui.WeightNormal)
@@ -422,6 +434,9 @@ func (g *DriveGrid) Paint(x *ui.Ctx, c ui.Canvas) {
 		ax := math.Max(in.X+math.Min(in.W*0.45, c.MeasureText(name, it.Name).W)+12, in.Right()-mw)
 		ui.TextCentered(c, name, t.Ink, in.X, head, ui.TextFits(c, name, it.Name, ax-in.X-12))
 		ui.TextCentered(c, amount, t.Ink, ax, top, ui.TextFits(c, amount, it.Amount, in.Right()-ax))
+		if it.Half != "" {
+			g.halves = append(g.halves, driveNote{ui.Rect{X: ax, Y: top.Y, W: in.Right() - ax, H: top.H}, it})
+		}
 		if it.Excluded != "" {
 			pr := ui.Rect{X: ax, Y: top.Bottom() + 4, W: math.Min(pw, in.Right()-ax), H: 20.2}
 			c.FillRoundRect(pr, 10, t.Themed(ui.Hex("#f6f8fc"), ui.TwinFill))
