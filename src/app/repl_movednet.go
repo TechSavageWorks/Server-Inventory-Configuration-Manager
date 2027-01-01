@@ -157,7 +157,7 @@ func replMovedNetReady(fixer replMovedNetFixer, sleep func(time.Duration) bool) 
 // restoreMovedNetwork runs once on a moved server (rule 339).
 func (a *replAgent) restoreMovedNetwork(stop <-chan struct{}) {
 	fixer, ok := a.platform.(replMovedNetFixer)
-	if !ok || !a.isMovedServer() {
+	if !ok || !a.isMovedServer() || replMovedByStart(a.dir) {
 		return
 	}
 	path := filepath.Join(a.dir, replMovedNetFile)

@@ -1057,6 +1057,7 @@ func runReplAgentWith(ctx context.Context, dir string, platform replPlatform, ve
 	if err != nil {
 		return err
 	}
+	copied := replReadCopied(dir, agent.bootDevice, agent.machine).Copied
 	agent.notify = notify
 	agent.sourcePin = vmNormalizeThumbprint(thumbprint)
 	if agent.jobsNote != "" {
@@ -1065,13 +1066,13 @@ func runReplAgentWith(ctx context.Context, dir string, platform replPlatform, ve
 		agent.lastStop, agent.lastStopAt = agent.jobsNote, agent.now().UTC()
 		agent.mu.Unlock()
 	}
-	if replPreviousRunMoved(dir, agent.bootDevice) {
+	if copied {
 		log(replMovedStart)
-	} else if reason, _ := replCheckPreviousStop(dir, agent.bootDevice); reason != "" {
+	} else if reason, _ := replCheckPreviousStop(dir, agent.bootDevice, agent.machine); reason != "" {
 		log("The previous run of the agent did not stop cleanly. " + reason)
 		agent.noteUncleanStop(reason)
 	}
-	if err := replMarkRunning(dir, version, agent.bootDevice); err != nil {
+	if err := replMarkRunning(dir, version, agent.bootDevice, agent.machine); err != nil {
 		log("The agent could not record that it is running: " + err.Error())
 	}
 	runCtx, runCancel := context.WithCancel(ctx)
