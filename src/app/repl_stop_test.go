@@ -41,7 +41,7 @@ func TestReplicationAgentReportsHowItsLastRunEnded(t *testing.T) {
 	if reason, _ := replCheckPreviousStop(dir, "", ""); reason != "" {
 		t.Fatalf("a first start reported %q", reason)
 	}
-	if err := replMarkRunning(dir, "1.0", "", ""); err != nil {
+	if err := replMarkRunning(dir, "1.0", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	replMarkStopped(dir)
@@ -59,7 +59,7 @@ func TestReplicationAgentReportsHowItsLastRunEnded(t *testing.T) {
 	agent.jobs[view.Spec.ID].status.State = replStateSyncing
 	agent.saveLocked()
 	agent.mu.Unlock()
-	if err := replMarkRunning(agent.dir, "1.0", "", ""); err != nil {
+	if err := replMarkRunning(agent.dir, "1.0", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	reason, _ := replCheckPreviousStop(agent.dir, "", "")
@@ -88,7 +88,7 @@ func TestReplicationAgentReportsHowItsLastRunEnded(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "Logs"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := replMarkRunning(dir, "1.0", "", ""); err != nil {
+	if err := replMarkRunning(dir, "1.0", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(20 * time.Millisecond)
@@ -107,26 +107,26 @@ func TestReplicationAgentDoesNotBlameSecuritySoftwareForACopiedDisk(t *testing.T
 	original := strings.Repeat("a1", 32)
 	copied := strings.Repeat("b2", 32)
 	dir := t.TempDir()
-	if err := replMarkRunning(dir, "1.0", original, ""); err != nil {
+	if err := replMarkRunning(dir, "1.0", original, "", ""); err != nil {
 		t.Fatal(err)
 	}
-	if !replReadCopied(dir, copied, "").Copied {
+	if !replReadCopied(dir, copied, "", "").Copied {
 		t.Fatal("a marker from another boot disk was not seen as a copy")
 	}
 	if reason, _ := replCheckPreviousStop(dir, copied, ""); reason != "" {
 		t.Fatalf("the copied disk reported %q", reason)
 	}
-	if replReadCopied(dir, original, "").Copied {
+	if replReadCopied(dir, original, "", "").Copied {
 		t.Fatal("the same boot disk was seen as a copy")
 	}
 	if reason, _ := replCheckPreviousStop(dir, original, ""); !strings.Contains(reason, "SentinelOne") {
 		t.Fatalf("an unclean stop on the same disk reported %q", reason)
 	}
 	// An older marker without a boot digest, or an unknown boot disk, keeps the warning.
-	if err := replMarkRunning(dir, "1.0", "", ""); err != nil {
+	if err := replMarkRunning(dir, "1.0", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
-	if replReadCopied(dir, copied, "").Copied {
+	if replReadCopied(dir, copied, "", "").Copied {
 		t.Fatal("a marker without a boot disk was seen as a copy")
 	}
 	if reason, _ := replCheckPreviousStop(dir, copied, ""); !strings.Contains(reason, "SentinelOne") {
@@ -318,4 +318,49 @@ func TestReplicationJobSaveOfTheSameDisksAndReceiverKeepsTheRound(t *testing.T) 
 	}
 	close(platform.gate)
 	replWaitIdle(t, agent, id)
+}
+
+// Lab, 3.6.170: the old server restarted in the middle of its cutover. The
+// alert blamed security software, and nothing said the cutover was undone.
+func TestACutoverCutShortByARestartSaysItWasUndone(t *testing.T) {
+	old, platform, id := copiedAgent(t, replStateCutover, nil)
+	reason, started := replCheckPreviousStop(old.dir, copiedOldDisk, copiedOldPC)
+	if !strings.Contains(reason, "SentinelOne") {
+		t.Fatalf("reason %q", reason)
+	}
+	if got := replStopReason(reason, started, started.Add(-time.Hour)); got != reason {
+		t.Fatalf("no restart since, but %q", got)
+	}
+	reason = replStopReason(reason, started, started.Add(time.Minute))
+	if reason != replRestarted {
+		t.Fatalf("reason %q", reason)
+	}
+	for _, why := range []string{reason, ""} {
+		a, err := newReplAgent(old.dir, &copiedPlatform{replFakePlatform: platform, boot: copiedOldDisk, machine: copiedOldPC})
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.noteUncleanStop(why)
+		var texts []string
+		for _, x := range a.alerts {
+			if x.Job == id && !x.Cleared && x.Kind != "failing" {
+				texts = append(texts, x.Kind+": "+x.Text)
+			}
+		}
+		if len(texts) != 1 || !strings.HasPrefix(texts[0], "cutover-undone: The cutover of ") || why != "" && !strings.Contains(texts[0], why) || strings.Contains(texts[0], "SentinelOne") {
+			t.Fatalf("alerts %q", texts)
+		}
+		if m := a.jobs[id].status.Message; !strings.Contains(m, "rolled back") {
+			t.Fatalf("message %q", m)
+		}
+		if err := old.saveJobsForTest(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func (a *replAgent) saveJobsForTest() error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.saveLocked()
 }

@@ -268,7 +268,9 @@ type replFailover struct {
 	Switch        string          `json:"switch,omitempty"`
 	RecoveryPoint time.Time       `json:"recoveryPoint,omitempty"`
 	Started       time.Time       `json:"started"`
-	ClusterResult string          `json:"clusterResult,omitempty"`
+	// NotStarted: the VM was only created, as asked.
+	NotStarted    bool   `json:"notStarted,omitempty"`
+	ClusterResult string `json:"clusterResult,omitempty"`
 	// Notes are what the creation reported, such as time synchronization
 	// turned off for a domain controller.
 	Notes []string `json:"notes,omitempty"`

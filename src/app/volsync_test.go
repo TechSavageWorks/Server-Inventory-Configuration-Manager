@@ -1021,3 +1021,16 @@ func TestVolSyncRootShareAccessDeniedSkipsShadowFallback(t *testing.T) {
 		t.Fatal("per-file ERROR 5 inside share must not be classified as root share denial")
 	}
 }
+
+// Robocopy's total can miss a file that it names; the card and the message
+// give the same number.
+func TestAFailedPassGivesOneNumberOfFiles(t *testing.T) {
+	var details []vsFailedFile
+	for _, n := range []string{"a", "b", "c", "d"} {
+		details = append(details, vsFailedFile{Path: `D:\Data\` + n, Code: "64"})
+	}
+	got := vsJudgePass(vsPassInput{Letter: "D", Source: `\\OAK\D$`, Dest: `D:\`, Code: 8, FailedDetails: details, RawFailed: 3})
+	if got.State != "failed" || got.Failed != 4 || !strings.HasPrefix(got.Error, "4 file(s) not copied") {
+		t.Fatalf("%+v", got)
+	}
+}

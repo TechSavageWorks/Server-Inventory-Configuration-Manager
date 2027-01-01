@@ -247,7 +247,7 @@ func (a *application) replStartFromCopiesLocked(r replFailoverRequest, list []re
 	}
 	idBytes := make([]byte, 8)
 	rand.Read(idBytes)
-	record := replFailover{ID: hex.EncodeToString(idBytes), Mode: r.Mode, Name: plan.Name, Copies: r.Copies, Children: children, Folder: folder, Switch: strings.Join(replTestSwitches(r), ", "), RecoveryPoint: chosen[0].RecoveryPoint, Started: time.Now().UTC()}
+	record := replFailover{ID: hex.EncodeToString(idBytes), Mode: r.Mode, Name: plan.Name, Copies: r.Copies, Children: children, Folder: folder, Switch: strings.Join(replTestSwitches(r), ", "), RecoveryPoint: chosen[0].RecoveryPoint, Started: time.Now().UTC(), NotStarted: !r.Start}
 	if r.Mode == "test" && receiver != nil {
 		record.Verification = a.vrHyperV(record, chosen[0].Job, receiver.Thumbprint())
 	}
