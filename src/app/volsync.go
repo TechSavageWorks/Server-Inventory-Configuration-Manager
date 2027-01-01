@@ -668,6 +668,18 @@ func vsFailedFileDetails(text string, limit int) []vsFailedFile {
 	return out
 }
 
+// vsWithoutRoot drops the old drive itself from a list of files that could
+// not be copied: with no connection there is no file to name.
+func vsWithoutRoot(details []vsFailedFile) []vsFailedFile {
+	var out []vsFailedFile
+	for _, d := range details {
+		if !strings.HasPrefix(d.Path, "Accessing Source Directory ") {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
 // vsFailedFiles lists the files robocopy could not copy, each with why.
 func vsFailedFiles(text string, limit int) []string {
 	details := vsFailedFileDetails(text, limit)

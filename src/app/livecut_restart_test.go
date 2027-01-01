@@ -95,3 +95,33 @@ func TestAllServersSayThatThePreparedTargetWaits(t *testing.T) {
 	}
 	asNoteRestart(nil, nil)
 }
+
+// A failover that only prepared this computer waits for the same restart,
+// also after the application was started again (rule 702).
+func TestAFailoverWaitsForAPersonsRestart(t *testing.T) {
+	dir := t.TempDir()
+	r := lcRunner{file: dir + "/cut.json"}
+	if r.Failover("j1") {
+		t.Fatal("nothing ran")
+	}
+	if err := r.BeginFailover("a1", "j1", false, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	f := &lcFake{}
+	r.Run(f, func(string) {}, time.Now)
+	if v := r.View(); !lcWaitsForRestart(v) || !r.Failover("j1") || r.Failover("other") {
+		t.Fatalf("view %+v calls %v", v, f.calls)
+	}
+	before := len(f.calls)
+	if err := r.AddRestart("a1", "j1"); err != nil {
+		t.Fatal(err)
+	}
+	r.Run(f, func(string) {}, time.Now)
+	v := r.View()
+	if got := f.calls[before:]; len(got) != 1 || got[0] != "restart" || !v.Done || lcWaitsForRestart(v) {
+		t.Fatalf("calls %v view %+v", f.calls[before:], v)
+	}
+	if err := r.Begin("a1", "j1", lcTestPlan(), time.Now()); err != nil || r.Failover("j1") {
+		t.Fatal("a cutover is no failover", err)
+	}
+}

@@ -671,7 +671,7 @@ To practice in the [browser demo](https://migrationmanager.techsavage3d.com/demo
 
 **Resume** restarts interrupted work and keeps the existing schedule. The target also checks the job after a service restart. If it cannot confirm the job, it waits before starting another copy. Update the source agent and open the updated app as administrator on the target while copies, cutover and VM startup are idle. This lets the background receiver update.
 
-**Restarting the target at the end.** When Windows moves as files, the target needs one restart to start as the old server. Tick **Restart the target server when the copy is ready** before you cut over to let that happen by itself. Otherwise the cutover stops after it has prepared the target, the **Jobs** list says **Restart target to finish**, and the job has a **Restart** button. The old server's services stay stopped until the target restarts.
+**Restarting the target at the end.** When Windows moves as files, the target needs one restart to start as the old server. Tick **Restart the target server when the copy is ready** before you cut over to let that happen by itself. Otherwise the cutover stops after it has prepared the target, the **Jobs** list says **Ready to restart**, and its row and the job have a **Restart** button. The same button follows a failover that only prepared the new server. The old server's services stay stopped until the target restarts.
 
 **Stopping a cutover.** **Stop the cutover** ends it after the step that runs. If the old server's services were already stopped, they stay stopped and its shared folders stay read-only until you choose **Continue the cutover** or **Roll back the move**.
 
