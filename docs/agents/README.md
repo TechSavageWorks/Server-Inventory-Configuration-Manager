@@ -876,3 +876,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [694](rules/691-700.md#rule-694) | An undone cutover says so, and a test VM asks for its network each time |
 | [695](rules/691-700.md#rule-695) | The app's own checks show in the post-cutover checklist |
 | [696](rules/691-700.md#rule-696) | A file counts as missing only when the old server still has it |
+| [697](rules/691-700.md#rule-697) | Fail over now for a job that copies every drive as files |

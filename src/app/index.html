@@ -29588,7 +29588,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var j=rpJob(rpDetail.agent,rpDetail.id),spec=(j&&j.spec)||{},jst=(j&&j.status)||{},hasBlock=vmArr(spec.disks).length>0;
     var v=rmViewOf(rpDetail.agent,rpDetail.id)||{},st=v.status||{},s=v.settings||{};
     var done=jst.state==='cut-over',busy=jst.state==='cutting-over',again=/^(failedover|back|failfailed)$/.test(st.state||'');
-    var bg=v.background||{},rmApplicable=!!j&&(hasBlock||bg.available||bg.owned)&&(!done||again||st.state==='failing'||bg.owned);
+    var bg=v.background||{},rmApplicable=!!j&&(hasBlock||!!spec.filesOnly||bg.available||bg.owned)&&(!done||again||st.state==='failing'||bg.owned);
     var sec=byId('rmSection');if(sec){sec.classList.toggle('hidden',!rmApplicable);}
     var sum=byId('rmSummary');sum.textContent=v.summary||'Not watched.';
     if(bg.owned&&bg.record){
@@ -29614,6 +29614,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     byId('rmDownText').textContent=off?'':(beat&&missed?'Alert after about '+rmDur(beat*missed)+' without an answer.':'');
   }
   function rmDur(sec){return sec<120?sec+' seconds':(sec<7200?Math.round(sec/60)+' minutes':Math.round(sec/3600)+' hours');}
+  // A copy can start as the server: from disks, or from every drive's files (rule 697).
+  function rmStarts(j){return !!j&&(vmArr(j.spec.disks).length>0||!!j.spec.filesOnly);}
   function rmOpenForm(){
     if(!rpDetail){return;}
     var j=rpJob(rpDetail.agent,rpDetail.id),v=rmViewOf(rpDetail.agent,rpDetail.id)||{},s=v.settings||{};
@@ -29621,14 +29623,14 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var bg=v.background||{},mode=byId('rmMode'),record=bg.record||{};
     rmEditing={agent:rpDetail.agent,job:rpDetail.id,background:bg,kind:v.kind};
     Array.prototype.forEach.call(mode.options,function(opt){
-      opt.disabled=opt.value==='service'?!bg.available:opt.value==='auto'||(bg.owned&&opt.value!=='off')||(!vmArr(j&&j.spec.disks).length&&opt.value==='oneclick');
+      opt.disabled=opt.value==='service'?!bg.available:opt.value==='auto'||(bg.owned&&opt.value!=='off')||(!rmStarts(j)&&opt.value==='oneclick');
       if(opt.value==='auto'){opt.hidden=s.mode!=='auto';}
     });
     var history=byId('rmHistoryList');history.textContent='';
     vmArr(record.history).slice().reverse().forEach(function(n){history.appendChild(el('li','',rpWhen(n.at)+' · '+n.text));});
     byId('rmHistory').classList.toggle('hidden',!history.childNodes.length);
     byId('rmHistory').open=false;
-    mode.value=bg.owned?'service':!vmArr(j&&j.spec.disks).length&&s.mode==='oneclick'?'alert':(s.mode||'oneclick');byId('rmBeat').value=s.beatSeconds||30;byId('rmMissed').value=s.missed||10;byId('rmWitness').value=s.witness||'';
+    mode.value=bg.owned?'service':!rmStarts(j)&&s.mode==='oneclick'?'alert':(s.mode||'oneclick');byId('rmBeat').value=s.beatSeconds||30;byId('rmMissed').value=s.missed||10;byId('rmWitness').value=s.witness||'';
     byId('rmVMName').value=s.vmName||((j&&j.spec.name)||'');byId('rmSwitch').value=s.switch||'';byId('rmVLAN').value=s.vlan||0;byId('rmStart').checked=!s.noStart;byId('rmCluster').checked=!!s.cluster;byId('rmRestart').checked=!!s.restart;
     byId('rmHvBox').classList.toggle('hidden',v.kind!=='hyperv');byId('rmHereBox').classList.toggle('hidden',v.kind!=='here');
     byId('rmKindText').textContent=bg.owned?(bg.reason||'The Target Service owns these checks.'):v.kindWhy||'';vmSetStatus('rmFormStatus','',false);rmSync();actShow(byId('rmForm'),true);

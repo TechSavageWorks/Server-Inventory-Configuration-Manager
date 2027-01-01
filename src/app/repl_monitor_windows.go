@@ -42,6 +42,13 @@ func (a *application) rmKindFor(job replJobView) (string, string) {
 		vmNormalizeThumbprint(job.Spec.Receiver.Thumbprint) != vmNormalizeThumbprint(receiver.Thumbprint()) {
 		return "", "This job's copies are kept on another computer, so it fails over there. This computer still watches the server and alerts."
 	}
+	if job.Spec.FilesOnly {
+		at, why := rmFilesPoint(job, a.vsPlanCopy())
+		if why != "" {
+			return "", why
+		}
+		return rmKindHere, "This computer starts as the old server from the files copied until " + uiWhen(at) + " and restarts into it."
+	}
 	if vmHyperVHere() {
 		return rmKindHyperV, "A VM is made from the copies on this Hyper-V host and started."
 	}
@@ -423,6 +430,13 @@ func (a *application) rmRunFailover(kind string, row replAgentRow, job replJobVi
 	}
 	if pin := vmNormalizeThumbprint(job.Spec.Receiver.Thumbprint); pin == "" || pin != vmNormalizeThumbprint(receiver.Thumbprint()) {
 		return "", time.Time{}, errors.New("the receiver changed after confirmation, check both roles")
+	}
+	if job.Spec.FilesOnly { // no disk copies to choose from (rule 697)
+		at, why := rmFilesPoint(job, a.lcBoundPlan(row.ID, job.Spec.ID))
+		if why != "" || kind != rmKindHere {
+			return "", at, errors.New(orText(why, "this computer cannot fail the job over"))
+		}
+		return a.rmFailoverHere(row, job, s, at, step, recheck)
 	}
 	var names []string
 	for _, d := range job.Spec.Disks {
