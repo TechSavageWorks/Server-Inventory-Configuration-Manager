@@ -77,6 +77,24 @@ func TestQuestionsCloseWhenTheCutoverChanged(t *testing.T) {
 		t.Fatal(len(u.Overlays()), last())
 	}
 
+	// The last copy that was cut off names what it took away (rule 689).
+	now := r.Now()
+	for want, h := range map[string]VSHalf{
+		"The copy of D: is not finished. It took 3 files off the new server: a, b, c. A finished copy puts that right.":                                                                      {Gone: []string{"a", "b", "c"}},
+		"The copy of D: is not finished. More files may be missing there. A finished copy puts that right.":                                                                                  {GoneMore: true},
+		"The copy of D: is not finished, so 1 file on the new server may be half written: x. It took 6 files off the new server: a, b, c, d, e and 1 more. A finished copy puts that right.": {Files: []string{"x"}, Gone: []string{"a", "b", "c", "d", "e", "f"}},
+	} {
+		h := h
+		if got := halfText(VSPair{Letter: "D", Half: &h}, now); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+	for want, h := range map[string]VSHalf{"3 files missing": {Gone: []string{"a", "b", "c"}}, "1 file may be half written, 3 files missing": {Files: []string{"x"}, Gone: []string{"a", "b", "c"}}, "Files may be half written": {GoneMore: true}} {
+		if got := h.amount(); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+
 	// Continue: the old server answers again while the question is open.
 	said = nil
 	cv = ready()

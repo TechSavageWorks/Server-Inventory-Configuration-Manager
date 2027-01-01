@@ -14,6 +14,10 @@ type VSHalf struct {
 	Own      []string `json:"own"`
 	Checking bool     `json:"checking"`
 	Unsure   bool     `json:"unsure"`
+	// Gone are files the stopped copy took off the new server; GoneMore says
+	// that not all of them were named (rule 689).
+	Gone     []string `json:"gone"`
+	GoneMore bool     `json:"goneMore"`
 }
 
 const (
@@ -37,9 +41,10 @@ func halfText(p VSPair, now time.Time) string {
 	if rpTime(h.At) != "" {
 		s += " that began " + FmtWhen(h.At, now, false)
 	}
-	s += " is not finished, so "
-	if total > 0 {
-		s += plural(total, "file") + " on the new server may be half written: " + strings.Join(shown, ", ")
+	s += " is not finished"
+	switch {
+	case total > 0:
+		s += ", so " + plural(total, "file") + " on the new server may be half written: " + strings.Join(shown, ", ")
 		if n := total - len(shown); n > 0 {
 			s += " and " + formatCount(n) + " more"
 		}
@@ -50,13 +55,29 @@ func halfText(p VSPair, now time.Time) string {
 		case h.Unsure:
 			s += " Some folders could not be read, so there may be more."
 		}
-	} else {
-		s += "files on the new server may be half written. "
+	case h.Checking || h.Unsure || len(h.Gone) == 0 && !h.GoneMore:
+		s += ", so files on the new server may be half written. "
 		if h.Checking {
 			s += "The application is looking for them."
 		} else {
 			s += "Some folders could not be read to find them."
 		}
+	default:
+		s += "."
+	}
+	if n := len(h.Gone); n > 0 {
+		few := h.Gone
+		if n > 5 {
+			few = few[:5]
+		}
+		s += " It took " + plural(n, "file") + " off the new server: " + strings.Join(few, ", ")
+		if n > len(few) {
+			s += " and " + formatCount(n-len(few)) + " more"
+		}
+		s += "."
+	}
+	if h.GoneMore {
+		s += " More files may be missing there."
 	}
 	return s + " A finished copy puts that right."
 }
@@ -101,8 +122,15 @@ func (d *rpDrives) half() string {
 
 // amount is the few words on a drive's card.
 func (h *VSHalf) amount() string {
+	var out []string
 	if n := h.count(); n > 0 {
-		return plural(n, "file") + " may be half written"
+		out = append(out, plural(n, "file")+" may be half written")
+	}
+	if n := len(h.Gone); n > 0 {
+		out = append(out, plural(n, "file")+" missing")
+	}
+	if len(out) > 0 {
+		return strings.Join(out, ", ")
 	}
 	return "Files may be half written"
 }

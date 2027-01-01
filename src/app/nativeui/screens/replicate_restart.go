@@ -41,8 +41,9 @@ func (r *Replicate) lcRestartOf(agent string, cv *LcView) string {
 
 // lcAsked is the open question about a prepared target's restart.
 type lcAsked struct {
-	agent, job, started string
-	dlg                 *ui.Dialog
+	agent, job     string
+	started, again string // what the cutover said when it was asked
+	dlg            *ui.Dialog
 }
 
 // lcAskSync closes that question once its cutover changed, and says so (rule
@@ -54,22 +55,24 @@ func (r *Replicate) lcAskSync() {
 	}
 	cv := r.rpLiveCutoverFor(a.agent, a.job)
 	if _, j, ok := r.job(a.agent, a.job); ok {
-		t := rpTargetForJob(r.state, j)
-		if t != nil && !t.IsLocal && !t.Live.Reachable || cv == nil && (t == nil || t.Live.Info == nil) {
+		if t := rpTargetForJob(r.state, j); t != nil && !t.IsLocal && !t.Live.Reachable {
 			return
 		}
 	}
-	if cv != nil && cv.Started == a.started && r.lcRestartOf(a.agent, cv) != "" {
+	if cv == nil || cv.Started == a.started && r.lcRestartOf(a.agent, cv) != "" {
 		return
 	}
 	a.dlg.Close()
 	r.lcQuestion = nil
 	text := "The cutover changed meanwhile, so the question about the restart was closed. Nothing was restarted from here."
-	if cv != nil && cv.Started == a.started && !cv.Running && !cv.Done && (rpTime(cv.StartedAgain) != "" || rpTime(cv.CameBack) != "") {
+	if lcOnAgain(cv) != a.again {
 		text = "The old server is on again, so the cutover stopped and the question about the restart was closed. Nothing was restarted."
 	}
-	r.notice(text)
+	r.notice(text, false)
 }
+
+// lcOnAgain is when the old server was seen on again, as far as cv knows.
+func lcOnAgain(cv *LcView) string { return rpTime(cv.StartedAgain) + "|" + rpTime(cv.CameBack) }
 
 // lcInText is a computer's name inside a sentence.
 func lcInText(name string) string {
@@ -104,7 +107,7 @@ func (r *Replicate) lcRestartBox(agent string, cv *LcView, name string) ui.Widge
 			})
 		})
 		if d != nil {
-			a := &lcAsked{agent: agent, job: job, started: cv.Started, dlg: d}
+			a := &lcAsked{agent: agent, job: job, started: cv.Started, again: lcOnAgain(cv), dlg: d}
 			was := d.OnClose
 			d.OnClose = func() {
 				if r.lcQuestion == a {

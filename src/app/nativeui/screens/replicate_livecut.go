@@ -486,7 +486,7 @@ func (r *Replicate) lcPost(agent, job string, body map[string]any, done func(err
 			// The page says it in a notice: the details may be scrolled away
 			// from their own line, and a press would seem to do nothing.
 			if err != nil {
-				r.notice(err.Error())
+				r.notice(err.Error(), true)
 			}
 			if done != nil {
 				done(err, out)
@@ -496,13 +496,13 @@ func (r *Replicate) lcPost(agent, job string, body map[string]any, done func(err
 	}()
 }
 
-// notice says text in a notice that stays until it is dismissed.
-func (r *Replicate) notice(text string) {
+// notice says text in a notice; a bad one stays until it is dismissed.
+func (r *Replicate) notice(text string, bad bool) {
 	if r.ctx != nil && r.ctx.UI != nil && r.ctx.UI.Notice != nil {
-		r.ctx.UI.Notice(text, true)
+		r.ctx.UI.Notice(text, bad)
 		return
 	}
-	r.setNote(text, true)
+	r.setNote(text, bad)
 }
 
 // ask is cfmAsk with force: one question and its answer.
