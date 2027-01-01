@@ -1,6 +1,9 @@
 package main
 
 import (
+	"bytes"
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -281,5 +284,72 @@ func TestAFileTheOldServerDeletedIsNotMissing(t *testing.T) {
 	vsHalfAfterPass(&q, false)
 	if got, _ = vsHalfFind(root, *q.Half, never); got == nil || len(got.Gone) != 1 || got.Gone[0] != "kept.bin" {
 		t.Fatalf("%+v", got)
+	}
+}
+
+// cutReader loses the network after some changed blocks.
+type cutReader struct {
+	*snapFake
+	after int
+}
+
+func (c *cutReader) SnapFile(ctx context.Context, id, rel string, hashes []byte, apply func(int64, []byte) error) (int64, time.Time, error) {
+	left := c.after
+	return c.snapFake.SnapFile(ctx, id, rel, hashes, func(at int64, data []byte) error {
+		if data != nil {
+			if left == 0 {
+				return errors.New("the network name is no longer available")
+			}
+			left--
+		}
+		return apply(at, data)
+	})
+}
+
+// Rule 704, lab finding 402: the block copy left a file half new and half old
+// when the network went. It has no date to go by, and the way by name did not
+// say which file it wrote, so the look at the drive cleared the warning.
+func TestHalfWrittenByOurOwnBlockCopy(t *testing.T) {
+	source, dest := t.TempDir(), t.TempDir()
+	old, now := bytes.Repeat([]byte("old "), replSnapChunk), bytes.Repeat([]byte("new "), replSnapChunk)
+	for _, n := range []string{"big1.bin", "big2.bin"} {
+		for dir, data := range map[string][]byte{source: now, dest: old} {
+			if err := os.WriteFile(filepath.Join(dir, n), data, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	q := halfPair(time.Now())
+	q.Dest = dest
+	vsHalfBegin(&q, time.Now())
+	ctx := vsWithWriting(context.Background(), func(rel string, on bool) { vsHalfWriting(&q, rel, on) })
+	reader := &cutReader{&snapFake{root: source}, 0}
+	// Cut before the first changed block: nothing was written.
+	if _, err := vsSnapCopyFile(ctx, reader, "s1", "big1.bin", filepath.Join(dest, "big1.bin"), ""); err == nil || len(q.Half.Own) != 0 {
+		t.Fatalf("%v %+v", err, q.Half)
+	}
+	reader.after = 1
+	// No progress is asked for, as in the copy by name; another file follows.
+	res := vsSnapCopyWithID(ctx, reader, "s1", dest, "", []string{"big1.bin"}, func(string) {}, nil)
+	reader.after = -1
+	more := vsSnapCopyWithID(ctx, reader, "s1", dest, "", []string{"big2.bin"}, func(string) {}, nil)
+	if len(res.Failed) != 1 || len(more.Copied) != 1 || len(q.Half.Own) != 1 || q.Half.Own[0] != "big1.bin" {
+		t.Fatalf("%+v %+v %+v", res, more, q.Half)
+	}
+	q.State, q.FailedDetails = "failed", []vsFailedFile{{Path: `\\OLD01\D$\`, Code: "53"}}
+	for i := 0; i < 2; i++ { // also after a pass that could not reach the old server
+		vsHalfAfterPass(&q, false)
+		found, ok := vsHalfFind(dest, *q.Half, func() bool { return false })
+		if !ok || found == nil || !strings.Contains(vsHalfText(vsPair{Letter: "D", Half: found}), "big1.bin") {
+			t.Fatalf("the warning is gone: %+v", found)
+		}
+		q.Half = found
+		vsHalfBegin(&q, time.Now())
+	}
+	if d := vsWithoutRoot([]vsFailedFile{{Path: `Accessing Source Directory \\OLD01\D$\`}, {Path: `\\OLD01\D$\a.txt`}}); len(d) != 1 || !strings.HasSuffix(d[0].Path, "a.txt") {
+		t.Fatal(d)
+	}
+	if _, err := vsSnapCopyFile(ctx, reader, "s1", "big1.bin", filepath.Join(dest, "big1.bin"), ""); err != nil || len(q.Half.Own) != 0 {
+		t.Fatalf("%v %+v", err, q.Half)
 	}
 }

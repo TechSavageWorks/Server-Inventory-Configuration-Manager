@@ -929,6 +929,21 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 			vsSample(q, used, total, time.Now().UTC())
 		}
 	})
+	ctx = vsWithWriting(ctx, func(rel string, on bool) {
+		a.volsync.mu.Lock()
+		same := true
+		if plan := a.vsLoadLocked(); plan != nil {
+			for _, q := range plan.Pairs {
+				if strings.EqualFold(q.Letter, p.Letter) && q.Half != nil {
+					same = containsFold(q.Half.Own, rel) == on
+				}
+			}
+		}
+		a.volsync.mu.Unlock()
+		if !same {
+			a.vsSetPair(p.Letter, func(q *vsPair) { vsHalfWriting(q, rel, on) })
+		}
+	})
 	// Every pass, not once: earlier versions recorded it as done after
 	// writing to the folder the volume is mounted in (rule 377).
 	if ctx.Err() == nil && !p.System {
@@ -1310,6 +1325,12 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 			lost = err
 		}
 	}
+	if lost != nil {
+		outcome.FailedDetails, failed = vsWithoutRoot(outcome.FailedDetails), nil
+		for _, d := range outcome.FailedDetails[:minInt(len(outcome.FailedDetails), 20)] {
+			failed = append(failed, vsFormatFailedFile(d))
+		}
+	}
 	var usedBytes, shadowStorageBytes int64
 	secSweepDue := false
 	paused, half := false, false
@@ -1318,7 +1339,6 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		left = vsHalfLeft(source, p.Dest, vsHalfFailed(failedDetails))
 	}
 	a.vsSetPair(p.Letter, func(q *vsPair) {
-		vsHalfOwn(q)
 		vsHalfLost(q, failedDetails, left)
 		q.DestUsed, q.DestTotal, q.Rate, q.SnapNow = used, total, 0, nil
 		if errors.Is(context.Cause(parent), errVSJobPaused) {

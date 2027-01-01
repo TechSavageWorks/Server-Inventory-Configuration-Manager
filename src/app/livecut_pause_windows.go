@@ -559,7 +559,8 @@ func (a *application) lcRestartPrepared(req lcActionRequest) (map[string]any, *u
 	if view == nil || view.Running {
 		return nil, &userMsg{Say: "The cutover is running now.", Do: "Wait until it is done."}
 	}
-	if plan == nil || !a.lcPreparedFor(req.Job) || !lcWaitsForRestart(view) {
+	failover := a.livecut.Failover(req.Job)
+	if plan == nil && !failover || !a.lcPreparedFor(req.Job) || !lcWaitsForRestart(view) {
 		return nil, gone
 	}
 	if !isAdministrator() {
@@ -578,6 +579,23 @@ func (a *application) lcRestartPrepared(req lcActionRequest) (map[string]any, *u
 	if err != nil {
 		return nil, &userMsg{Say: "The old server's agent is not paired with this computer.", Details: err.Error()}
 	}
+	source := req.Agent
+	if rec, ok := console.Record(req.Agent); ok {
+		source = vmNonEmpty(rec.Name, rec.Address)
+	}
+	if plan != nil {
+		source = plan.Source
+	}
+	ops := &lcWindowsOps{a: a, client: client, agent: req.Agent, job: req.Job, plan: plan, sureOff: true}
+	if failover {
+		// Rule 702: a failover has no step that waits for the old server to
+		// go off, so an old server that came back is looked for here.
+		if probe := ops.sourceProbe(); probe != nil {
+			if what := probe(); what != "" {
+				return nil, &userMsg{Say: "The old server answers again (" + what + "), so this computer was not restarted.", Do: "Turn the old server off and choose Restart again. To go on using the old server, leave this computer as it is."}
+			}
+		}
+	}
 	if !a.beginCriticalOperation() {
 		return nil, &userMsg{Say: "An update is being installed.", Do: "Try again after it finishes."}
 	}
@@ -587,9 +605,8 @@ func (a *application) lcRestartPrepared(req lcActionRequest) (map[string]any, *u
 	}
 	a.lcReports.Again(view.Started)
 	who := vmNonEmpty(req.By, signedInAccountName()) + " on " + vmNonEmpty(req.Console, a.computerName)
-	log := func(line string) { a.jobLog(req.Job, "Live cutover of %s: %s", plan.Source, line) }
+	log := func(line string) { a.jobLog(req.Job, "Live cutover of %s: %s", source, line) }
 	log(who + " chose Restart.")
-	ops := &lcWindowsOps{a: a, client: client, agent: req.Agent, job: req.Job, plan: plan, sureOff: true}
 	go func() {
 		defer a.endCriticalOperation()
 		a.livecut.Run(ops, log, time.Now)

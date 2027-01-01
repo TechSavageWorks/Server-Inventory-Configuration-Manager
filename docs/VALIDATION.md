@@ -2,6 +2,26 @@
 
 This repository starts with 3.6.105. Links here and in the other notes to earlier releases, runs, commits, issues and pull requests lead to the repository before it and no longer open. Their numbers are kept as a record, and a number may now belong to something else.
 
+## 3.6.178 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.178](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.178) | [53204049158](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/53204049158) | `4bcb1abbc7c228632e6a42122809125ebb697a8627a22cf33f59b2152981f82a` |
+
+3.6.178 was published 2027-01-01 at 21:52 UTC from commit `1a7b916` (55,205,168 bytes). The update feed gave the version and the downloaded file had the checksum above. The run used 3 signatures, for the three programs; no script was signed again. Its change was checked in automatic tests, not yet on real hosts.
+
+In the lab, the signed 3.6.176 copied a busy Windows drive by name in 6 of 16 passes, with every file, permission, rename and deletion right (fault 399, the rest fixed in 3.6.180). The signed 3.6.177 cleared the warning about a half-written large file after a network cut (fault 402, fixed in 3.6.180).
+
+## 3.6.177 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.177](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.177) | [53200240117](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/53200240117) | `9ebe0ce4cada5bee52cc098bfee1f8e9daea80d5ffd8ca010b0210674fb549dd` |
+
+3.6.177 was published 2027-01-01 at 21:21 UTC from commit `16b0a7b` (55,202,096 bytes). The update feed gave the version and the downloaded file had the checksum above. The run used 3 signatures, for the three programs; no script was signed again. Its changes were checked in automatic tests, not yet on real hosts.
+
+In the lab, the signed 3.6.175 failed over a server whose drives are all copied as files, on the new server itself, with its SQL databases, shares and domain membership working afterwards (rule 697). It offered no restart button after the failover (fault 401, fixed in 3.6.180).
+
 ## 3.6.176 published verification
 
 | Version | Release run | SHA-256 |

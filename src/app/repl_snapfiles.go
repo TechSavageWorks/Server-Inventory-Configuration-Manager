@@ -1049,6 +1049,7 @@ func vsSnapCopyFileDetailed(ctx context.Context, reader replSnapReader, id, rel,
 		}
 	}
 
+	writing, noted := vsWritingOf(ctx), false
 	applyChunk := func(offset int64, data []byte) error {
 		if data == nil {
 			// The agent read -offset bytes that were already the same here.
@@ -1067,6 +1068,10 @@ func vsSnapCopyFileDetailed(ctx context.Context, reader replSnapReader, id, rel,
 				}
 			}
 			return nil
+		}
+		if !noted {
+			noted = true
+			writing(rel, true)
 		}
 		if _, err := file.WriteAt(data, offset); err != nil {
 			writeFailed = true
@@ -1156,6 +1161,7 @@ func vsSnapCopyFileDetailed(ctx context.Context, reader replSnapReader, id, rel,
 	if err := file.Close(); err != nil {
 		return sent, fileSize, err
 	}
+	writing(rel, false)
 	if !modified.IsZero() {
 		os.Chtimes(dest, modified, modified)
 	}
