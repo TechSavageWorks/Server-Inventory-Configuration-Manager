@@ -13761,6 +13761,10 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   pl.paused=false;job.status.state='idle';pl.pairs[0].state='done';delete pl.pairs[0].resume;f.repl.serial++;
   await f.page.waitForFunction(()=>document.querySelector('#rpAgents tr[data-rp-row="ag1|half-files"]')?.innerText.includes('Copy not finished'),null,{timeout:12000});
   assert.equal(await badge('D'),'Copy not finished');
+  // A failed pass: the card itself names what is missing (rule 696).
+  Object.assign(pl.pairs[0],{state:'failed',error:'3 file(s) not copied, for example D:\\a.bin.',failed:3,failedDetails:['a','b','c'].map(n=>({path:'D:\\'+n+'.bin',code:'59',reason:'An unexpected network error occurred.'})),half:{at:now,gone:['a.bin','b.bin','c.bin']}});f.repl.serial++;
+  await f.page.waitForFunction(()=>/Failed[\s\S]*3 files missing/.test(document.querySelector('#rpPane [data-drive-key="file:D"]')?.innerText||''),null,{timeout:12000});
+  Object.assign(pl.pairs[0],{state:'done'});['error','failed','failedDetails'].forEach(k=>delete pl.pairs[0][k]);
   delete pl.pairs[0].half;f.repl.serial++;
   await f.page.waitForFunction(()=>document.querySelector('#rpPane [data-drive-key="file:D"] .rp-card-badge')?.textContent==='In sync',null,{timeout:12000});
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);

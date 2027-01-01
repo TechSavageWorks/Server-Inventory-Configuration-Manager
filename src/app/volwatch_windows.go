@@ -224,7 +224,10 @@ func (a *application) vsWatchApply(parent context.Context, plan *vsPlan, p vsPai
 		names = append(names, f.Path)
 	}
 	had := vsHalfThere(p.Dest, names)
+	var left []string
+	s.left = &left
 	counts, err := transfer(ctx, plan, p, s, user, password)
+	had = vsWithout(had, left)
 	stopped := a.vsCuttingOver(plan) || err == context.Canceled
 	a.volsync.mu.Lock()
 	defer a.volsync.mu.Unlock()
@@ -242,6 +245,7 @@ func (a *application) vsWatchApply(parent context.Context, plan *vsPlan, p vsPai
 						status.Mode, status.Detail = "waiting", "Paused. The last confirmed journal position was retained."
 					}
 					live.Pairs[i].WatchStatus = &status
+					vsHalfForget(&live.Pairs[i], left)
 					vsHalfQuick(&live.Pairs[i], names, had, err == nil, pending.CheckedAt)
 					a.vsSaveLocked()
 				}
@@ -252,10 +256,12 @@ func (a *application) vsWatchApply(parent context.Context, plan *vsPlan, p vsPai
 	if stopped || ctx.Err() != nil {
 		status.Mode, status.Detail = "waiting", "Quick copy stopped. The last confirmed journal position was retained."
 		q.WatchStatus = &status
+		vsHalfForget(q, left)
 		vsHalfQuick(q, names, had, false, pending.CheckedAt)
 	} else {
 		ok := err == nil && counts.files+counts.deferred == int64(len(s.files))
 		vsWatchRecord(q, status, next, counts, ok, time.Now().UTC())
+		vsHalfForget(q, left)
 		vsHalfQuick(q, names, had, ok, pending.CheckedAt)
 	}
 	if err := a.vsSavePlanLocked(); err != nil {
@@ -303,6 +309,19 @@ func (a *application) vsWatchTransfer(ctx context.Context, plan *vsPlan, p vsPai
 		return os.Remove(dst)
 	}
 	counts, err := vsApplySelection(ctx, nil, source, p, s, links, copyFiles)
+	if s.left != nil && ctx.Err() == nil {
+		// Only what was there before can be missing; the rest costs a look each.
+		var names []string
+		if err != nil || counts.files+counts.deferred != int64(len(s.files)) {
+			for _, f := range s.files {
+				names = append(names, f.Path)
+			}
+		}
+		if p.Half != nil {
+			names = append(append(names, p.Half.Gone...), p.Half.Try...)
+		}
+		*s.left = vsHalfLeft(source, p.Dest, names)
+	}
 	if err == nil && counts.files > 0 && !a.vsWatchWriteReady(ctx, plan, p) {
 		return counts, context.Canceled
 	}
