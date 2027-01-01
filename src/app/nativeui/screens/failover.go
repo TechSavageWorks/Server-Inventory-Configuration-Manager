@@ -958,6 +958,15 @@ func (f *CopiesFailover) clearNetworks() {
 	}
 }
 
+// forgetNetwork is fvForgetNetwork: the network and the ticks were for the VM
+// just made. The next one asks again, so one click never puts a test VM beside
+// the running server.
+func (f *CopiesFailover) forgetNetwork() {
+	f.join.Checked, f.sourceOff.Checked, f.without.Checked = false, false, false
+	f.clearNetworks()
+	f.netFilled = ""
+}
+
 // planOf is fvTestPlan: the migration plan of the copy's live server job
 // (rule 371).
 func (f *CopiesFailover) planOf(c *FvCopy) *PlanFormPlan {
@@ -1408,7 +1417,11 @@ func (f *CopiesFailover) renderRuns(list []FvRun) {
 		if r.RecoveryPoint != "" {
 			text += ", recovery point " + FmtWhen(r.RecoveryPoint, f.Now(), false)
 		}
-		text += ". Started " + FmtWhen(r.Started, f.Now(), false) + "."
+		if r.NotStarted {
+			text += ". Created " + FmtWhen(r.Started, f.Now(), false) + ", not started by the application."
+		} else {
+			text += ". Started " + FmtWhen(r.Started, f.Now(), false) + "."
+		}
 		head := ui.Text(r.Name+": ", 12.5, ui.WeightBold, tone)
 		line := ui.Text(text, 12.5, ui.WeightNormal, ui.ToneText)
 		line.Wrap, line.Grow, line.Shrink = true, 1, true
@@ -1490,7 +1503,7 @@ func (f *CopiesFailover) renderNext(list []FvRun) {
 	case prod != nil:
 		add("Next: finish the move of "+prod.Name, "Sign in to "+prod.Name+" and, inside it, run this application: Prepare and fix up, Check what needs fixing. It puts back the IP settings, removes the old network adapters and VMware Tools, brings data disks online and shows how to activate Windows for its license type. Then check the applications, DNS and backups.", "guest", "Open Prepare and fix up")
 	case test != nil:
-		add("Test running: "+test.Name, "Follow the checklist above, then End test. Replication into the copies waits until then.", "", "")
+		add("Test VM: "+test.Name, "Follow the checklist above, then End test. Replication into the copies waits until then.", "", "")
 	case f.lastEnded != "":
 		add("Next: cut over", "The test of "+f.lastEnded+" has ended. When it looked right, cut the job over in Replicate servers (the last changes are sent and checked). Then come back here: the copies refresh by themselves, choose Production, and the VM is built with the source's processors, memory and adapters.", "replicate", "Open Replicate servers")
 	}
@@ -1651,6 +1664,7 @@ func (f *CopiesFailover) startNow() {
 				f.say(err.Error(), true)
 			} else {
 				f.tick.Checked = false
+				f.forgetNetwork()
 				f.lastEnded = ""
 				msg := name + " was created"
 				if start {

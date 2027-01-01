@@ -62,6 +62,7 @@ type FvRun struct {
 	Copies        []string `json:"copies"`
 	RecoveryPoint string   `json:"recoveryPoint"`
 	Started       string   `json:"started"`
+	NotStarted    bool     `json:"notStarted"` // made, not started by the application
 	VMID          string   `json:"vmId"`
 }
 
