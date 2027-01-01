@@ -71,8 +71,15 @@ func (a *application) vsHalfLook() {
 		}
 		if found == nil {
 			a.vsLog("Data drives: %s: no file on the new server was left half written or is missing because of it.", pair.Letter)
-		} else {
-			a.vsLog("Data drives: %s", vsHalfText(vsPair{Letter: pair.Letter, Half: found}))
+		} else if text := vsHalfText(vsPair{Letter: pair.Letter, Half: found}); text != a.volsync.halfSaid[pair.Letter] {
+			// Quick copies ask again every few seconds.
+			s.mu.Lock()
+			if s.halfSaid == nil {
+				s.halfSaid = map[string]string{}
+			}
+			s.halfSaid[pair.Letter] = text
+			s.mu.Unlock()
+			a.vsLog("Data drives: %s", text)
 		}
 	}
 }

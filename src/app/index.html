@@ -12680,7 +12680,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var wait=(items||[]).filter(function(it){return it.waitingCount>0;});
     if(wait.length){
       var tot=wait.reduce(function(a,it){return a+it.waitingCount;},0),w=el('div','sd-inuse');
-      w.appendChild(el('div','sd-inuse-h','In-use files waiting for cut over ('+formatCount(tot)+')'));
+      w.appendChild(el('div','sd-inuse-h',(wait.some(function(it){return it.errKind&&it.errKind.hasNonInUse;})?'Files not copied yet (':'In-use files waiting for cut over (')+formatCount(tot)+')'));
       wait.forEach(function(it){var row=el('div','sd-inuse-row');row.appendChild(el('span','',(it.service||it.label||it.name||it.title||'Drive')));row.appendChild(el('span','sd-mono',vmPlural(it.waitingCount,'file')));w.appendChild(row);});
       side.appendChild(w);
     }
@@ -25948,7 +25948,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   var rpSeenSeeded=null;
   function rpNoticeSeeded(){
     var first=rpSeenSeeded===null,seen=rpSeenSeeded||{},done=[];
-    vmArr(rpState&&rpState.agents).forEach(function(a){vmArr(a.live&&a.live.jobs).forEach(function(j){var key=a.id+'|'+j.spec.id,now=rpSeeded(j);if(!first&&now&&seen[key]===false&&j.status.state!=='cut-over'){done.push(j.spec.name+' on '+(a.name||a.address));}seen[key]=now;});});
+    vmArr(rpState&&rpState.agents).forEach(function(a){vmArr(a.live&&a.live.jobs).forEach(function(j){var key=a.id+'|'+j.spec.id,now=rpSeeded(j);if(!first&&now&&seen[key]===false&&j.status.state!=='cut-over'){done.push(j.spec.name+' on '+(a.name||a.address));}seen[key]=now||seen[key]===true;});});
     rpSeenSeeded=seen;
     if(done.length){notice('Initial copy complete: '+done.join(', ')+'. Changes keep replicating. Open '+(done.length===1?'the job':'each job')+' to see its cutover readiness before a test failover or cutover.');}
   }
@@ -28485,7 +28485,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     }else{
       amountText=expected>0?(formatBytesShort(expected)+' to copy'):'Destination not chosen';
     }
-    var halfNow=half&&badgeTone==='warning'&&/not finished/.test(badgeText)?half:'';
+    var halfFailed=half&&p.state==='failed'&&!p.full&&(vmArr(p.half.gone).length||vsHalfCount(p));
+    var halfNow=half&&(halfFailed||badgeTone==='warning'&&/not finished/.test(badgeText))?half:'';
     if(halfNow){var hn=vsHalfCount(p);var hg=vmArr(p.half.gone).length;amountText=[hn?vmPlural(hn,'file')+' may be half written':'',hg?vmPlural(hg,'file')+' missing':''].filter(Boolean).join(', ')||'Files may be half written';etaText='';}
     var metricText=[amountText,rateText,etaText,ctxText].filter(Boolean).join(' \u00b7 ');
     var name=p.letter+':'+(p.label?' '+p.label:'');

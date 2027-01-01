@@ -38,6 +38,7 @@ type vsState struct {
 	verifying  bool                               // a live cutover owns the file trees during the security pass
 	running    bool                               // any drive copies now
 	halfLook   bool                               // a drive is looked through for half-written files (rule 669)
+	halfSaid   map[string]string                  // the text last logged for a drive's note
 	active     map[string]context.CancelFunc      // drives copying now, by letter
 	ordinary   map[string]context.CancelCauseFunc // only the passes Pause can stop
 	jobEpoch   uint64                             // invalidate queued passes and stale source replies
@@ -1311,9 +1312,13 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	var usedBytes, shadowStorageBytes int64
 	secSweepDue := false
 	paused, half := false, false
+	var left []string
+	if lost == nil && ctx.Err() == nil {
+		left = vsHalfLeft(source, p.Dest, vsHalfFailed(failedDetails))
+	}
 	a.vsSetPair(p.Letter, func(q *vsPair) {
 		vsHalfOwn(q)
-		vsHalfLost(q, failedDetails)
+		vsHalfLost(q, failedDetails, left)
 		q.DestUsed, q.DestTotal, q.Rate, q.SnapNow = used, total, 0, nil
 		if errors.Is(context.Cause(parent), errVSJobPaused) {
 			paused = true
