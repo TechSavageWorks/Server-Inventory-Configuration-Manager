@@ -70,7 +70,7 @@ func (a *application) vsHalfLook() {
 			continue
 		}
 		if found == nil {
-			a.vsLog("Data drives: %s: no file on the new server was left half written.", pair.Letter)
+			a.vsLog("Data drives: %s: no file on the new server was left half written or is missing because of it.", pair.Letter)
 		} else {
 			a.vsLog("Data drives: %s", vsHalfText(vsPair{Letter: pair.Letter, Half: found}))
 		}

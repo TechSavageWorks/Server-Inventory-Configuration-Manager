@@ -13743,6 +13743,12 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   assert.equal(await badge('D'),'Paused \u00b7 not finished');assert.equal(await badge('E'),'In sync');
   pl.pairs[0].half={at:now,files:['Data\\big1.bin','Data\\big2.bin']};
   await waitText('2 files on the new server may be half written: Data\\big1.bin, Data\\big2.bin.');
+  // Files the stopped copy took off the new server (rule 689).
+  pl.pairs[0].half={at:now,gone:['a.bin','b.bin','c.bin'],goneMore:true};
+  await waitText('is not finished. It took 3 files off the new server: a.bin, b.bin, c.bin. More files may be missing there. A finished copy puts that right.');
+  assert.match(await f.page.locator('#rpPane #rpCardsGrid [data-drive-key="file:D"]').innerText(),/3 files missing/);
+  pl.pairs[0].half={at:now,files:['Data\\big1.bin','Data\\big2.bin']};
+  await waitText('2 files on the new server may be half written: Data\\big1.bin, Data\\big2.bin.');
   assert.match(await f.page.locator('#rpHeroTiles').innerText(),/./);
   await f.page.locator('#rpPane #rpCardsGrid [data-drive-key="file:D"]').click();
   await f.page.waitForSelector('#rpDriveDrawer[open]');
@@ -14887,7 +14893,7 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   const p=f.page,pin='F'.repeat(64),target='birch.lab.example',iso=ms=>new Date(Date.now()-ms).toISOString();
   const job={spec:{id:'jobA',name:'OAK',filesOnly:false,receiver:{address:target+':44380',thumbprint:pin},disks:[]},status:{state:'cut-over',initialCopyAt:iso(9e7),cutoverDone:iso(6e5),rounds:9,disks:[]}};
   const plan={agent:'ag1',job:'jobA',source:'OAK',every:15,shutdown:true,pairs:[{letter:'C',system:true,dest:'C:\\Moved server\\C\\',state:'done',finalOk:true,finalAt:iso(5e5),startedAt:iso(9e6),lastPass:iso(8e6)}]};
-  const cut={agent:'ag1',job:'jobA',done:false,running:false,started:iso(6e5),finished:iso(3e5),startedAgain:iso(3e5),cameBack:iso(3e5),disarmed:true,error:'the old server started again after it was asked to shut down. Choose Roll back the move, then cut over again',
+  const cut={agent:'ag1',job:'jobA',done:false,running:false,started:iso(6e5),downSince:iso(59e4),finished:iso(3e5),startedAgain:iso(3e5),cameBack:iso(3e5),disarmed:true,error:'the old server started again after it was asked to shut down. Choose Roll back the move, then cut over again',
    steps:[{id:'cutover',title:'Stop services',state:'done'},{id:'drives',title:'Final copy',state:'done'},{id:'shutdown',title:'Shut down the old server',state:'done'},{id:'prepare',title:'Prepare',state:'done'},{id:'restart',title:'Restart',state:'failed',detail:'the old server started again'}]};
   Object.assign(f.repl,{serial:1,local:{computer:'CONSOLE',hyperV:false,running:true,folder:'C:\\Received'},
    agents:[{id:'ag1',name:'OAK',address:'oak.lab.example:44390',os:'Windows',live:{reachable:false,error:'dial tcp: i/o timeout',computer:'OAK',platform:'Windows Server 2022',jobs:[job],alerts:[]}}],
@@ -14900,12 +14906,23 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   const open=p.locator('#rpCutOpen');assert.equal((await open.textContent()).trim(),'Continue and lose changes…');assert(await open.evaluate(b=>b.classList.contains('secondary-button')),'not the main button');
   await viaTask(f,'#rpCutOpen');await p.waitForFunction(()=>document.querySelector('#rpCutForm').open);
   assert.match(await p.locator('#rpCutOffRow').textContent(),/can't be turned on any more\. Continue without what was saved on it after its last copy \([^)]*\d+:\d\d[^)]*\)/);
-  assert(await p.locator('#rpCutover').isDisabled(),'nothing goes on before the tick');assert(!/stayed off|was seen off/.test(await p.locator('#rpCutForm').innerText()));await p.locator('#rpCutClose').click();
+  assert(await p.locator('#rpCutover').isDisabled(),'nothing goes on before the tick');assert(!/stayed off|was seen off/.test(await p.locator('#rpCutForm').innerText()));
+  // Rule 690: it is on again, so this question ends. It never turns into a plain Cut over.
+  assert.match(await p.locator('#rpLiveSteps').textContent(),/seen on again at .*so they may run again/);
+  const oak=f.repl.agents[0].live;Object.assign(oak,{reachable:true,error:''});f.repl.serial++;
+  await p.waitForFunction(()=>!document.querySelector('#rpCutForm').open&&/question about continuing the cutover was closed/.test(document.querySelector('#appNotice').textContent),null,{timeout:15000});
+  Object.assign(oak,{reachable:false,error:'dial tcp: i/o timeout'});f.repl.serial++;
+  await p.waitForFunction(()=>/Continue and lose/.test(document.querySelector('#rpCutOpen').textContent),null,{timeout:15000});
   await p.screenshot({path:out+'/cutover-started-again.png'});
   // Continued by an earlier version: done, but the next start is still the target's own Windows.
   Object.assign(cut,{done:true,error:'',startedAgain:'',steps:cut.steps.slice(0,4)});
   await p.waitForFunction(()=>{const b=document.querySelector('[data-lc-restart]');return b&&/Use this button/.test(b.textContent);},null,{timeout:15000});
   assert(!/Cutover finished/.test(await p.evaluate(()=>document.body.innerText)),'never finished before the restart');
+  // The open restart question ends with the cutover it belongs to (rule 690).
+  const wait4=cut.steps.slice();await p.locator('#rpLiveSteps [data-lc-restart-go]').click();await p.locator('#cfmDialog[open]').waitFor();
+  Object.assign(cut,{done:false,error:'the old server answers again',startedAgain:iso(0),cameBack:iso(0),steps:wait4.concat([{id:'restart',title:'Restart',state:'failed'}])});f.repl.serial++;
+  await p.waitForFunction(()=>!document.querySelector('#cfmDialog').open&&/question about the restart was closed\. Nothing was restarted/.test(document.querySelector('#appNotice').textContent),null,{timeout:15000});
+  Object.assign(cut,{done:true,error:'',startedAgain:'',cameBack:iso(3e5),steps:wait4});f.repl.serial++;await p.locator('#rpLiveSteps [data-lc-restart-go]').waitFor({timeout:15000});
   // The old server is off on purpose now, so nothing offers to start it (rule 673).
   assert.equal(await p.locator('#rpRows [data-rp-start]').count(),0,'no Start agent while the target waits for its restart');assert.equal((await p.locator('#rpRows .rp-agent-badge').first().textContent()),'In its cutover');
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
