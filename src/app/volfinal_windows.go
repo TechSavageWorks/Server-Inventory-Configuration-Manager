@@ -340,6 +340,9 @@ type vsFinalOutcome struct {
 
 // vsFinalSetRun records the drive's final copy progress.
 func (a *application) vsFinalSetRun(p vsPair, run vsFinalRun) {
+	if run.quiet {
+		return
+	}
 	run.UpdatedAt = time.Now().UTC()
 	a.vsSetPair(p.Letter, func(q *vsPair) {
 		if q.Dest == p.Dest {
@@ -670,6 +673,7 @@ func vsFinalPrestat(ctx context.Context, source, dest string, changes []vsChange
 type vsFinalApplied struct {
 	copied, snapped []string
 	snapBytes       int64
+	held            []string // only of a quiet run: in use on the old server
 }
 
 // vsFinalMirrorArgs copies one folder whole, like the full pass would, with
@@ -767,7 +771,7 @@ func (a *application) vsFinalApply(ctx context.Context, reader replSnapReader, s
 			args = vsNoAuditArgs(args) // rule 301: auditing is written by the check
 		}
 		quick := args
-		if snapID != "" {
+		if snapID != "" || run.quiet {
 			quick = vsFinalNoRetries(args)
 		}
 		summary, text, code := vsFinalRobocopy(ctx, quick)
@@ -888,6 +892,10 @@ func (a *application) vsFinalApply(ctx context.Context, reader replSnapReader, s
 			}
 		}
 		res.copied = kept
+	}
+	if run.quiet {
+		res.held = inUse
+		return res, nil
 	}
 	fromSnap := append(append([]string{}, large...), inUse...)
 	if len(fromSnap) > 0 {

@@ -316,26 +316,26 @@ func vsJournalScope(plan *vsPlan, source string, p vsPair, dest string, links bo
 	return fmt.Sprintf("%s|%s|%s|%s|%s|%t|%t", plan.Agent, plan.Job, source, p.Dest, dest, p.System, links)
 }
 
-func (a *application) vsTryJournal(ctx context.Context, source string, p vsPair, final, links bool) (vsCursor, bool) {
+func (a *application) vsTryJournal(ctx context.Context, source string, p vsPair, final, links bool) (vsCursor, []string, bool) {
 	if final || !strings.EqualFold(p.FileSystem, "NTFS") || p.System && !links {
-		return vsCursor{}, false
+		return vsCursor{}, nil, false
 	}
 	plan := a.vsPlanCopy()
 	if plan == nil || plan.Agent == "" {
-		return vsCursor{}, false
+		return vsCursor{}, nil, false
 	}
 	raw, _ := a.vsSnapReader()
 	reader, ok := raw.(vsJournalReader)
 	if !ok {
-		return vsCursor{}, false
+		return vsCursor{}, nil, false
 	}
 	dest, err := vsFileIdentity(p.Dest)
 	if err != nil {
-		return vsCursor{}, false
+		return vsCursor{}, nil, false
 	}
 	sourceID, err := vsFileIdentity(source)
 	if err != nil {
-		return vsCursor{}, false
+		return vsCursor{}, nil, false
 	}
 	scope := vsJournalScope(plan, source, p, dest, links)
 	now := time.Now().UTC()
@@ -351,7 +351,7 @@ func (a *application) vsTryJournal(ctx context.Context, source string, p vsPair,
 		}
 		a.vsLog("Data drives: %s: journal unavailable, comparing all files (%s).", p.Letter, why)
 		a.vsSetPair(p.Letter, func(q *vsPair) { q.NoJournal = why })
-		return vsCursor{}, false
+		return vsCursor{}, nil, false
 	}
 	if p.NoJournal != "" {
 		a.vsSetPair(p.Letter, func(q *vsPair) { q.NoJournal = "" })
@@ -366,8 +366,15 @@ func (a *application) vsTryJournal(ctx context.Context, source string, p vsPair,
 	}
 	mark := reply.Cursor
 	mark.Checked, mark.Scope = now, scope
-	if !reply.Incremental || req.Since.ID == "" || req.Since.ID != mark.ID || mark.Next < req.Since.Next {
-		return mark, false
+	if req.Since.ID == "" || req.Since.ID != mark.ID || mark.Next < req.Since.Next || reply.Short {
+		return mark, nil, false
+	}
+	cacheRoot := ""
+	if a.update.appDataRoot != "" {
+		cacheRoot = vsCheckpointDir(filepath.Join(a.update.appDataRoot, "Logs", "Data-Drives", "Hashes", p.Letter), scope, sourceID, mark.ID)
+	}
+	if !reply.Incremental {
+		return a.vsTryNamed(ctx, reader, source, sourceID, p, links, req.Since, mark, vsSelection{cacheRoot: cacheRoot})
 	}
 	reply.Changes = vsDropAliasChanges(reply.Changes, vsAliasOn(source, p))
 	selection, e := vsSelectChanges(reply.Changes, p.System)
@@ -384,14 +391,12 @@ func (a *application) vsTryJournal(ctx context.Context, source string, p vsPair,
 		if len(p.SnapFiles) > 0 {
 			for _, rel := range p.SnapFiles {
 				if !vsJournalPath(rel) || !vsPlainPath(p.Dest, rel) {
-					return mark, false
+					return mark, nil, false
 				}
 			}
 		}
 		a.vsSetPair(p.Letter, func(q *vsPair) { q.Step = fmt.Sprintf("checking %d journal changes", len(reply.Changes)) })
-		if a.update.appDataRoot != "" {
-			selection.cacheRoot = vsCheckpointDir(filepath.Join(a.update.appDataRoot, "Logs", "Data-Drives", "Hashes", p.Letter), scope, sourceID, mark.ID)
-		}
+		selection.cacheRoot = cacheRoot
 		started := time.Now().UTC()
 		selection.progress = func(at vsSnapProgress) {
 			if ctx.Err() != nil {
@@ -418,9 +423,11 @@ func (a *application) vsTryJournal(ctx context.Context, source string, p vsPair,
 				q.SkippedFiles, q.SkippedBytes = 0, 0
 				q.Note = fmt.Sprintf("NTFS journal checked %d paths. Copied %d files (%s transferred).", len(reply.Changes), counts.files, vmFormatBytes(counts.wire))
 			})
-			return mark, true
+			return mark, nil, true
 		}
 	}
-	a.vsLog("Data drives: %s: journal selection could not be completed, comparing all files.", p.Letter)
-	return mark, false
+	if ctx.Err() != nil {
+		return mark, nil, false
+	}
+	return a.vsTryNamed(ctx, reader, source, sourceID, p, links, req.Since, mark, vsSelection{cacheRoot: cacheRoot, progress: selection.progress})
 }
