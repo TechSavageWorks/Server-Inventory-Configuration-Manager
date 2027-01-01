@@ -863,5 +863,6 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [681](rules/681-690.md#rule-681) | A VM left over from a cutover is settled before Next step offers a cutover |
 | [682](rules/681-690.md#rule-682) | A MAC address is the host's fact, and a late or paused copy is named as one |
 | [683](rules/681-690.md#rule-683) | A rescan somebody asks for always reads the copy, and a drive without a change journal keeps its pace |
+| [684](rules/681-690.md#rule-684) | Small facts of a server job are right: time left, two jobs of one server, a first copy, the last check |
 | [685](rules/681-690.md#rule-685) | A VM never starts from copies without one of its server's disks unless that is confirmed |
 | [686](rules/681-690.md#rule-686) | The old server's planned shutdown survives the end of its agent, and a server that stays on is red |

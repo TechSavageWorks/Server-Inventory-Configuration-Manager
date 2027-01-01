@@ -1051,7 +1051,7 @@ function Get-AccountsComponent {
 function Get-SharesComponent {
     $items = @()
     $blocked = ''
-    $warnings = @('Each share is created with the old share''s settings and permissions. A missing folder is created empty: copy the files with Move file shares (it keeps copying until cutover) or your backup.', 'Permissions given to the old server''s local accounts are given to the accounts of the same name here.')
+    $warnings = @('Each share is created with the old share''s settings and permissions. A missing folder is created empty, with the old folder''s own permissions: copy the files with Move file shares (it keeps copying until cutover) or your backup. Folders and files inside bring their permissions only when they are copied with them. A folder that exists here keeps its own.', 'Permissions given to the old server''s local accounts are given to the accounts of the same name here.')
     if (-not $script:Bundle) { $blocked = 'This package has no migration bundle. Move shares with Move file shares, or collect with Prepare this package for a new server.' }
     elseif (-not (Test-CommandAvailable 'New-SmbShare' 'SmbShare')) { $blocked = 'New-SmbShare is not available on this server.' }
     if (-not $blocked) {
@@ -1074,7 +1074,7 @@ function Get-SharesComponent {
         }
         if ($items.Count -eq 0) { $blocked = 'The old server had no file shares to re-create.' }
     }
-    return New-RestoreComponent -Id 'shares' -Title 'File shares' -Description 'Share names, folders, settings and share permissions.' -Impact 'normal' -Warnings $warnings -Items $items -BlockedReason $blocked
+    return New-RestoreComponent -Id 'shares' -Title 'File shares' -Description 'Share names, settings, share permissions, and the permissions of the shared folder itself.' -Impact 'normal' -Warnings $warnings -Items $items -BlockedReason $blocked
 }
 
 function Get-CertificatesComponent {
@@ -1731,13 +1731,72 @@ function Restore-Account {
     if ($skipped.Count) { Write-Log 'WARN' ('Not added to ' + $Data.name + ' because they could not be found from this server: ' + ($skipped -join '; ')) }
 }
 
+function Get-StandaloneSddl {
+    # The access part of a folder's SDDL as a folder needs it that has another
+    # parent: rules it inherited become its own, and it inherits nothing.
+    param([string]$Sddl)
+    if ($Sddl -cnotmatch '^D:[A-Z_]*\(') { return '' }
+    $text = [regex]::Replace($Sddl, '^D:[A-Z_]*\(', 'D:P(')
+    return [regex]::Replace($text, '(?<=\([A-Z]+;)((?:[A-Z]{2})*?)ID(?=(?:[A-Z]{2})*;)', '$1')
+}
+
+function Set-MadeFolderAccess {
+    # Gives a share folder made here the old folder's own permissions, before
+    # it is shared. Without them the drive's own would let every user in, so
+    # then only administrators get in (rule 684). Returns what to say, or ''.
+    param([string]$Path, [string]$Sddl)
+    $sections = [System.Security.AccessControl.AccessControlSections]::Access
+    $closed = 'D:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)'
+    $said = ''
+    $own = Get-StandaloneSddl -Sddl $Sddl
+    if ($own) {
+        try {
+            $security = New-Object System.Security.AccessControl.DirectorySecurity
+            $security.SetSecurityDescriptorSddlForm((Convert-SidText -Text $own -Map (Get-SidMap)), $sections)
+            # Local accounts of the old server that do not exist here.
+            $machine = ''
+            if (-not $script:SameComputer -and $script:Bundle.localAccounts) { $machine = [string]$script:Bundle.localAccounts.machineSid }
+            $gone = @()
+            if ($machine) {
+                foreach ($rule in @($security.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))) {
+                    $sid = $rule.IdentityReference
+                    if (-not $sid.Value.StartsWith($machine + '-')) { continue }
+                    try { [void]$sid.Translate([System.Security.Principal.NTAccount]) }
+                    catch { $gone += $sid.Value; [void]$security.RemoveAccessRuleSpecific($rule) }
+                }
+            }
+            (Get-Item -LiteralPath $Path -Force -ErrorAction Stop).SetAccessControl($security)
+            $gone = @($gone | Sort-Object -Unique)
+            if ($gone.Count) { $said = 'The folder {0} has the old folder''s permissions, except for {1} local account(s) of the old server that do not exist here.' -f $Path, $gone.Count }
+            return $said
+        }
+        catch { Write-Log 'WARN' ('The old permissions could not be set on ' + $Path + ': ' + $_.Exception.Message) }
+    }
+    $security = New-Object System.Security.AccessControl.DirectorySecurity
+    $security.SetSecurityDescriptorSddlForm($closed, $sections)
+    (Get-Item -LiteralPath $Path -Force -ErrorAction Stop).SetAccessControl($security)
+    return ('The folder {0} was made, but its old permissions are not known, so only administrators can open it. Copy the files with Move file shares, which brings their permissions, or set the folder''s permissions yourself.' -f $Path)
+}
+
+# Folders this run made above a share's folder: another share may use one.
+$script:MadeFolders = @{}
+
 function Restore-Share {
     param([hashtable]$Data, [string]$Rollback)
     $share = @(Get-BundleList $script:Bundle.shares | Where-Object { [string]$_.name -eq $Data.name })[0]
     $path = Get-MappedPath -Path ([string]$share.path)
     if (Get-SmbShare -Name $Data.name -ErrorAction SilentlyContinue) { throw ('A share named {0} exists now; it was not replaced.' -f $Data.name) }
     $created = $false
-    if (-not (Test-Path -LiteralPath $path -PathType Container)) { New-Item -Path $path -ItemType Directory -Force | Out-Null; $created = $true }
+    $folderNote = ''
+    $key = $path.TrimEnd('\').ToLowerInvariant()
+    if (-not (Test-Path -LiteralPath $path -PathType Container)) {
+        $above = Split-Path -Path $path.TrimEnd('\') -Parent
+        while ($above -and -not (Test-Path -LiteralPath $above -PathType Container)) { $script:MadeFolders[$above.TrimEnd('\').ToLowerInvariant()] = $true; $above = Split-Path -Path $above -Parent }
+        New-Item -Path $path -ItemType Directory -Force | Out-Null
+        $created = $true
+    }
+    elseif ($script:MadeFolders.ContainsKey($key)) { $created = $true; $script:MadeFolders.Remove($key) }
+    if ($created) { $folderNote = Set-MadeFolderAccess -Path $path -Sddl ([string]$share.folderSddl) }
     $arguments = @{ Name = $Data.name; Path = $path; ErrorAction = 'Stop' }
     if ($share.description) { $arguments.Description = [string]$share.description }
     if ($share.folderEnumerationMode) { $arguments.FolderEnumerationMode = [string]$share.folderEnumerationMode }
@@ -1767,6 +1826,8 @@ function Restore-Share {
     if ($skipped.Count) { Write-Log 'WARN' ('Share ' + $Data.name + ': these permissions could not be given because the accounts were not found from this server: ' + ($skipped -join '; ')) }
     if ($granted -eq 0) { throw ('No permission of share ' + $Data.name + ' could be given, so nobody can open it. Check the accounts, then set its permissions.') }
     Write-Log 'INFO' ('Created share ' + $Data.name + ' on ' + $path + $note + '.')
+    if ($folderNote) { $script:ItemNote = 'Restored. ' + $folderNote; Write-Log 'WARN' $folderNote }
+    elseif ($created) { Write-Log 'INFO' ('The folder ' + $path + ' has the old folder''s own permissions.') }
 }
 
 function Restore-Firewall {

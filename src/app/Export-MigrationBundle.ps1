@@ -264,11 +264,18 @@ function Get-ShareDefinitions {
         try { $permissions = @(Get-SmbShareAccess -Name $name -ErrorAction Stop | ForEach-Object { [ordered]@{ account = [string]$_.AccountName; type = [string]$_.AccessControlType; right = [string]$_.AccessRight } }) }
         catch { Add-Warning ('The permissions of share ' + $name + ' could not be read: ' + $_.Exception.Message) }
         $scoped = $false; try { $scoped = [string]$share.ScopeName -and [string]$share.ScopeName -ne '*' } catch { }
+        # The folder's own permissions, so a folder made empty on the new
+        # server is open to the same people and no one else (rule 684).
+        $folderSddl = ''
+        if (-not $special -and $share.Path) {
+            try { $folderSddl = [string](Get-Acl -LiteralPath ([string]$share.Path) -ErrorAction Stop).GetSecurityDescriptorSddlForm([System.Security.AccessControl.AccessControlSections]::Access) }
+            catch { Add-Warning ('The folder permissions of share ' + $name + ' could not be read: ' + $_.Exception.Message) }
+        }
         $shares += [ordered]@{
             name = $name; path = [string]$share.Path; description = [string]$share.Description; special = $special
             scopeName = [string]$share.ScopeName; clustered = ($scoped -or [string]$share.ShareType -ne 'FileSystemDirectory')
             folderEnumerationMode = [string]$share.FolderEnumerationMode; cachingMode = [string]$share.CachingMode
-            concurrentUserLimit = [int]$share.ConcurrentUserLimit; encryptData = [bool]$share.EncryptData; permissions = $permissions
+            concurrentUserLimit = [int]$share.ConcurrentUserLimit; encryptData = [bool]$share.EncryptData; permissions = $permissions; folderSddl = $folderSddl
         }
     }
     return $shares

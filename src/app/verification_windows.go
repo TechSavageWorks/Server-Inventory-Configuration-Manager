@@ -37,6 +37,46 @@ func (a *application) vrHyperV(f replFailover, job, thumb string) *replTargetTes
 		Started: f.Started, Seeded: j.Status.InitialCopyAt, Revision: rdyRevision(in)}
 }
 
+// vrRemoteFailovers records the test VMs that the paired host reported for
+// the jobs whose copies it receives, and ends those it no longer has.
+func (a *application) vrRemoteFailovers(targetID, thumb string, body []byte) {
+	tests, whole := vrRemoteTests(body)
+	c, thumb := a.replConsole(), vmNormalizeThumbprint(thumb)
+	if c == nil || thumb == "" || targetID == "" || (len(tests) == 0 && !whole) {
+		return
+	}
+	rows, _ := c.Rows()
+	for _, row := range rows {
+		for _, j := range row.Live.Jobs {
+			if j.Spec.FilesOnly || !strings.EqualFold(vmNormalizeThumbprint(j.Spec.Receiver.Thumbprint), thumb) {
+				continue
+			}
+			record, err := a.readiness().verification(row.ID, j.Spec.ID)
+			if err != nil {
+				continue
+			}
+			known := map[string]bool{}
+			for _, t := range record.Tests {
+				known[t.ID] = true
+			}
+			for _, f := range tests {
+				if known[f.ID] {
+					continue
+				}
+				if t := a.vrHyperV(f, j.Spec.ID, thumb); t != nil && t.Agent == row.ID {
+					t.VMID, t.Remote = f.VMID, targetID
+					a.vrTrackTest(t, "running")
+				}
+			}
+			if whole {
+				for _, t := range vrRemoteEnded(record, targetID, tests) {
+					a.vrTrackTest(&t, "removed")
+				}
+			}
+		}
+	}
+}
+
 type vrRequest struct {
 	Category  string  `json:"category"`
 	Title     string  `json:"title"`

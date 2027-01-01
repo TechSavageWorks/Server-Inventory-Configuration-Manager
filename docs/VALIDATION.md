@@ -2,6 +2,14 @@
 
 This repository starts with 3.6.105. Links here and in the other notes to earlier releases, runs, commits, issues and pull requests lead to the repository before it and no longer open. Their numbers are kept as a record, and a number may now belong to something else.
 
+## 3.6.168 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.168](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.168) | [53130127352](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/53130127352) | `d87832dc89f79ff0f1b970ee993bdad58b1c2f3658b721a1b18c7745cd7ea7b7` |
+
+3.6.168 was published 2027-01-01 at 11:20 UTC from commit `a2742ca` (55,038,256 bytes). It holds everything from 3.6.167, which was not published by itself. The update feed gave the version and the downloaded file had the checksum above. The run used 3 signatures: all 32 scripts were used again as signed before (rule 670). On real lab hosts, before signing: continuing a stopped cutover, the restart after the old server was on again, **Stop the cutover** during its preparation, the MAC address of a VM planned before its first start, a server's disk left out of a VM, a normal server cutover and its roll back. In automatic tests only: the rescan of a changed copy by an updated agent (fault 360), the planned shutdown that survives its agent (fault 389) and the update held back during a server's cutover (fault 388).
+
 ## 3.6.166 published verification
 
 | Version | Release run | SHA-256 |

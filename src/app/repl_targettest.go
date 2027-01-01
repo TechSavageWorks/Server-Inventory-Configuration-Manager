@@ -35,6 +35,9 @@ type replTargetTest struct {
 	VMID             string    `json:"vmID"`
 	RecoveryPoint    time.Time `json:"recoveryPoint"`
 	Started          time.Time `json:"started"`
+	// Remote is the paired Hyper-V host that runs this test
+	// (verification_remote.go); empty for this computer and platforms.
+	Remote string `json:"remote,omitempty"`
 }
 
 // End only the clone that was shown in the confirmation window. An edited

@@ -351,6 +351,30 @@ Invoke-Checked net.exe @('localgroup', $bundleGroup, $bundleUser, '/add')
 $shareFolder = Join-Path $work 'BundleShare'
 New-Item -ItemType Directory -Path $shareFolder -Force | Out-Null
 New-SmbShare -Name $bundleShare -Path $shareFolder -ReadAccess 'Everyone' -Description 'Synthetic bundle share' | Out-Null
+# A folder closed to everyone but one group, and a share on its parent
+# folder: both are gone at the restore and must come back closed (rule 684).
+$shutParent = Join-Path $work 'BundleShut'; $shutFolder = Join-Path $shutParent 'Payroll'
+New-Item -ItemType Directory -Path $shutFolder -Force | Out-Null
+$shutAcl = New-Object System.Security.AccessControl.DirectorySecurity
+$shutAcl.SetSecurityDescriptorSddlForm('D:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;0x1301bf;;;RD)(A;OICIIO;GA;;;CO)', [System.Security.AccessControl.AccessControlSections]::Access)
+(Get-Item -LiteralPath $shutParent).SetAccessControl($shutAcl)
+New-SmbShare -Name 'SICMShutChild' -Path $shutFolder -ReadAccess 'Everyone' | Out-Null
+New-SmbShare -Name 'SICMShutParent' -Path $shutParent -ReadAccess 'Everyone' | Out-Null
+function Expand-AccessRule($Rule) {
+    # One line for each place a rule reaches: this folder, folders in it, files
+    # in it. Windows splits one rule into several for a folder whose owner it
+    # also names, and joins them again when they are set (rule 684).
+    $who = '{0} {1} {2}' -f $Rule.IdentityReference.Value, [int]$Rule.FileSystemRights, $Rule.AccessControlType
+    $inherit = [int]$Rule.InheritanceFlags; $spread = [int]$Rule.PropagationFlags
+    $once = ''; if ($spread -band 1) { $once = ' once' }
+    if (-not ($spread -band 2)) { $who + ' here' }
+    if ($inherit -band 1) { $who + ' folders' + $once }
+    if ($inherit -band 2) { $who + ' files' + $once }
+}
+function Get-AccessList([string]$Path) {
+    return (@((Get-Acl -LiteralPath $Path).GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) | ForEach-Object { Expand-AccessRule $_ }) | Sort-Object -Unique) -join '; '
+}
+$shutBefore = @((Get-AccessList $shutParent), (Get-AccessList $shutFolder))
 $keyCertificate = New-SelfSignedCertificate -Subject 'CN=SICM Bundle Test' -CertStoreLocation 'Cert:\LocalMachine\My' -NotAfter (Get-Date).AddDays(2) -KeyExportPolicy Exportable
 $keyThumbprint = $keyCertificate.Thumbprint
 Get-ChildItem -LiteralPath 'Cert:\LocalMachine\CA' | Where-Object { $_.Thumbprint -eq $keyThumbprint } | Remove-Item
@@ -390,6 +414,8 @@ if (-not $SkipRoles) {
 Invoke-Checked net.exe @('localgroup', $bundleGroup, '/delete')
 Invoke-Checked net.exe @('user', $bundleUser, '/delete')
 Remove-SmbShare -Name $bundleShare -Force
+foreach ($name in @('SICMShutChild', 'SICMShutParent')) { Remove-SmbShare -Name $name -Force }
+Remove-Item -LiteralPath $shutParent -Recurse -Force
 Remove-Item -LiteralPath ('Cert:\LocalMachine\My\' + $keyThumbprint) -DeleteKey
 
 $result = Invoke-Engine @('-Mode', 'Scan', '-PackagePath', $package, '-ResultPath', $scanPath) 'bundle-scan-none'
@@ -409,7 +435,7 @@ $taskComponent = @($scan.components | Where-Object { $_.id -eq 'tasks' })[0]
 $reviewedTask = @($taskComponent.items | Where-Object { $_.title -eq 'Nightly-Check' })[0]
 Assert ($taskComponent.available -and $reviewedTask.available -and -not $reviewedTask.defaultSelected -and $reviewedTask.detail -match 'cmd.exe') 'With Stricter security, authenticated tasks require individual review and show their actions'
 $bundlePlan = @(@{ id = 'tasks'; items = @($reviewedTask.id) })
-foreach ($want in @(@{ id = 'accounts'; items = @(('accounts:user:' + $bundleUser), ('accounts:group:' + $bundleGroup)) }, @{ id = 'shares'; items = @('shares:' + $bundleShare) }, @{ id = 'certificates'; items = @('certificates:pfx:' + $keyThumbprint) })) {
+foreach ($want in @(@{ id = 'accounts'; items = @(('accounts:user:' + $bundleUser), ('accounts:group:' + $bundleGroup)) }, @{ id = 'shares'; items = @(('shares:' + $bundleShare), 'shares:SICMShutChild', 'shares:SICMShutParent') }, @{ id = 'certificates'; items = @('certificates:pfx:' + $keyThumbprint) })) {
     $component = @($scan.components | Where-Object { $_.id -eq $want.id })[0]
     foreach ($item in $want.items) {
         $found = @($component.items | Where-Object { $_.id -eq $item })[0]
@@ -436,6 +462,11 @@ Assert (((net.exe localgroup $bundleGroup) -join ' ') -match $bundleUser) 'Local
 $restoredShare = Get-SmbShare -Name $bundleShare -ErrorAction SilentlyContinue
 Assert ([bool]$restoredShare -and $restoredShare.Path -eq $shareFolder) 'Share re-created on its folder'
 Assert (@(Get-SmbShareAccess -Name $bundleShare | Where-Object { $_.AccountName -eq 'Everyone' -and $_.AccessRight -eq 'Read' -and $_.AccessControlType -eq 'Allow' }).Count -eq 1) 'Share permissions restored without the temporary deny'
+$shutAfter = @((Get-AccessList $shutParent), (Get-AccessList $shutFolder))
+Assert ($shutAfter[0] -eq $shutBefore[0]) ('A share folder made by the restore has the old folder''s permissions: ' + $shutBefore[0] + ' / ' + $shutAfter[0])
+Assert ($shutAfter[1] -eq $shutBefore[1]) ('Permissions the old folder inherited become its own: ' + $shutBefore[1] + ' / ' + $shutAfter[1])
+Assert (@($shutAfter | Where-Object { $_ -match 'S-1-5-32-545|S-1-5-11|S-1-1-0' }).Count -eq 0) 'Ordinary users of the new server cannot open these folders'
+foreach ($name in @('SICMShutChild', 'SICMShutParent')) { Remove-SmbShare -Name $name -Force }
 $restoredCert = Get-Item -LiteralPath ('Cert:\LocalMachine\My\' + $keyThumbprint) -ErrorAction SilentlyContinue
 Assert ([bool]$restoredCert -and $restoredCert.HasPrivateKey) 'Certificate restored with its private key'
 if (-not $SkipRoles) {
