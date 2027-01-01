@@ -12458,7 +12458,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   const made=f.serverCalls.find(c=>c.body.action==='newplan');
   assert.equal(made.body.name,'Cutover wave');
   assert.deepEqual(made.body.keys.slice().sort(),['agent:a4','move:vm-app01','task:dc:d1','task:shares','task:sql:q1']);
-  assert((await f.page.locator('#asRows tr[data-as-plan="rp-2"]').textContent()).includes('0 of 5 cut over'));
+  assert((await f.page.locator('#asRows tr[data-as-plan="rp-2"]').textContent()).includes('0 of 5 done'),'a plan with a finished task says done, not cut over');
   // Open in Plans from Move SQL databases, Move a domain controller, Convert, Shares, Restore, Replicate and Move VMs.
   await goTool(f,'sqlmove');await f.page.waitForSelector('[data-sq-act="openplans"]');await f.page.locator('[data-sq-act="openplans"]').first().click();
   await f.page.waitForSelector('#asRows tr.chosen[data-as-key="task:sql:q1"]',{timeout:10000});
