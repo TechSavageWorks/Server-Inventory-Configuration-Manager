@@ -1942,6 +1942,10 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await goTool(f,'replicate');const line=f.page.locator('tr[data-rp-row="ag1|j1"]');await line.waitFor();
   assert.equal(await line.locator('[data-rp-stillon]').textContent(),'Old server is still on');assert.equal(await line.locator('[data-rp-offnow]').count(),1);
   assert.equal(await f.page.locator('tr[data-rp-row="ag1|j2"] [data-rp-stillon]').count(),0);
+  // It went off and was turned on again (rule 698).
+  f.repl.agents[0].live.jobs[0].status.shutdown.back=at;f.repl.serial++;
+  await f.page.waitForFunction(()=>document.querySelector('tr[data-rp-row="ag1|j1"] [data-rp-stillon]')?.textContent==='Old server is on again',null,{timeout:15000});
+  assert.equal(await line.locator('[data-rp-offnow]').count(),1);
   f.repl.agents[0].live.reachable=false;f.repl.serial++;// it went off: nothing red is left
   await f.page.waitForFunction(()=>!document.querySelector('[data-rp-stillon]'),null,{timeout:15000});
  }finally{await f.close();}});
