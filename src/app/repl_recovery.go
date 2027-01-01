@@ -110,6 +110,18 @@ func replRecordCheckpoint(j *replJob, source string) {
 	s.Checkpoint = &p
 }
 
+// replForgetVerified drops what an earlier check of the copy proved once a
+// later one found it different: "Last verified" would vouch for a copy that
+// was changed since (rule 684). The receipt itself stays.
+func replForgetVerified(s *replJobStatus, roundErr error) {
+	if s.Checkpoint == nil || roundErr == nil || !strings.Contains(roundErr.Error(), "verification failed at ") {
+		return
+	}
+	p := *s.Checkpoint
+	p.Verified, p.VerifiedSequence = time.Time{}, 0
+	s.Checkpoint = &p
+}
+
 func recoveryAge(now, point time.Time) int64 {
 	if point.IsZero() || now.IsZero() || point.After(now) {
 		return -1

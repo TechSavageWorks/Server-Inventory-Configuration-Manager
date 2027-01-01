@@ -89,8 +89,26 @@ func TestReplicationSeedReplacesOnlyAnUnfinishedFirstCopy(t *testing.T) {
 		t.Fatalf("record = %+v, %v", adopted, err)
 	}
 
-	// A whole copy.
+	// A first copy that began: its pass is counted from the start (rule 684).
 	state.Passes = 1
+	state.Hashes[0] = "ab"
+	if err := saveVMCopyState(state); err != nil {
+		t.Fatal(err)
+	}
+	if partial, err := replSeedPartial(target); err != nil || !partial {
+		t.Fatalf("a running first copy counts as whole: %v, %v", partial, err)
+	}
+	// A whole copy whose check failed loses hashes, but keeps its round.
+	state.Round, state.PointAt = "job@2027-01-01T00:00:00Z", time.Unix(1000, 0)
+	if err := saveVMCopyState(state); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := replSeedPartial(target); err == nil {
+		t.Fatal("a copy that was whole must not be replaced after a failed check")
+	}
+
+	// A whole copy.
+	state.Round, state.PointAt, state.Complete = "", time.Time{}, true
 	if err := saveVMCopyState(state); err != nil {
 		t.Fatal(err)
 	}

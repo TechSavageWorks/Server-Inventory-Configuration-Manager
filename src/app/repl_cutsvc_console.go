@@ -51,6 +51,7 @@ func (r *lcRunner) rolledBack(agent, job string, now time.Time) bool {
 	}
 	r.view.RolledBack = now.UTC()
 	r.view.Paused = nil
+	lcStepsRolledBack(r.view.Steps)
 	r.view.Error = "Rolled back: the old server runs again. Cut over again runs every step from the start."
 	r.carried = nil
 	r.shutdownAccepted, r.shutdownTried = false, false

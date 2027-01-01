@@ -196,8 +196,16 @@ func guestSameNICs(before, now []vmNIC) ([]vmNIC, []string) {
 		}
 	}
 	kept, changes := []vmNIC{}, []string{}
+	// Adapters named alike are told apart by their network (rule 684).
+	alike := map[string]int{}
+	for _, nic := range out {
+		alike[strings.ToLower(nic.Label)]++
+	}
 	for i, nic := range out {
 		name := vmNonEmpty(nic.Label, "an adapter")
+		if alike[strings.ToLower(nic.Label)] > 1 && nic.Network != "" {
+			name += " on " + nic.Network
+		}
 		if pair[i] < 0 {
 			if left == 0 {
 				changes = append(changes, "its adapter "+name+" was removed")

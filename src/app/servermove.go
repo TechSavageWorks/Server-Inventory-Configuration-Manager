@@ -440,3 +440,33 @@ func smCleanSelection(s smSelection, d *smDiscovery, limitGB int) (smSelection, 
 	}
 	return out, size, nil
 }
+
+// smWantedText names where a live move goes, as far as it is known (rule 684).
+func smWantedText(newServer string, newIsHere bool, wanted string, wantedHere bool) string {
+	switch {
+	case newIsHere || (newServer == "" && wantedHere):
+		return "This server"
+	case newServer != "":
+		return newServer
+	case wanted != "":
+		return wanted
+	}
+	return "New server not chosen yet"
+}
+
+// smHereRefusal stops a move that was set up for another server, wanted, from
+// going onto this computer, unless the person chose this computer in Restore.
+func smHereRefusal(movedOld, wanted, old, computer string, here, onPurpose bool) string {
+	if !here || onPurpose || wanted == "" || !smSameServer(movedOld, old) || smSameServer(wanted, computer) {
+		return ""
+	}
+	return "This move was set up for " + wanted + ", not for this computer (" + computer + "). Choose Another server and type " + wanted + ". To bring the roles onto this computer after all, choose Another server, then This server."
+}
+
+// smPickText is the job's line while nothing is copied yet.
+func smPickText(to string) string {
+	if to == "New server not chosen yet" {
+		return to
+	}
+	return "To " + to
+}

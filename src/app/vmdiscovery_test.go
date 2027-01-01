@@ -46,6 +46,9 @@ func TestFindReceiversAnswersOnlyAskedAndCarriesNoCode(t *testing.T) {
 	if a.Port != receiver.Port() || a.Thumbprint != vmNormalizeThumbprint(receiver.Thumbprint()) || !a.Folder || !a.Pairing || a.FreeBytes != 5<<40 || a.Version != "3.2.34" {
 		t.Fatalf("announcement %+v", a)
 	}
+	if got := vmFingerprint("3179430e24:5b" + strings.Repeat("0", 52)); got != "3179 430E 245B 0000" {
+		t.Fatalf("fingerprint = %q", got)
+	}
 	if a.Fingerprint != vmFingerprint(receiver.Thumbprint()) || len(a.Fingerprint) != 19 {
 		t.Fatalf("fingerprint %q", a.Fingerprint)
 	}

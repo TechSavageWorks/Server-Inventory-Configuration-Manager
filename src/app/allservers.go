@@ -118,6 +118,9 @@ type asRow struct {
 	Method        string           `json:"method"`
 	Name          string           `json:"name"`
 	Detail        string           `json:"detail,omitempty"`
+	// DiskPick is what New migration chose for a disk conversion that has
+	// not run yet; the Convert page fills its fields from it.
+	DiskPick *planDiskPick `json:"diskPick,omitempty"`
 	// Roles are the server's SQL Server and domain controller roles
 	// (rcRolesFor: set by hand, found by the SQL Server and DC check, else
 	// its name), shown beside its name; RoleWhy says how they were found.
@@ -233,7 +236,7 @@ type asRow struct {
 	Plan    string   `json:"plan,omitempty"`
 	VM      string   `json:"vm,omitempty"`
 	Actions []string `json:"actions"`
-	// Tested is true once a test VM of this VM was ended (plan rows).
+	// Tested is true once a test VM of this VM or job was ended.
 	Tested bool `json:"tested,omitempty"`
 	// Consoles are the VMs of this row whose console can be opened in the
 	// application (rule 68): the source VM, and the new or test Hyper-V VM.
@@ -255,6 +258,9 @@ type asRow struct {
 	// GroupName is its name. Empty for rows in no plan.
 	Group     string `json:"group,omitempty"`
 	GroupName string `json:"groupName,omitempty"`
+	// JobName is the job's own name when its server has several jobs, so
+	// their rows can be told apart (rule 684).
+	JobName string `json:"jobName,omitempty"`
 }
 
 type asSummary struct {
@@ -272,6 +278,8 @@ type asSummary struct {
 
 // asInput is everything the list is built from.
 type asInput struct {
+	// Cuts are the cutover records of this computer and the paired targets.
+	Cuts      []*lcView
 	Agents    []replAgentRow
 	Plans     []mbPlanView
 	Transfers []vmTransfer
@@ -927,6 +935,7 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 	}
 	row.Actions = acts
 	if res, ok := in.Readiness[agent.ID+"/"+job.Spec.ID]; ok {
+		row.Tested = res.Tested
 		row.Readiness = &asReadiness{Decision: res.Decision, Summary: res.Summary, Blockers: res.Blockers, Open: res.Open}
 		failed := false
 		for _, c := range res.Checks {
@@ -1375,6 +1384,9 @@ func asBuild(in asInput) ([]asRow, asSummary) {
 		}
 		for _, job := range agent.Live.Jobs {
 			row := asJobRow(agent, job, in)
+			if len(agent.Live.Jobs) > 1 {
+				row.JobName = job.Spec.Name
+			}
 			row.Customer, row.CustomerTag = in.Customers.ForAgent(agent.ID), customerTagKey(customerKindAgent, agent.ID)
 			rows = append(rows, row)
 		}
@@ -1525,6 +1537,7 @@ func asBuild(in asInput) ([]asRow, asSummary) {
 		}
 		rows[i].Consoles = asConsolesFor(rows[i], in)
 	}
+	asNoteCutOpen(rows, in.Cuts)
 	rows = append(rows, planTaskRows(in.Tasks, in.Groups)...)
 	rows = append(rows, asPlannedTaskStubs(rows, in.Groups)...)
 	sort.SliceStable(rows, func(i, j int) bool {
@@ -1606,9 +1619,12 @@ func (s *asWaveStore) Set(keys []string, wave int) error {
 type asJobTemplate struct {
 	// Local sends every job to this computer's receiver (started and
 	// paired here, in Folder); otherwise to Receiver.
-	Local                bool                `json:"local"`
-	Folder               string              `json:"folder"`
-	Receiver             replReceiverLink    `json:"receiver"`
+	Local    bool             `json:"local"`
+	Folder   string           `json:"folder"`
+	Receiver replReceiverLink `json:"receiver"`
+	// Target is a paired target of this console: its kept thumbprint and
+	// pairing code are used, so the page never holds them (rule 684).
+	Target               string              `json:"target,omitempty"`
 	IntervalMinutes      int                 `json:"intervalMinutes"`
 	RPOMinutes           int                 `json:"rpoMinutes"`
 	Throttle             vmThrottleSchedule  `json:"throttle"`
@@ -1620,6 +1636,27 @@ type asJobTemplate struct {
 	ServicesByAgent      map[string][]string `json:"servicesByAgent,omitempty"`
 	ShutdownAfterCutover bool                `json:"shutdownAfterCutover"`
 	FullReadAtCutover    bool                `json:"fullReadAtCutover"`
+}
+
+// useTarget fills the receiver from the paired target the template names.
+// An address the check found (another network of the same host) is kept.
+func (t *asJobTemplate) useTarget(record func(string) (replTargetRecord, bool)) error {
+	id := strings.TrimSpace(t.Target)
+	if t.Local || id == "" {
+		return nil
+	}
+	rec, ok := record(id)
+	if !ok {
+		return errors.New("That host is no longer in the list of targets. Choose it again in Where.")
+	}
+	if rec.code == "" {
+		return errors.New("The pairing with " + rec.Name + " could not be read. Set the host up again in Where.")
+	}
+	if strings.TrimSpace(t.Receiver.Address) == "" {
+		t.Receiver.Address = rec.Address
+	}
+	t.Receiver.Thumbprint, t.Receiver.Code = rec.Thumbprint, rec.code
+	return nil
 }
 
 type asBulkRequest struct {
@@ -1638,6 +1675,8 @@ type asBulkRequest struct {
 	// Fresh comes from New migration: a one-off task in Keys starts anew in
 	// this plan, and its last run stays with the plan that had it (rule 512).
 	Fresh bool `json:"fresh"`
+	// Disk is the disk image chosen in New migration, for task:convert.
+	Disk *planDiskPick `json:"disk,omitempty"`
 }
 
 type asBulkResult struct {
@@ -2260,10 +2299,51 @@ func asNoteCopiesEnded(rows []asRow, plan *vsPlan, cut *lcView) {
 		case asFinished, asCutOver, asCuttingOver, asPaused, asUnreachable, asChecking, asTesting, asRolledBack:
 			continue
 		}
+		if r.StateText == asCutoverStopped {
+			continue
+		}
 		r.CopiesEnded = true
 		if r.Reason == "" {
 			r.Reason = "The drives had their last copy, so nothing copies them now. Start them again in the job's details; Cut over also copies them again."
 		}
+	}
+}
+
+// asNoteCutOpen corrects the rows of jobs whose old server had its final round
+// while the cutover on the target server is not finished: it still runs, or it
+// stopped on the way. Neither is "Cut over" (rule 684). Job IDs are unique; the
+// agent's record can be another one, on another computer or paired again.
+func asNoteCutOpen(rows []asRow, cuts []*lcView) {
+	for i := range rows {
+		r := &rows[i]
+		if r.Kind != asKindJob || r.State != asCutOver {
+			continue
+		}
+		var cut *lcView
+		for _, c := range cuts {
+			if c != nil && c.Job != "" && c.Job == r.Job && (cut == nil || c.Started.After(cut.Started)) {
+				cut = c
+			}
+		}
+		if cut == nil || cut.Done || !cut.RolledBack.IsZero() {
+			continue
+		}
+		if cut.Running {
+			r.State, r.StateText = asCuttingOver, asStateText[asCuttingOver]
+			r.Reason = "The old server sent its last changes. The target server still works on the cutover."
+			continue
+		}
+		if cut.Error == "" && cut.Paused == nil {
+			continue
+		}
+		at := ""
+		for _, s := range cut.Steps {
+			if s.State == "failed" {
+				at = " at: " + s.Title
+			}
+		}
+		r.State, r.StateText = asFailed, asCutoverStopped
+		r.Reason = strings.TrimSpace("The cutover stopped" + at + ". The old server's services stay stopped until you continue the cutover or roll it back in the job's details. " + cut.Error)
 	}
 }
 
@@ -2289,7 +2369,7 @@ func asNotePassword(rows []asRow, plan *vsPlan, held bool) {
 	}
 	for i := range rows {
 		r := &rows[i]
-		if r.Kind != asKindJob || r.Agent != plan.Agent || r.Job != plan.Job || r.State == asFinished || r.State == asCutOver || r.State == asCuttingOver || r.CopiesEnded {
+		if r.Kind != asKindJob || r.Agent != plan.Agent || r.Job != plan.Job || r.State == asFinished || r.State == asCutOver || r.State == asCuttingOver || r.StateText == asCutoverStopped || r.CopiesEnded {
 			continue
 		}
 		r.PasswordFor = strings.TrimSpace(plan.User)

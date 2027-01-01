@@ -207,6 +207,21 @@ func lcStepsBare(plan *vsPlan) []lcStep {
 	return steps
 }
 
+// lcPrepareWaits says that this run of the cutover never began Prepare. A step
+// that was not reached has no state yet. A stop asked for before it began ends
+// it as failed, with an end but no start.
+func lcPrepareWaits(v *lcView) bool {
+	if v == nil {
+		return false
+	}
+	for _, s := range v.Steps {
+		if s.ID == "prepare" {
+			return s.State == "" || s.State == "pending" || s.State == "failed" && s.StartedAt.IsZero() && !s.FinishedAt.IsZero()
+		}
+	}
+	return false
+}
+
 func lcRestartStep(files bool) lcStep {
 	s := lcStep{ID: "restart", Title: "Restart the target server as the moved server", About: "It starts from the copy of the old server's system disk."}
 	if files {

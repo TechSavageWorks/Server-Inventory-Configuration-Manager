@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -325,3 +326,9 @@ func growVerify(p growPlan, f growFacts) error {
 	}
 	return nil
 }
+
+var growStepStamp = regexp.MustCompile(`^\d{4}-\d\d-\d\d \d\d:\d\d:\d\dZ `)
+
+// growStepText is a line of the Windows script without the time it begins
+// with: the log and the page add their own (rule 684).
+func growStepText(line string) string { return growStepStamp.ReplaceAllString(line, "") }
