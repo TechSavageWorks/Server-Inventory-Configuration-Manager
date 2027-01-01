@@ -1927,6 +1927,8 @@ func vsApplySystemChoiceToPlan(current, updated *vsPlan) {
 	if current == nil || updated == nil {
 		return
 	}
+	good := vsReceiptsNow(current)
+	defer func() { good.keep(current) }()
 	current.SystemMethod = updated.SystemMethod
 	current.SystemWhy = updated.SystemWhy
 	current.SystemSet = updated.SystemSet
