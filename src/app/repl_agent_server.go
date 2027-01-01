@@ -1088,6 +1088,7 @@ func runReplAgentWith(ctx context.Context, dir string, platform replPlatform, ve
 	if err != nil {
 		log(fmt.Sprintf("Consoles cannot find this agent on the network (UDP port %d is in use: %v); add it by name instead.", agentFindPort, err))
 	}
+	agent.copiedDisksOnline()
 	agent.watchCopiedBoot(runCtx)
 	agent.watchServiceStarts(runCtx)
 	// The listener watch ends the run when the port stops taking

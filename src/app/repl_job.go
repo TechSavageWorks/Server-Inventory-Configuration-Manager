@@ -784,21 +784,26 @@ type replAgent struct {
 	bootedAt            func() time.Time
 	sourcePin           string
 	bootDevice          string // local Windows hardware pin, independent of the copied installation
+	// fromCopy are the jobs that came with the copy this server was first
+	// started from, at this start only.
+	fromCopy []string
 	// bootDisk is bootDevice without the size (rule 692).
 	bootDisk string
 	// machine identifies this computer, whatever disk it runs from (rule 687).
 	machine string
 	// shareLook, for tests, is the wait between two looks at the shares.
 	shareLook time.Duration
-	jobsNote  string // rule 334: the job records came from an earlier copy or were lost
-	mu        sync.Mutex
-	dir       string
-	platform  replPlatform
-	jobs      map[string]*replJob
-	alerts    []replAlert
-	alertID   int
-	now       func() time.Time
-	newSink   func(ctx context.Context, link replReceiverLink, target string) (replSink, error)
+	// diskWait is the time between tries to bring a disk online.
+	diskWait time.Duration
+	jobsNote string // rule 334: the job records came from an earlier copy or were lost
+	mu       sync.Mutex
+	dir      string
+	platform replPlatform
+	jobs     map[string]*replJob
+	alerts   []replAlert
+	alertID  int
+	now      func() time.Time
+	newSink  func(ctx context.Context, link replReceiverLink, target string) (replSink, error)
 	// probeReceiver asks a receiver for its disks with the job's pin and
 	// code; reachReceiver uses it to choose between the receiver's addresses.
 	probeReceiver func(ctx context.Context, address, thumbprint, code string) (bool, []vmReceiverDisk, error)
@@ -1081,6 +1086,8 @@ func newReplAgent(dir string, platform replPlatform) (*replAgent, error) {
 		}
 		a.alerts, a.alertID = saved.Alerts, saved.AlertID
 		a.dropAskedLocked()
+		a.diskWait = 2 * time.Second
+		a.fromCopy = append(append([]string(nil), found...), paused...)
 		if len(found)+len(paused) > 0 {
 			for _, id := range found {
 				if job := a.jobs[id]; job != nil {
