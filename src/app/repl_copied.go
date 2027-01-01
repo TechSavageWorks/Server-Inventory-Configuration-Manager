@@ -32,19 +32,21 @@ type replCopiedStart struct {
 	// Copied is that the marker was written on another computer or disk: the
 	// old run did not end here.
 	Copied bool
-	// Sure leaves out a system disk that only changed on the same computer,
-	// for example one made larger. Only then are jobs stopped.
+	// Sure leaves out a system disk that was only made larger. Only then
+	// are jobs stopped. A new server can keep the old one's identity, so
+	// another disk counts also when the computer looks the same (rule 692).
 	Sure bool
 }
 
-func replCopiedFrom(previous replRunning, boot, machine string) replCopiedStart {
-	disk := recoveryDigest(previous.Boot) && recoveryDigest(boot) && previous.Boot != boot
+func replCopiedFrom(previous replRunning, boot, machine, disk string) replCopiedStart {
+	changed := recoveryDigest(previous.Boot) && recoveryDigest(boot) && previous.Boot != boot
+	swapped := recoveryDigest(previous.Disk) && recoveryDigest(disk) && previous.Disk != disk
 	known := recoveryDigest(previous.Machine) && recoveryDigest(machine)
 	other := known && previous.Machine != machine
-	return replCopiedStart{Copied: disk || other, Sure: other || disk && !known}
+	return replCopiedStart{Copied: changed || swapped || other, Sure: other || swapped || changed && !known}
 }
 
-func replReadCopied(dir, boot, machine string) replCopiedStart {
+func replReadCopied(dir, boot, machine, disk string) replCopiedStart {
 	raw, err := os.ReadFile(filepath.Join(dir, replRunningMarker))
 	if err != nil {
 		return replCopiedStart{}
@@ -53,7 +55,7 @@ func replReadCopied(dir, boot, machine string) replCopiedStart {
 	if json.Unmarshal(raw, &previous) != nil {
 		return replCopiedStart{}
 	}
-	return replCopiedFrom(previous, boot, machine)
+	return replCopiedFrom(previous, boot, machine, disk)
 }
 
 // replMachineDigest identifies a computer by its maker, model and system

@@ -31,6 +31,8 @@ type replRunning struct {
 	Boot string `json:"boot,omitempty"`
 	// Machine is the digest of the computer itself (rule 687).
 	Machine string `json:"machine,omitempty"`
+	// Disk is Boot without the disk's size (rule 692).
+	Disk string `json:"disk,omitempty"`
 }
 
 // replMovedStart is logged instead of an unclean stop when the marker came
@@ -50,7 +52,7 @@ func replCheckPreviousStop(dir, boot, machine string) (string, time.Time) {
 	if json.Unmarshal(raw, &previous) != nil {
 		previous = replRunning{}
 	}
-	if replCopiedFrom(previous, boot, machine).Copied {
+	if replCopiedFrom(previous, boot, machine, "").Copied {
 		return "", previous.Started
 	}
 	crashPath := filepath.Join(dir, "Logs", replCrashLog)
@@ -73,8 +75,8 @@ func replCheckPreviousStop(dir, boot, machine string) (string, time.Time) {
 // security software.
 const replEDRHint = "Security software is the usual cause: look in SentinelOne, Microsoft Defender or CrowdStrike for a detection or quarantine of the agent, release it, and add the exclusions in the application's endpoint protection guide (docs/EDR-EXCLUSIONS.md)."
 
-func replMarkRunning(dir, version, boot, machine string) error {
-	raw, _ := json.Marshal(replRunning{Started: time.Now().UTC(), PID: os.Getpid(), Version: version, Boot: boot, Machine: machine})
+func replMarkRunning(dir, version, boot, machine, disk string) error {
+	raw, _ := json.Marshal(replRunning{Started: time.Now().UTC(), PID: os.Getpid(), Version: version, Boot: boot, Machine: machine, Disk: disk})
 	return replWriteFileAtomic(filepath.Join(dir, replRunningMarker), raw)
 }
 

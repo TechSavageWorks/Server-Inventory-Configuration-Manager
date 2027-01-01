@@ -41,7 +41,7 @@ func TestReplicationAgentReportsHowItsLastRunEnded(t *testing.T) {
 	if reason, _ := replCheckPreviousStop(dir, "", ""); reason != "" {
 		t.Fatalf("a first start reported %q", reason)
 	}
-	if err := replMarkRunning(dir, "1.0", "", ""); err != nil {
+	if err := replMarkRunning(dir, "1.0", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	replMarkStopped(dir)
@@ -59,7 +59,7 @@ func TestReplicationAgentReportsHowItsLastRunEnded(t *testing.T) {
 	agent.jobs[view.Spec.ID].status.State = replStateSyncing
 	agent.saveLocked()
 	agent.mu.Unlock()
-	if err := replMarkRunning(agent.dir, "1.0", "", ""); err != nil {
+	if err := replMarkRunning(agent.dir, "1.0", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	reason, _ := replCheckPreviousStop(agent.dir, "", "")
@@ -88,7 +88,7 @@ func TestReplicationAgentReportsHowItsLastRunEnded(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "Logs"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := replMarkRunning(dir, "1.0", "", ""); err != nil {
+	if err := replMarkRunning(dir, "1.0", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(20 * time.Millisecond)
@@ -107,26 +107,26 @@ func TestReplicationAgentDoesNotBlameSecuritySoftwareForACopiedDisk(t *testing.T
 	original := strings.Repeat("a1", 32)
 	copied := strings.Repeat("b2", 32)
 	dir := t.TempDir()
-	if err := replMarkRunning(dir, "1.0", original, ""); err != nil {
+	if err := replMarkRunning(dir, "1.0", original, "", ""); err != nil {
 		t.Fatal(err)
 	}
-	if !replReadCopied(dir, copied, "").Copied {
+	if !replReadCopied(dir, copied, "", "").Copied {
 		t.Fatal("a marker from another boot disk was not seen as a copy")
 	}
 	if reason, _ := replCheckPreviousStop(dir, copied, ""); reason != "" {
 		t.Fatalf("the copied disk reported %q", reason)
 	}
-	if replReadCopied(dir, original, "").Copied {
+	if replReadCopied(dir, original, "", "").Copied {
 		t.Fatal("the same boot disk was seen as a copy")
 	}
 	if reason, _ := replCheckPreviousStop(dir, original, ""); !strings.Contains(reason, "SentinelOne") {
 		t.Fatalf("an unclean stop on the same disk reported %q", reason)
 	}
 	// An older marker without a boot digest, or an unknown boot disk, keeps the warning.
-	if err := replMarkRunning(dir, "1.0", "", ""); err != nil {
+	if err := replMarkRunning(dir, "1.0", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
-	if replReadCopied(dir, copied, "").Copied {
+	if replReadCopied(dir, copied, "", "").Copied {
 		t.Fatal("a marker without a boot disk was seen as a copy")
 	}
 	if reason, _ := replCheckPreviousStop(dir, copied, ""); !strings.Contains(reason, "SentinelOne") {

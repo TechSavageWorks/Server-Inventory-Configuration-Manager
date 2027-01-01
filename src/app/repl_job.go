@@ -784,6 +784,8 @@ type replAgent struct {
 	bootedAt            func() time.Time
 	sourcePin           string
 	bootDevice          string // local Windows hardware pin, independent of the copied installation
+	// bootDisk is bootDevice without the size (rule 692).
+	bootDisk string
 	// machine identifies this computer, whatever disk it runs from (rule 687).
 	machine string
 	// shareLook, for tests, is the wait between two looks at the shares.
@@ -924,6 +926,11 @@ func newReplAgent(dir string, platform replPlatform) (*replAgent, error) {
 			a.bootDevice = id
 		}
 	}
+	if local, ok := platform.(interface{ bootDiskID() string }); ok {
+		if id := local.bootDiskID(); recoveryDigest(id) {
+			a.bootDisk = id
+		}
+	}
 	if local, ok := platform.(interface{ machineID() string }); ok {
 		if id := local.machineID(); recoveryDigest(id) {
 			a.machine = id
@@ -948,7 +955,7 @@ func newReplAgent(dir string, platform replPlatform) (*replAgent, error) {
 		if err := json.Unmarshal(raw, &saved); err != nil {
 			return nil, fmt.Errorf("the job records in %s are damaged: %w", dir, err)
 		}
-		copied := replReadCopied(dir, a.bootDevice, a.machine)
+		copied := replReadCopied(dir, a.bootDevice, a.machine, a.bootDisk)
 		var found, paused []string // rule 687
 		if copied.Sure {
 			known, at := replMovedServerJobs(dir)
