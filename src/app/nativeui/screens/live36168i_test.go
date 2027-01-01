@@ -49,6 +49,10 @@ func TestAnOldServerThatStayedOnIsRedInJobs(t *testing.T) {
 			t.Fatal(said)
 		}
 	}
+	row.BackOn = true
+	if n := Now(row); n.Hint != "Old server is on again" || n.Tone != "bad" {
+		t.Fatalf("turned on again: %+v", n)
+	}
 	row.StillOn = false
 	if n := Now(row); n.Tone == "bad" {
 		t.Fatalf("a server that is off is red: %+v", n)
@@ -76,6 +80,12 @@ func TestAnOldServerThatStayedOnIsRedInReplicateServers(t *testing.T) {
 	}
 	if got := rpJobAdvice(a, job, "", false, r.Now()); got != "The old server is still on after its cutover. Shut it down, or roll the move back." {
 		t.Fatal(got)
+	}
+	j.Status.Shutdown.Back = "2026-12-21T14:00:00Z"
+	r.refresh()
+	a, job = jobOf(t, r)
+	if n := r.rowNeed(a, job); n.Hint != "Old server is on again" || rpJobAdvice(a, job, "", false, r.Now()) != "The old server was turned on again after its cutover. Shut it down, or roll the move back." {
+		t.Fatalf("turned on again: %+v", n)
 	}
 	found := false
 	for _, k := range r.tasks.Also {

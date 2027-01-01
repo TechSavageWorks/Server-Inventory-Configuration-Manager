@@ -62,6 +62,8 @@ type JobRow struct {
 	// StillOn: the old server should have shut down after its cutover and
 	// did not (rule 686).
 	StillOn bool `json:"stillOn"`
+	// BackOn: it went off and was turned on again (rule 698).
+	BackOn bool `json:"backOn"`
 	// JobName is the job's own name when its server has several jobs, and
 	// DiskPick what New migration chose for a conversion that has not run
 	// (rule 684).

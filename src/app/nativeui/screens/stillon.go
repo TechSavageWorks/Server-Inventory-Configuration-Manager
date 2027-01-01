@@ -10,6 +10,7 @@ import (
 // A server that should have gone off after its cutover and did not (rule 686).
 const (
 	stillOnText = "Old server is still on"
+	backOnText  = "Old server is on again"
 	shutOffText = "Shut it down…"
 	shutOffTip  = "Asks first, then shuts the old server down."
 )
@@ -19,6 +20,15 @@ const (
 func rpStillOn(a RpAgentRow, j RpJob) bool {
 	s := j.Status.Shutdown
 	return a.Live.Reachable && j.Status.State == "cut-over" && s != nil && rpTime(s.StillOn) != ""
+}
+
+// rpStillOnText is rpStillOnText: it stayed on, or it went off and was turned
+// on again (rule 698).
+func rpStillOnText(j RpJob) string {
+	if s := j.Status.Shutdown; s != nil && rpTime(s.Back) != "" {
+		return backOnText
+	}
+	return stillOnText
 }
 
 // askShutOff asks in every style, then has the old server's agent shut it

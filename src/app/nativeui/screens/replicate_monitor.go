@@ -83,6 +83,10 @@ func rmDur(sec int) string {
 	return itoa(int(float64(sec)/3600+0.5)) + " hours"
 }
 
+// rmStarts is rmStarts: a copy can start as the server, from disks or from
+// every drive's files (rule 697).
+func rmStarts(j RpJob) bool { return len(j.Spec.Disks) > 0 || j.Spec.FilesOnly }
+
 // rmSection is #rmSection with its three tasks.
 func (r *Replicate) rmSection(agent, job string, j RpJob) ([]ui.Widget, []*ui.Task) {
 	v := r.rmViewOf(agent, job)
@@ -91,7 +95,7 @@ func (r *Replicate) rmSection(agent, job string, j RpJob) ([]ui.Widget, []*ui.Ta
 	again := rmAgain.MatchString(st.State)
 	owned := v.Background != nil && v.Background.Owned
 	avail := v.Background != nil && v.Background.Available
-	if !((len(j.Spec.Disks) > 0 || avail || owned) && (!done || again || st.State == "failing" || owned)) {
+	if !((rmStarts(j) || avail || owned) && (!done || again || st.State == "failing" || owned)) {
 		return nil, nil
 	}
 	sum := v.Summary
@@ -217,8 +221,8 @@ func (r *Replicate) openMonitor(agent, job string) *ui.Drawer {
 	s := v.Settings
 	owned := v.Background != nil && v.Background.Owned
 	avail := v.Background != nil && v.Background.Available
-	noDisks := len(j.Spec.Disks) == 0
-	opts := []ui.Option{{Value: "off", Text: "Off"}, {Value: "alert", Text: "Console · Alert only"}, {Value: "oneclick", Text: "Console · Alert and offer Fail over now", Disabled: owned || noDisks}}
+	noStart := !rmStarts(j)
+	opts := []ui.Option{{Value: "off", Text: "Off"}, {Value: "alert", Text: "Console · Alert only"}, {Value: "oneclick", Text: "Console · Alert and offer Fail over now", Disabled: owned || noStart}}
 	if s.Mode == "auto" {
 		opts = append(opts, ui.Option{Value: "auto", Text: "Automatic preference saved · Approval required", Disabled: true})
 	}
@@ -230,7 +234,7 @@ func (r *Replicate) openMonitor(agent, job string) *ui.Drawer {
 	switch {
 	case owned:
 		val = "service"
-	case noDisks && s.Mode == "oneclick":
+	case noStart && s.Mode == "oneclick":
 		val = "alert"
 	case val == "":
 		val = "oneclick"

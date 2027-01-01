@@ -280,6 +280,8 @@ func RowHint(r JobRow) (text, tone string) {
 		return "Scheduled cutover not started", "warn"
 	case r.Check != "":
 		return r.Check, "warn"
+	case r.StillOn && r.BackOn:
+		return backOnText, "bad"
 	case r.StillOn:
 		return stillOnText, "bad"
 	case r.RestartReady:

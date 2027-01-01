@@ -57,3 +57,39 @@ func TestFilesThatFailedAreNotCalledInUse(t *testing.T) {
 		}
 	}
 }
+
+// Every drive copied as files can start as the server, so its failover shows
+// like a disk copy's (rule 697).
+func TestFailoverShowsForAJobOfFilesOnly(t *testing.T) {
+	rpMotionOff(t)
+	r, _, u, _ := newRpTest(t)
+	r.ctx = &u.Ctx
+	_, j := jobOf(t, r)
+	j.Spec.Disks, j.Status.State = nil, "idle"
+	r.state.Monitors = map[string]RmView{"a1|j1": {CanFailNow: true, Settings: RmSettings{Mode: "oneclick"}}}
+	for _, files := range []bool{false, true} {
+		j.Spec.FilesOnly = files
+		_, tasks := r.rmSection("a1", "j1", j)
+		var texts []string
+		for _, x := range tasks {
+			texts = append(texts, x.Text)
+		}
+		if got := strings.Join(texts, " "); got != map[bool]string{true: "Failover monitoring… Fail over now…"}[files] {
+			t.Errorf("files only %v: %q", files, got)
+		}
+		r.state.Agents[0].Live.Jobs[0] = j
+		d := r.openMonitor("a1", "j1")
+		u.Layout()
+		offered := false
+		ui.Walk(d, func(w ui.Widget) bool {
+			if s, ok := w.(*ui.Select); ok && len(s.Options) > 2 && s.Options[2].Value == "oneclick" {
+				offered = !s.Options[2].Disabled && s.Value == "oneclick"
+			}
+			return true
+		})
+		if offered != files {
+			t.Errorf("files only %v: offered %v", files, offered)
+		}
+		u.CloseOverlay(u.Overlays()[0])
+	}
+}

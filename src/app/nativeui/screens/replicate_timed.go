@@ -269,7 +269,7 @@ func (r *Replicate) rowNeed(a RpAgentRow, j RpJob) rowNeed {
 		return rowNeed{Hint: "Rollback not finished", Fix: "Finish the rollback…", Tip: untoldTip, Run: func() { r.openRollback(a.ID, id) }}
 	}
 	if rpStillOn(a, j) {
-		return rowNeed{Hint: stillOnText, Fix: shutOffText, Tip: j.Status.Message, Bad: true, Run: func() { r.askShutOff(a.ID, id) }}
+		return rowNeed{Hint: rpStillOnText(j), Fix: shutOffText, Tip: j.Status.Message, Bad: true, Run: func() { r.askShutOff(a.ID, id) }}
 	}
 	asked := !r.rowStale(a) && rpCutAsked(j)
 	missed := func(n rowNeed) rowNeed {

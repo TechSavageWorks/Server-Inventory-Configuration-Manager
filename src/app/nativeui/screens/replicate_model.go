@@ -280,6 +280,7 @@ type RpStatus struct {
 	// StillOn is when it was found on although it was due (rule 686).
 	Shutdown *struct {
 		StillOn string `json:"stillOn"`
+		Back    string `json:"back"` // it was turned on again (rule 698)
 	} `json:"shutdown"`
 	// The guided return's reverse copy (rvComparePanel).
 	Consistent   bool   `json:"consistent"`
@@ -519,6 +520,9 @@ func rpJobAdvice(a RpAgentRow, j RpJob, password string, ended bool, now time.Ti
 		return s
 	}
 	if rpStillOn(a, j) {
+		if rpStillOnText(j) == backOnText {
+			return "The old server was turned on again after its cutover. Shut it down, or roll the move back."
+		}
 		return "The old server is still on after its cutover. Shut it down, or roll the move back."
 	}
 	if j.files != nil && b != "paused" && b != "cutover" {
