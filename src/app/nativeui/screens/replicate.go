@@ -120,7 +120,7 @@ type Replicate struct {
 	cutSaid *cutSaid
 	// soonAt is when a note that a round starts soon was first shown.
 	soonAt time.Time
-	meter   *RateMeter
+	meter  *RateMeter
 	// vs is this computer's live move plan (GET /api/repl/volsync), for the
 	// drives a job copies as files.
 	vs *VSState

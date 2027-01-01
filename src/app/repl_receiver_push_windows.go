@@ -34,6 +34,7 @@ func (a *application) handleReplReceiverPush(response http.ResponseWriter, reque
 		Port     int    `json:"port"`
 		User     string `json:"user"`
 		Password string `json:"password"`
+		HyperV   bool   `json:"hyperV"`
 	}
 	if !decodeVMwareRequest(response, request, &input) {
 		return
@@ -72,7 +73,7 @@ func (a *application) handleReplReceiverPush(response http.ResponseWriter, reque
 	defer a.endCriticalOperation()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
-	reply, address, targetID, m := a.replPushReceiver(ctx, host, folder, user, input.Password, port)
+	reply, address, targetID, m := a.replPushReceiver(ctx, host, folder, user, input.Password, port, input.HyperV)
 	if m != nil {
 		writeUserError(response, http.StatusBadGateway, m)
 		return
@@ -94,8 +95,9 @@ func (a *application) handleReplReceiverPush(response http.ResponseWriter, reque
 // replPushReceiver starts the Target Service on host through PowerShell
 // remoting (Receiver mode) and pairs it as a target. It is shared by Set up
 // receiver and by Finish the move of a moved server that runs from a copy
-// (rule 346). The caller holds a critical operation.
-func (a *application) replPushReceiver(ctx context.Context, host, folder, user, password string, port int) (replAgentScriptReply, string, string, *userMsg) {
+// (rule 346). The caller holds a critical operation. With hyperV, a server
+// that can't run VMs is refused before anything is sent to it (rule 706).
+func (a *application) replPushReceiver(ctx context.Context, host, folder, user, password string, port int, hyperV bool) (replAgentScriptReply, string, string, *userMsg) {
 	a.replLog(host + ": starting the receiver through PowerShell remoting.")
 	lines := []string{}
 	log := func(line string) {
@@ -105,6 +107,9 @@ func (a *application) replPushReceiver(ctx context.Context, host, folder, user, 
 	extra := []string{}
 	if folder != "" {
 		extra = append(extra, "-ReceiverFolder", folder)
+	}
+	if hyperV {
+		extra = append(extra, "-RequireHyperV")
 	}
 	before, known := a.replTargetOnHost(host)
 	reach := host
@@ -135,6 +140,9 @@ func (a *application) replPushReceiver(ctx context.Context, host, folder, user, 
 	}
 	if err != nil {
 		a.replLog(host + ": the receiver was not started: " + err.Error())
+		if m := replNoHyperV(host, err); m != nil {
+			return reply, "", "", m
+		}
 		if strings.Contains(err.Error()+strings.Join(lines, "\n"), lcRunningText) {
 			return reply, "", "", &userMsg{
 				Say: "Nothing was changed on " + host + ": a live cutover is running there.",

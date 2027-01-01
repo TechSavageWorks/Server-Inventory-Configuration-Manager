@@ -2533,9 +2533,9 @@ func replScheduleHeld(st replJobStatus) bool {
 func replAge(d time.Duration) string {
 	switch {
 	case d < time.Minute:
-		return fmt.Sprintf("%d seconds", int(d.Seconds()))
+		return vmPlural(int(d.Seconds()), "second", "seconds")
 	case d < 2*time.Hour:
-		return fmt.Sprintf("%d minutes", int(d.Minutes()))
+		return vmPlural(int(d.Minutes()), "minute", "minutes")
 	case d < 48*time.Hour:
 		return fmt.Sprintf("%.1f hours", d.Hours())
 	}

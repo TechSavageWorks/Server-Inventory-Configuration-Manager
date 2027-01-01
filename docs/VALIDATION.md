@@ -2,6 +2,16 @@
 
 This repository starts with 3.6.105. Links here and in the other notes to earlier releases, runs, commits, issues and pull requests lead to the repository before it and no longer open. Their numbers are kept as a record, and a number may now belong to something else.
 
+## 3.6.180 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.180](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.180) | [53212304255](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/53212304255) | `29eb3eee0b051e48bb319b88e58a9a335109427d8c776ed38f58a2e3b57af83b` |
+
+3.6.180 was published 2027-01-01 at 23:03 UTC from commit `d047418` (55,229,232 bytes). The update feed gave the version and the downloaded file had the checksum above. The run used 3 signatures, for the three programs; no script was signed again. Its changes were checked in automatic tests, not yet on real hosts. 3.6.179 was not published; its change is in 3.6.180.
+
+In the lab, the signed 3.6.178 refused a failover before the first copy was finished and finished that copy by itself afterwards (rule 697), and kept the recovery point of a job changed from files to a disk copy (rule 700).
+
 ## 3.6.178 published verification
 
 | Version | Release run | SHA-256 |

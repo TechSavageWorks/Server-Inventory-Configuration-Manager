@@ -405,6 +405,10 @@ func recoveryForJob(row replAgentRow, v replJobView, plan *vsPlan, now time.Time
 			}
 			if w != nil && vsWatchOn(plan) && (w.Mode != "idle" || w.Pending != 0 || w.Observed != 0) {
 				fileIssue = "The file changes need another successful comparison."
+				if w.Mode == "deferred" && w.Observed == 0 && w.Pending == 0 {
+					// Without a readable change journal this stays (rule 705).
+					fileIssue = "Changes on " + strings.ToUpper(strings.TrimSuffix(p.Letter, ":")) + ": since its last copy are not known, because its change journal can't be read. Each regular copy compares the drive, and Sync now does it at once."
+				}
 			}
 		}
 		r.Stale = r.Stale || plan.JobUnavailable

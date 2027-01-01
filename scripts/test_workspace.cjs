@@ -16082,7 +16082,14 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await p.locator('#nwAnother').click();await p.waitForFunction(()=>{const x=document.querySelector('[data-nw-srv="agent:a1"]');return x&&!x.disabled;});await p.locator('[data-nw-srv="agent:a1"]').check();await p.locator('#nwNext').click();
   await p.locator('[data-nw-target="hvhost"]').click();await p.waitForSelector('#nwHvHost');await p.locator('#nwHvHost').selectOption('new');
   assert.equal(await p.locator('#nwSrvRecvPush').textContent(),'Set up this host');assert.match(await p.locator('#nwWhy').textContent(),/Choose the Hyper-V host above, or set one up/);
+  // Hyper-V is looked for before anything is installed (rule 706): the page asks for it, says why the button waits, and keeps the form.
+  let letGo;const wait=new Promise(r=>{letGo=r;}),none='hv-ash is not a Hyper-V host, so it cannot run the new VMs. Nothing was installed on it.',pushed=[];
+  await p.route('**/api/repl/receiverpush',async r=>{pushed.push(r.request().postDataJSON());await wait;await r.fulfill({status:502,json:{ok:false,error:none+' Choose a server that has the Hyper-V role.',say:none,do:'Choose a server that has the Hyper-V role.'}});});
   await p.locator('#nwSrvRecvComputer').fill('hv-ash');await p.locator('#nwSrvRecvPush').click();
+  await p.waitForFunction(()=>/Setting up hv-ash/.test((document.querySelector('#nwSrvRecvPush')||{}).title||''));letGo();
+  await p.waitForFunction(()=>/Nothing was installed on it/.test(document.querySelector('#nwSrvRecvPushStatus').textContent));
+  assert.equal(pushed[0].hyperV,true);assert.equal(await p.locator('#nwHvHost').inputValue(),'new');assert.equal(await p.locator('#nwSrvRecvComputer').inputValue(),'hv-ash');
+  await p.unroute('**/api/repl/receiverpush');await p.locator('#nwSrvRecvPush').click();
   await p.waitForFunction(()=>/HV-ASH is not a Hyper-V host/.test(document.querySelector('#nwWhy').textContent),null,{timeout:15000});
   f.repl.targets.at(-1).live.info.isHyperV=true;
   await p.waitForFunction(()=>document.querySelector('#nwWhy').textContent==='',null,{timeout:20000});

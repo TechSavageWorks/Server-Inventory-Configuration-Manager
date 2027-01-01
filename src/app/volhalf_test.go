@@ -353,3 +353,11 @@ func TestHalfWrittenByOurOwnBlockCopy(t *testing.T) {
 		t.Fatalf("%v %+v", err, q.Half)
 	}
 }
+
+func TestCopiedNow(t *testing.T) {
+	for _, c := range [][4]int64{{100, 50, 900, 150}, {100, 0, 900, 900}, {100, 5000, 900, 900}, {0, 10, 10, 10}} {
+		if got := vsCopiedNow(c[0], c[1], c[2]); got != c[3] {
+			t.Errorf("%v: %d", c, got)
+		}
+	}
+}

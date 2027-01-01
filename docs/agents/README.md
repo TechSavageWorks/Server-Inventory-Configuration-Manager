@@ -884,3 +884,5 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [702](rules/701-710.md#rule-702) | After a failover the restart is the next step, and it is a button |
 | [703](rules/701-710.md#rule-703) | One vanished or locked file does not compare the whole drive |
 | [704](rules/701-710.md#rule-704) | The block copy says which file it writes, whatever way the copy came |
+| [705](rules/701-710.md#rule-705) | A first copy shows what was written, not the space in use |
+| [706](rules/701-710.md#rule-706) | A new Hyper-V host is checked before anything is installed on it |
