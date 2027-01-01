@@ -2,6 +2,16 @@
 
 This repository starts with 3.6.105. Links here and in the other notes to earlier releases, runs, commits, issues and pull requests lead to the repository before it and no longer open. Their numbers are kept as a record, and a number may now belong to something else.
 
+## 3.6.174 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.174](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.174) | [53179142918](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/53179142918) | `1d93395ab7c36387f7ed59dffd0cb11aed760625fc4bb6672260de4137ca3e4b` |
+
+3.6.174 was published 2027-01-01 at 18:27 UTC from commit `663147e` (55,160,112 bytes). The update feed gave the version and the downloaded file had the checksum above. The run used 3 signatures, for the three programs; no script was signed again. Its changes were checked in automatic tests, not yet on real hosts.
+
+In the lab, the signed 3.6.173 passed the identity of a moved server and its data disks (fault 394) and the checks in the post-cutover checklist (fault 395). It also showed that an old server turned on again after its cutover was not noticed (fault 398), fixed in 3.6.175.
+
 ## 3.6.173 published verification
 
 | Version | Release run | SHA-256 |

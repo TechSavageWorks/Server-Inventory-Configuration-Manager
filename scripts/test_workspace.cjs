@@ -1942,6 +1942,10 @@ async function check(name,fn){if(process.env.SIMM_CHECK&&!name.includes(process.
   await goTool(f,'replicate');const line=f.page.locator('tr[data-rp-row="ag1|j1"]');await line.waitFor();
   assert.equal(await line.locator('[data-rp-stillon]').textContent(),'Old server is still on');assert.equal(await line.locator('[data-rp-offnow]').count(),1);
   assert.equal(await f.page.locator('tr[data-rp-row="ag1|j2"] [data-rp-stillon]').count(),0);
+  // It went off and was turned on again (rule 698).
+  f.repl.agents[0].live.jobs[0].status.shutdown.back=at;f.repl.serial++;
+  await f.page.waitForFunction(()=>document.querySelector('tr[data-rp-row="ag1|j1"] [data-rp-stillon]')?.textContent==='Old server is on again',null,{timeout:15000});
+  assert.equal(await line.locator('[data-rp-offnow]').count(),1);
   f.repl.agents[0].live.reachable=false;f.repl.serial++;// it went off: nothing red is left
   await f.page.waitForFunction(()=>!document.querySelector('[data-rp-stillon]'),null,{timeout:15000});
  }finally{await f.close();}});
@@ -13572,11 +13576,29 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   assert.equal(calls[4].action,'stop-at-source');assert.equal(calls[4].expected,'owner-c');
   assert.equal(calls.length,5);assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Failover monitoring: a job that copies every drive as files fails over from its drives, or says why not',async()=>{const f=await fixture(browser);try{
+  const now=new Date().toISOString(),spec={id:'j-files',name:'OLD01',filesOnly:true,rpoMinutes:15,receiver:{address:'new01.example.com:44380'},disks:[]};
+  const why="D: never finished a whole copy, so the server can't start from it.";
+  const v={kind:'',kindWhy:why,why,canFailNow:false,failNowWhy:why,settings:{mode:'oneclick',beatSeconds:30,missed:10},status:{state:'down'},summary:'OLD01 has not answered for 5 minutes.'};
+  Object.assign(f.repl,{serial:1,agents:[{id:'ag1',name:'OLD01',address:'old01.example.com:44390',os:'Windows',live:{reachable:false,platform:'Windows',jobs:[{spec,status:{state:'idle',rounds:3,disks:[]}}],alerts:[]}}],monitors:{'ag1|j-files':v}});
+  await goTool(f,'replicate');
+  await f.page.locator('#rpAgents tr[data-rp-row="ag1|j-files"] td:first-child').click();
+  await f.page.waitForFunction(()=>document.querySelector('#rmSummary')?.textContent.includes('D: never finished a whole copy')&&!document.querySelector('#rmSection').classList.contains('hidden'));
+  assert(await f.page.locator('#rmFailNow').evaluate(e=>e.classList.contains('hidden')));
+  Object.assign(v,{kind:'here',kindWhy:'This computer starts as the old server from the files copied until 1:00 PM and restarts into it.',why:'',ready:true,canFailNow:true,failNowWhy:'',confirmation:'c1'});f.repl.serial++;
+  await f.page.waitForFunction(()=>{const b=document.querySelector('#rmFailNow');return b&&!b.classList.contains('hidden')&&!b.disabled;},null,{timeout:12000});
+  await f.page.evaluate(()=>document.querySelector('#rmOpen').click());await f.page.waitForSelector('#rmForm[open]');
+  assert.equal(await f.page.locator('#rmMode').inputValue(),'oneclick');
+  assert.equal(await f.page.locator('#rmMode option[value="oneclick"]').evaluate(o=>o.disabled),false);
+  assert.match(await f.page.locator('#rmKindText').textContent(),/from the files copied until/);
+  assert(!await f.page.locator('#rmHereBox').evaluate(e=>e.classList.contains('hidden')));
+  assert.deepEqual(f.errors,[]);
+ }finally{await f.close();}});
  await check('Tasks panel: limits actions to those relevant to the selected item across Replicate jobs/agents, Plans multi-select, and Replicate folders',async()=>{const f=await fixture(browser);try{
   f.state.computerName='HV01';
   const now=new Date().toISOString();
   const labels=async sel=>f.page.locator(sel+' .dp-tasks [data-label]').evaluateAll(ns=>ns.map(n=>n.getAttribute('data-label')));
-  // 1. FilesOnly job: hides Rescan, Clear alerts, Receiver log, Failover monitoring, Fail over now, Cancel scheduled cutover, Protect in reverse, and server-level agent actions.
+  // 1. FilesOnly job: offers Failover monitoring (rule 697), hides Rescan, Clear alerts, Receiver log, Fail over now, Cancel scheduled cutover, Protect in reverse, and server-level agent actions.
   Object.assign(f.repl,{agents:[
    {id:'ag1',name:'DEPOTMAINNEW',address:'depotmainnew.example.com:44390',os:'Windows',live:{reachable:true,version:'3.5.52',platform:'Windows Server 2019',jobs:[{spec:{id:'j-files',name:'DEPOTMAINNEW',filesOnly:true,rpoMinutes:15,receiver:{address:'hv01.example.com:44380'},disks:[]},rpoSeconds:60,status:{state:'idle',rounds:3,initialCopyAt:now,recoveryPoint:now,disks:[]}}],alerts:[]}},
    {id:'ag2',name:'SQL01',address:'sql01.example.com:44390',os:'Windows',live:{reachable:true,version:'3.5.52',platform:'Windows Server 2022',jobs:[{spec:{id:'j-blk',name:'SQL01',rpoMinutes:15,receiver:{address:'hv01.example.com:44380'},disks:[{source:'0',target:'SQL01-disk0.vhdx'}]},rpoSeconds:30,status:{state:'idle',rounds:2,initialCopyAt:now,recoveryPoint:now,disks:[{source:'0',target:'SQL01-disk0.vhdx',size:107374182400,passes:2,chunks:100,done:100}]}}],alerts:[]}}
@@ -13589,9 +13611,9 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await f.page.locator('#rpAgents tr[data-rp-row="ag1|j-files"] td:first-child').click();
   await f.page.waitForFunction(()=>Array.prototype.some.call(document.querySelectorAll('#rpPane .dp-tasks [data-label]'),n=>n.getAttribute('data-label')==='Cut over…'));
   const filesTasks=await labels('#rpPane');
-  for(const want of ['Cut over…','Sync now','Pause','Change','Job details','Open in Jobs','Show log','Delete job']){assert(filesTasks.includes(want),'FilesOnly job includes '+want+' in '+JSON.stringify(filesTasks));}
+  for(const want of ['Cut over…','Sync now','Pause','Change','Job details','Open in Jobs','Show log','Delete job','Failover monitoring…']){assert(filesTasks.includes(want),'FilesOnly job includes '+want+' in '+JSON.stringify(filesTasks));}
   assert(!filesTasks.some(label=>/^(Cutover settings|Post-cutover checklist)/.test(label)),'cutover settings belong in Change, and the checklist follows cutover');
-  for(const ban of ['Rescan the receiver','Clear alerts',"Open this computer's receiver log",'Failover monitoring…','Fail over now…','Cancel scheduled cutover','Protect in reverse…','New job for this server','Refresh','Remove from list','Uninstall agent…','Copy all','Save as…']){assert(!filesTasks.includes(ban),'FilesOnly job excludes '+ban+' in '+JSON.stringify(filesTasks));}
+  for(const ban of ['Rescan the receiver','Clear alerts',"Open this computer's receiver log",'Fail over now…','Cancel scheduled cutover','Protect in reverse…','New job for this server','Refresh','Remove from list','Uninstall agent…','Copy all','Save as…']){assert(!filesTasks.includes(ban),'FilesOnly job excludes '+ban+' in '+JSON.stringify(filesTasks));}
   // 2. Local-receiver block-disk job (idle, seeded, 0 alerts, no scheduled cutover): shows Rescan, Receiver log, Failover monitoring…, hides Fail over now…, Cancel scheduled cutover, Protect in reverse…, Clear alerts, agent actions.
   await f.page.locator('#rpAgents tr[data-rp-row="ag2|j-blk"] td:first-child').click();
   await f.page.waitForFunction(()=>Array.prototype.some.call(document.querySelectorAll('#rpPane .dp-tasks [data-label]'),n=>n.getAttribute('data-label')==='Rescan the receiver'));
