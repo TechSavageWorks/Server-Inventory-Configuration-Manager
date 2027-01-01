@@ -441,6 +441,9 @@ type replJobStatus struct {
 	// Shutdown is the planned shutdown of this server after its cutover
 	// (rule 686): saved until it went off, and red when it stayed on.
 	Shutdown *replShutdownPlan `json:"shutdown,omitempty"`
+	// SourceWas is the computer that was to go off after its cutover, so the
+	// same one is known when it is turned on again (rule 698).
+	SourceWas *replSourceWas `json:"sourceWas,omitempty"`
 	// Public digest, never the private grant carried on the copied disk.
 	BootReceipt string `json:"bootReceipt,omitempty"`
 	// CutoverAsked is when a cutover was asked for that first compares
@@ -720,7 +723,8 @@ type replJob struct {
 	// attempt invalidates automatic recovery. Never return this in Jobs.
 	liveAttempt       string
 	recovering        bool
-	shutdownRequested bool // one request for this cutover; the saved plan is in status.Shutdown
+	backSeen          time.Time // when this run found the old server on again (rule 698)
+	shutdownRequested bool      // one request for this cutover; the saved plan is in status.Shutdown
 	// generation counts rounds, so a round the watchdog abandoned never
 	// writes into a later round's status.
 	generation int
@@ -2064,6 +2068,9 @@ func (a *replAgent) actionAs(caller, id, action, attempt string, finished time.T
 		if !done {
 			return errors.New("the job is not cut over, so this server is not shut down")
 		}
+		if !a.provenSourceLocked(job) {
+			return errors.New("nothing was shut down: this computer could not prove that it is the old server of " + job.spec.Name + ". The new server can have the same name and address. Shut the old server down by hand")
+		}
 		if job.shutdownRequested {
 			return nil
 		}
@@ -2208,7 +2215,7 @@ func (a *replAgent) actionAs(caller, id, action, attempt string, finished time.T
 		a.deleteJobLocked(job)
 	case "clear":
 		if plan := job.status.Shutdown; plan != nil && !plan.StillOn.IsZero() {
-			job.status.Shutdown = nil // a person says that it may stay on
+			job.status.Shutdown, job.status.SourceWas = nil, nil // a person says that it may stay on
 			job.status.Message = "Cut over. The old server was left on: a person cleared the warning about it."
 		}
 		for i := range a.alerts {
@@ -3695,7 +3702,7 @@ func (a *replAgent) queueShutdownLocked(job *replJob, delay time.Duration) {
 	job.shutdownRequested = true
 	id, at := job.spec.ID, job.status.CutoverAt
 	current := func() bool {
-		return a.jobs[id] == job && !a.moved[id] && job.status.State == replStateCutDone && job.status.CutoverAt.Equal(at)
+		return a.jobs[id] == job && !a.moved[id] && job.status.State == replStateCutDone && job.status.CutoverAt.Equal(at) && a.provenSourceLocked(job)
 	}
 	time.AfterFunc(delay, func() {
 		a.mu.Lock()

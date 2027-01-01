@@ -291,3 +291,127 @@ func TestBootTimeOfALinuxServer(t *testing.T) {
 		}
 	}
 }
+
+// Rule 698, lab finding 398: the old server had gone off after its cutover
+// and was turned on again. Its agent knew it and said nothing.
+func TestAnOldServerThatIsTurnedOnAgainIsRed(t *testing.T) {
+	cut := time.Date(2027, 1, 1, 18, 0, 0, 0, time.UTC)
+	machine, disk, other := vrHash([]any{"m"}), vrHash([]any{"d"}), vrHash([]any{"x"})
+	run := func(dir string, boot time.Time, change func(*replAgent)) (*replAgent, *replJob, *time.Time) {
+		now := boot.Add(time.Minute)
+		a, _ := shutdownAgent(t, dir, boot, now)
+		a.now = func() time.Time { return now }
+		a.machine, a.bootDisk = machine, disk
+		if change != nil {
+			change(a)
+		}
+		shutdownStarted(a)
+		now = now.Add(replBackGrace + time.Second)
+		a.Tick()
+		return a, a.jobs["srv"], &now
+	}
+	saved := func() string {
+		dir := t.TempDir()
+		shutdownSaved(t, dir, cut.Add(-time.Hour), cut, func(j *replJob) {
+			j.status.SourceWas = &replSourceWas{Cutover: cut, Machine: machine, Disk: disk}
+		})
+		return dir
+	}
+	open := func(a *replAgent) (n int) {
+		for _, x := range a.alerts {
+			if x.Kind == replShutdownAlert && !x.Cleared {
+				n++
+			}
+		}
+		return n
+	}
+	dir, boot := saved(), cut.Add(time.Hour)
+	a, j, _ := run(dir, boot, nil)
+	if p := j.status.Shutdown; p == nil || p.StillOn.IsZero() || !p.Back.Equal(boot) || !strings.Contains(j.status.Message, "on again") || open(a) != 1 {
+		t.Fatalf("%+v %s", p, j.status.Message)
+	}
+	if replShuttingDown(j.status) {
+		t.Fatal("it is not about to go off")
+	}
+	// The agent alone starts again: said once, not again.
+	a, j, _ = run(dir, boot.Add(3*time.Second), nil)
+	if p := j.status.Shutdown; p == nil || !p.Back.Equal(boot) || open(a) != 1 {
+		t.Fatalf("%+v, %d alerts", p, open(a))
+	}
+	// A person lets it stay on: nothing more, also after another start.
+	if err := a.Action("srv", "clear"); err != nil {
+		t.Fatal(err)
+	}
+	a, j, _ = run(dir, boot.Add(5*time.Hour), nil)
+	if j.status.Shutdown != nil || open(a) != 0 {
+		t.Fatalf("%+v", j.status.Shutdown)
+	}
+	// Never on the new server, which would be shut down by its own button.
+	for name, change := range map[string]func(*replAgent){
+		"marked as moved": func(a *replAgent) { a.moved = map[string]bool{"srv": true} },
+		"another disk":    func(a *replAgent) { a.bootDisk = other },
+		"another machine": func(a *replAgent) { a.machine = other },
+		"nothing known":   func(a *replAgent) { a.machine, a.bootDisk = "", "" },
+		"a new cutover":   func(a *replAgent) { a.jobs["srv"].status.CutoverAt = cut.Add(10 * time.Minute) },
+		"cut over by a version that did not note it": func(a *replAgent) { a.jobs["srv"].status.SourceWas = nil },
+	} {
+		if _, j, _ := run(saved(), boot, change); j.status.Shutdown != nil {
+			t.Fatalf("%s: %+v", name, j.status.Shutdown)
+		}
+	}
+	// Told about a roll back in time: no red in between.
+	now := boot.Add(time.Minute)
+	b, _ := shutdownAgent(t, saved(), boot, now)
+	b.now = func() time.Time { return now }
+	b.machine, b.bootDisk = machine, disk
+	shutdownStarted(b)
+	now = now.Add(time.Minute)
+	b.Tick()
+	if b.jobs["srv"].status.Shutdown != nil {
+		t.Fatal("said before a roll back could be told")
+	}
+}
+
+// The old and the new server share one address, so the order can reach either
+// of them. Only the old computer itself carries it out (rule 698).
+func TestOnlyTheOldComputerTakesTheShutdown(t *testing.T) {
+	cut := time.Date(2027, 1, 1, 18, 0, 0, 0, time.UTC)
+	machine, disk, other := vrHash([]any{"m"}), vrHash([]any{"d"}), vrHash([]any{"x"})
+	was := &replSourceWas{Cutover: cut, Machine: machine, Disk: disk}
+	for name, c := range map[string]struct {
+		was    *replSourceWas
+		boot   time.Time
+		change func(*replAgent)
+		want   int
+	}{
+		"the old one, on again":          {was: was, boot: cut.Add(time.Hour), want: 1},
+		"the old one, never off":         {was: was, boot: cut.Add(-time.Hour), want: 1},
+		"the new one, marked":            {was: was, boot: cut.Add(time.Hour), change: func(a *replAgent) { a.moved = map[string]bool{"srv": true} }},
+		"the new one, mark lost":         {was: was, boot: cut.Add(time.Hour), change: func(a *replAgent) { a.bootDisk = other }},
+		"the new one, disk unreadable":   {was: was, boot: cut.Add(time.Hour), change: func(a *replAgent) { a.bootDisk = "" }},
+		"another computer, same disk":    {was: was, boot: cut.Add(time.Hour), change: func(a *replAgent) { a.machine = other }},
+		"older cutover, same run":        {boot: cut.Add(-time.Hour), want: 1},
+		"older cutover, started since":   {boot: cut.Add(time.Hour)},
+		"older cutover, start not known": {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			shutdownSaved(t, dir, cut.Add(-time.Hour), cut, func(j *replJob) {
+				j.status.SourceWas = c.was
+				j.status.Shutdown = &replShutdownPlan{Cutover: cut, Due: cut, StillOn: cut.Add(time.Hour)}
+			})
+			a, p := shutdownAgent(t, dir, c.boot, cut.Add(2*time.Hour))
+			a.machine, a.bootDisk, a.askedShutdownDelay = machine, disk, 0
+			if c.change != nil {
+				c.change(a)
+			}
+			err := a.Action("srv", "shutdown")
+			if n := shutdownCount(p, 60*time.Millisecond); n != c.want || (err == nil) != (c.want == 1) {
+				t.Fatalf("%d shutdowns, %v", n, err)
+			}
+			if c.want == 1 {
+				shutdownNoted(t, a, "srv")
+			}
+		})
+	}
+}
