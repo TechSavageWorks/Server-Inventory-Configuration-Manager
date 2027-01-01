@@ -880,3 +880,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [698](rules/691-700.md#rule-698) | An old server that is turned on again after its cutover is red |
 | [699](rules/691-700.md#rule-699) | A busy Windows drive is copied by name, not compared whole |
 | [700](rules/691-700.md#rule-700) | Changing how Windows goes keeps the other drives' copies |
+| [701](rules/701-710.md#rule-701) | An old server on its way out is no failed check |

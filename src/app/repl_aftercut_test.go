@@ -722,3 +722,31 @@ func TestAcTrustSecondTryCounts(t *testing.T) {
 		t.Fatal("a broken account needs a reset")
 	}
 }
+
+// Rule 701: while the old server goes off after its cutover, the checklist
+// waits for the new one instead of showing every check as failed.
+func TestAnOldServerOnItsWayOutIsNoFailure(t *testing.T) {
+	now := time.Now()
+	status := replJobStatus{State: replStateCutDone, Shutdown: &replShutdownPlan{Cutover: now, Due: now.Add(30 * time.Second)}}
+	if !acLeaving(status, now) || acLeaving(status, now.Add(time.Hour)) || acLeaving(replJobStatus{State: replStateCutDone}, now) {
+		t.Fatal("when it is on its way out")
+	}
+	status.Shutdown = &replShutdownPlan{Due: now, StillOn: now}
+	if acLeaving(status, now) {
+		t.Fatal("a server known to stay on is not on its way out")
+	}
+	f := acFacts{Answered: true, Identity: "old", Address: "192.0.2.20", Leaving: true}
+	if rows := acEvaluate(f, []string{"W3SVC"}); len(rows) != 1 || rows[0].Result != "running" || rows[0].Fix != "" {
+		t.Fatal("rows", rows)
+	}
+	f.Identity = "moved"
+	for _, row := range acEvaluate(f, nil) {
+		if row.Result == "running" {
+			t.Fatal("the new server answered", row)
+		}
+	}
+	f.Identity, f.Leaving = "old", false
+	if rows := acEvaluate(f, nil); rows[0].Result != "fail" || rows[0].Fix != "cutover" {
+		t.Fatal("an old server that stays on", rows)
+	}
+}
