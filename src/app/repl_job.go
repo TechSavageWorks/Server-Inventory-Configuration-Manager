@@ -710,6 +710,8 @@ type replJob struct {
 	pending *replJobSpec
 	// interrupted: the agent's previous run ended during this job's round.
 	interrupted bool
+	// cutUndone: that round was a cutover, which is rolled back now.
+	cutUndone bool
 	// restartServices: the agent's previous run ended during a cutover
 	// that had stopped services; they are started again (rollback).
 	restartServices bool
@@ -1056,6 +1058,7 @@ func newReplAgent(dir string, platform replPlatform) (*replAgent, error) {
 					job.restartServices = true
 				}
 				if job.status.State == replStateCutover {
+					job.cutUndone = !job.status.Rehearsing
 					job.status.Message = "The agent restarted during the cutover, so it was rolled back; replication carries on. Cut over again when ready."
 				} else {
 					job.status.Message = "The agent restarted during a round; it runs again now."
@@ -3526,6 +3529,7 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 		}
 		a.mu.Lock()
 		job.status.CutoverAttempt = attempt
+		a.clearAlertsLocked(job, "cutover-undone")
 		// Save the original descriptors and their grant binding together.
 		// The destination only consumes this copy of the protected store.
 		if p := job.boot; p != nil && p.Grant.Rehearsal != "" {

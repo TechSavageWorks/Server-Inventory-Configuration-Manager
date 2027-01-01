@@ -871,3 +871,6 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [689](rules/681-690.md#rule-689) | Files that a stopped copy took off the new server are named |
 | [690](rules/681-690.md#rule-690) | An open question ends when what it asks about has changed |
 | [691](rules/691-700.md#rule-691) | A record that is replaced while it may be read is tried again, and a failure is said |
+| [692](rules/691-700.md#rule-692) | A moved server with the old hardware identity is known by its system disk |
+| [693](rules/691-700.md#rule-693) | A moved server brings its own data disks online |
+| [694](rules/691-700.md#rule-694) | An undone cutover says so, and a test VM asks for its network each time |

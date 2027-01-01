@@ -1068,8 +1068,11 @@ func runReplAgentWith(ctx context.Context, dir string, platform replPlatform, ve
 	}
 	if copied {
 		log(replMovedStart)
-	} else if reason, _ := replCheckPreviousStop(dir, agent.bootDevice, agent.machine); reason != "" {
-		log("The previous run of the agent did not stop cleanly. " + reason)
+	} else {
+		reason, started := replCheckPreviousStop(dir, agent.bootDevice, agent.machine)
+		if reason = replStopReason(reason, started, agent.sourceBootedAt()); reason != "" {
+			log("The previous run of the agent did not stop cleanly. " + reason)
+		}
 		agent.noteUncleanStop(reason)
 	}
 	if err := replMarkRunning(dir, version, agent.bootDevice, agent.machine, agent.bootDisk); err != nil {

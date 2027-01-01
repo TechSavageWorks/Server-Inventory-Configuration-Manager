@@ -6983,11 +6983,14 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('[data-fv-copy="APP01-disk0.vhdx"]').check();await f.page.locator('[data-fv-copy="APP01-disk1.vhdx"]').check();
   assert.equal(await f.page.locator('#fvName').inputValue(),'APP01-TEST');assert.equal(await f.page.locator('#fvGen').inputValue(),'2','a GPT boot disk starts as generation 2');
   assert.equal(await f.page.locator('#fvSwitch').inputValue(),'','a test VM starts disconnected');assert.equal(await f.page.locator('#fvSwitch option').count(),3);
+  await f.page.locator('#fvSwitch').selectOption('LAN');await f.page.locator('#fvVlan').fill('120');await f.page.locator('#fvJoinNetwork').check();
   assert(await f.page.locator('#fvStartButton').isDisabled());await f.page.locator('#fvConfirm').fill('app01-test');assert(await f.page.locator('#fvStartButton').isEnabled());
   await f.page.locator('#fvStartButton').click();await f.page.waitForFunction(()=>document.querySelector('#fvList').textContent.includes('APP01-TEST'));
   const start=f.replCalls.filter(c=>c.action==='failover'&&c.method==='POST')[0].body;
-  assert.deepEqual(start,{action:'start',confirm:'app01-test',request:{mode:'test',name:'APP01-TEST',copies:['APP01-disk0.vhdx','APP01-disk1.vhdx'],generation:2,cpus:6,memoryMB:12288,secureBoot:'windows',tpm:false,switch:'',vlan:0,start:true,adapters:2,networks:[{switch:'',vlan:0},{switch:'',vlan:0}]}});
-  assert((await f.page.locator('#fvList').textContent()).includes('Do not activate the test VM'));assert((await f.page.locator('#fvNext').textContent()).includes('Test running: APP01-TEST'));
+  assert.deepEqual(start,{action:'start',confirm:'app01-test',request:{mode:'test',name:'APP01-TEST',copies:['APP01-disk0.vhdx','APP01-disk1.vhdx'],generation:2,cpus:6,memoryMB:12288,secureBoot:'windows',tpm:false,switch:'LAN',vlan:120,joinNetwork:true,start:true,adapters:2,networks:[{switch:'LAN',vlan:120},{switch:'',vlan:0}]}});
+  // The network was for this VM: the next one asks again (rule 694).
+  assert.equal(await f.page.locator('#fvSwitch').inputValue(),'');assert.equal(await f.page.locator('#fvVlan').inputValue(),'');assert(!(await f.page.locator('#fvJoinNetwork').isChecked()));
+  assert((await f.page.locator('#fvList').textContent()).includes('Do not activate the test VM'));assert((await f.page.locator('#fvNext').textContent()).includes('Test VM: APP01-TEST'));
   assert((await f.page.locator('#fvCopies').textContent()).includes('in use: test failover APP01-TEST'));
   // Rule 153: the list holds no confirmation field; End test opens its own window.
   const end=f.page.locator('[data-fv-end="f1"]');assert(await end.isEnabled());assert.equal(await f.page.locator('#fvList input').count(),0);

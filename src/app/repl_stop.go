@@ -75,6 +75,18 @@ func replCheckPreviousStop(dir, boot, machine string) (string, time.Time) {
 // security software.
 const replEDRHint = "Security software is the usual cause: look in SentinelOne, Microsoft Defender or CrowdStrike for a detection or quarantine of the agent, release it, and add the exclusions in the application's endpoint protection guide (docs/EDR-EXCLUSIONS.md)."
 
+// replRestarted is the reason when the computer itself started again after
+// the agent did: a restart can end the agent before it has stopped, and
+// nothing points at security software then.
+const replRestarted = "This computer restarted or lost power while the agent was busy."
+
+func replStopReason(reason string, started, booted time.Time) string {
+	if reason == "" || started.IsZero() || !booted.After(started) || strings.HasPrefix(reason, "The agent crashed") {
+		return reason
+	}
+	return replRestarted
+}
+
 func replMarkRunning(dir, version, boot, machine, disk string) error {
 	raw, _ := json.Marshal(replRunning{Started: time.Now().UTC(), PID: os.Getpid(), Version: version, Boot: boot, Machine: machine, Disk: disk})
 	return replWriteFileAtomic(filepath.Join(dir, replRunningMarker), raw)
@@ -87,14 +99,29 @@ func replMarkStopped(dir string) {
 // noteUncleanStop records an unclean previous stop: on the agent (shown to
 // the console), in every job that was in a round, with an alert.
 func (a *replAgent) noteUncleanStop(reason string) {
-	if reason == "" {
-		return
-	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	// A cutover that was cut short is undone, also after a clean stop.
+	undone := false
+	for _, job := range a.jobs {
+		if job.cutUndone {
+			undone = true
+			why := reason
+			if why == "" {
+				why = "The agent was stopped during it."
+			}
+			a.alertLocked(job, "warning", "cutover-undone", "The cutover of "+job.spec.Name+" was undone. "+why+" The old server's services are started again and replication carries on. Cut over again when ready.")
+		}
+	}
+	if reason == "" {
+		if undone {
+			a.saveLocked()
+		}
+		return
+	}
 	a.lastStop, a.lastStopAt = reason, a.now().UTC()
 	for _, job := range a.jobs {
-		if !job.interrupted {
+		if !job.interrupted || job.cutUndone {
 			continue
 		}
 		if !job.spec.ReviewOnInterrupt {

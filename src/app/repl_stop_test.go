@@ -319,3 +319,48 @@ func TestReplicationJobSaveOfTheSameDisksAndReceiverKeepsTheRound(t *testing.T) 
 	close(platform.gate)
 	replWaitIdle(t, agent, id)
 }
+
+// Lab, 3.6.170: the old server restarted in the middle of its cutover. The
+// alert blamed security software, and nothing said the cutover was undone.
+func TestACutoverCutShortByARestartSaysItWasUndone(t *testing.T) {
+	old, platform, id := copiedAgent(t, replStateCutover, nil)
+	reason, started := replCheckPreviousStop(old.dir, copiedOldDisk, copiedOldPC)
+	if !strings.Contains(reason, "SentinelOne") {
+		t.Fatalf("reason %q", reason)
+	}
+	if got := replStopReason(reason, started, started.Add(-time.Hour)); got != reason {
+		t.Fatalf("no restart since, but %q", got)
+	}
+	reason = replStopReason(reason, started, started.Add(time.Minute))
+	if reason != replRestarted {
+		t.Fatalf("reason %q", reason)
+	}
+	for _, why := range []string{reason, ""} {
+		a, err := newReplAgent(old.dir, &copiedPlatform{replFakePlatform: platform, boot: copiedOldDisk, machine: copiedOldPC})
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.noteUncleanStop(why)
+		var texts []string
+		for _, x := range a.alerts {
+			if x.Job == id && !x.Cleared && x.Kind != "failing" {
+				texts = append(texts, x.Kind+": "+x.Text)
+			}
+		}
+		if len(texts) != 1 || !strings.HasPrefix(texts[0], "cutover-undone: The cutover of ") || why != "" && !strings.Contains(texts[0], why) || strings.Contains(texts[0], "SentinelOne") {
+			t.Fatalf("alerts %q", texts)
+		}
+		if m := a.jobs[id].status.Message; !strings.Contains(m, "rolled back") {
+			t.Fatalf("message %q", m)
+		}
+		if err := old.saveJobsForTest(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func (a *replAgent) saveJobsForTest() error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.saveLocked()
+}
