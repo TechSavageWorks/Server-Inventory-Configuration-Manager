@@ -48,6 +48,58 @@ type planGroupFile struct {
 	// Past keeps how each plan's one-off task ended, because this computer
 	// remembers only the last run of each tool (rule 512).
 	Past []planPastTask `json:"past,omitempty"`
+	// Disk is the disk image New migration's steps chose for the disk
+	// conversion of the present plan, until it runs (rule 684).
+	Disk *planDiskPick `json:"disk,omitempty"`
+}
+
+// planDiskPick is what was chosen for a disk conversion before it runs.
+type planDiskPick struct {
+	Source   string `json:"source"`
+	Target   string `json:"target,omitempty"`
+	Format   string `json:"format,omitempty"`
+	Verify   bool   `json:"verify"`
+	Platform string `json:"platform,omitempty"`
+}
+
+// clean trims the pick, and gives nil when no file was chosen.
+func (p *planDiskPick) clean() *planDiskPick {
+	if p == nil || strings.TrimSpace(p.Source) == "" {
+		return nil
+	}
+	cut := func(text string, most int) string {
+		text = strings.TrimSpace(text)
+		if len(text) > most {
+			return ""
+		}
+		return text
+	}
+	out := &planDiskPick{Source: cut(p.Source, 2000), Target: cut(p.Target, 2000), Format: cut(p.Format, 20), Verify: p.Verify, Platform: cut(p.Platform, 20)}
+	if out.Source == "" {
+		return nil
+	}
+	return out
+}
+
+// planDiskFile is the file's own name in a Windows or UNC path.
+func planDiskFile(path string) string {
+	return path[strings.LastIndexAny(path, "\\/")+1:]
+}
+
+// PickDisk keeps the choices of New migration for the disk conversion that
+// was just put in a plan. nil forgets an earlier choice.
+func (s *planGroupStore) PickDisk(pick *planDiskPick) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pick = pick.clean()
+	if pick == nil && s.data.Disk == nil {
+		return
+	}
+	s.data.Disk = pick
+	_ = s.saveLocked()
 }
 
 type planGroupStore struct {
@@ -79,6 +131,10 @@ func (s *planGroupStore) Snapshot() planGroupFile {
 		out.Members[k] = v
 	}
 	out.Past = append(out.Past, s.data.Past...)
+	if s.data.Disk != nil {
+		pick := *s.data.Disk
+		out.Disk = &pick
+	}
 	if len(s.data.Since) > 0 {
 		out.Since = map[string]time.Time{}
 		for k, v := range s.data.Since {
@@ -260,7 +316,7 @@ type asPlanGroup struct {
 	Name  string `json:"name"`
 	Kind  string `json:"kind"` // migration or replication
 	Count int    `json:"count"`
-	// Done counts rows cut over; Worst is the state that needs attention
+	// Done counts rows cut over and one-off tasks that finished; Worst is the state that needs attention
 	// first (asStateRank).
 	Done  int    `json:"done"`
 	Worst string `json:"worst,omitempty"`
@@ -327,7 +383,7 @@ func asApplyGroups(rows []asRow, plans []mbPlanView, groups planGroupFile) []asP
 		rows[i].Group, rows[i].GroupName = id, out[at].Name
 		g := &out[at]
 		g.Count++
-		if rows[i].State == asCutOver {
+		if rows[i].State == asCutOver || rows[i].State == asFinished {
 			g.Done++
 		}
 		if g.Worst == "" || asStateRank(rows[i].State) < asStateRank(g.Worst) {
@@ -405,7 +461,16 @@ func asPlannedTaskStubs(rows []asRow, groups planGroupFile) []asRow {
 		if (d.key == "task:sql" && hasSQL) || (d.key == "task:dc" && hasDC) {
 			continue
 		}
+		var pick *planDiskPick
+		if d.key == "task:convert" && groups.Disk != nil {
+			pick = groups.Disk
+			d.name, d.detail = planDiskFile(pick.Source), "Open to check the disk and convert"
+			if pick.Target != "" {
+				d.detail = "To " + pick.Target
+			}
+		}
 		out = append(out, asRow{
+			DiskPick:   pick,
 			Key:        d.key,
 			Kind:       asKindTask,
 			Method:     d.method,

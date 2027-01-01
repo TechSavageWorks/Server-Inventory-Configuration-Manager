@@ -81,7 +81,7 @@ func vmAnnouncedAddresses(list []string, port int, seen string) []string {
 // vmFingerprint is the short form of a thumbprint people compare by eye:
 // the first 16 hexadecimal characters in groups of four.
 func vmFingerprint(thumbprint string) string {
-	t := strings.ToUpper(vmNormalizeThumbprint(thumbprint))
+	t := strings.ReplaceAll(vmNormalizeThumbprint(thumbprint), ":", "")
 	if len(t) < 16 {
 		return ""
 	}

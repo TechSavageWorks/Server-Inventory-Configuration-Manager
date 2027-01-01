@@ -65,6 +65,7 @@ func (a *application) rdyInputFor(agent string, view replJobView, reachable bool
 	var vErr error
 	in.Verification, vErr = a.readiness().verification(agent, view.Spec.ID)
 	in.VerificationError = vErr != nil
+	in.Tests = append(in.Tests, vrRemoteRunning(in.Verification)...)
 	in.Exceptions, in.Approval = a.readiness().For(agent, view.Spec.ID, now)
 	a.rdySwapInput(&in)
 	in.Roles = a.lrInputFor(agent, view)

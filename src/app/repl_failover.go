@@ -278,6 +278,8 @@ var replVMNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._()-]{0,99}$
 
 // replFailoverPlan builds the Hyper-V VM for the copies in folder. For a
 // test, the disks are differencing children made in testFolder.
+const replTestVMNote = "Test failover from replicated copies by Server Inventory and Migration Manager"
+
 func replFailoverPlan(request replFailoverRequest, folder, testFolder string) (*vmHyperVPlan, []string, error) {
 	request.Name = strings.TrimSpace(request.Name)
 	if !replVMNamePattern.MatchString(request.Name) {
@@ -309,7 +311,7 @@ func replFailoverPlan(request replFailoverRequest, folder, testFolder string) (*
 	}
 	plan.Notes = "Started from replicated copies by Server Inventory and Migration Manager (production)."
 	if request.Mode == "test" {
-		plan.Notes = "Test failover from replicated copies by Server Inventory and Migration Manager. Ending the test in the application removes this VM and its test disks."
+		plan.Notes = replTestVMNote + ". Ending the test in the application removes this VM and its test disks."
 	}
 	if request.Generation == 2 {
 		switch request.SecureBoot {
@@ -432,6 +434,83 @@ func replFailoverEndScript(f replFailover, folder string) string {
 		line("if ((Test-Path -LiteralPath %s) -and -not (Get-ChildItem -LiteralPath %s -Recurse -File)) { Remove-Item -LiteralPath %s -Recurse -Force }", vmPSQuote(dir), vmPSQuote(dir), vmPSQuote(dir))
 	}
 	return s.String()
+}
+
+// replNewVMLeft marks an error whose new VM could not be taken away again.
+const replNewVMLeft = "It could not be removed again"
+
+// replFailoverUndoScript runs script, which makes plan's VM, and takes the VM
+// away again when a later step or its start fails (rule 684): it used to stay
+// on the host, off, and blocked the next try. Only the VM object this script
+// made is removed, never one found by name, and in production only while it is
+// off. Removing a VM never deletes its disks. A test also clears an earlier
+// test VM of this application that is off and whose test disks are all gone.
+func replFailoverUndoScript(plan *vmHyperVPlan, script string, test bool) string {
+	var s strings.Builder
+	line := func(format string, args ...interface{}) { fmt.Fprintf(&s, format+"\n", args...) }
+	line("$ErrorActionPreference = 'Stop'")
+	line("Import-Module Hyper-V")
+	line("$vm = $null")
+	if test {
+		line("foreach ($old in @(Hyper-V\\Get-VM -Name %s -ErrorAction SilentlyContinue)) {", vmPSQuote(plan.Name))
+		line("  $oldDisks = @(Hyper-V\\Get-VMHardDiskDrive -VM $old | ForEach-Object { [string]$_.Path })")
+		line("  if ($old.Name -eq %s -and $old.Notes -like '%s*' -and [string]$old.State -eq 'Off' -and $oldDisks.Count -gt 0 -and @($oldDisks | Where-Object { -not $_ -or (Test-Path -LiteralPath $_) }).Count -eq 0) { Hyper-V\\Remove-VM -VM $old -Force }", vmPSQuote(plan.Name), replTestVMNote)
+		line("}")
+	}
+	line("try {")
+	s.WriteString(script)
+	line("")
+	line("} catch {")
+	line("  $undoWhy = [string]$_.Exception.Message")
+	line("  if ($vm) {")
+	line("    try {")
+	line("      $undoVM = Hyper-V\\Get-VM -Id $vm.Id")
+	if test {
+		line("      if ([string]$undoVM.State -ne 'Off') { Hyper-V\\Stop-VM -VM $undoVM -TurnOff -Force }")
+	} else {
+		line("      if ([string]$undoVM.State -ne 'Off') { throw ('it is ' + [string]$undoVM.State) }")
+	}
+	if plan.ClusterRole {
+		line("      Import-Module FailoverClusters")
+		line("      $undoGroup = FailoverClusters\\Get-ClusterGroup -VMId $vm.Id -ErrorAction SilentlyContinue")
+		line("      if ($undoGroup) { $undoGroup | FailoverClusters\\Remove-ClusterGroup -RemoveResources -Force }")
+	}
+	line("      Hyper-V\\Remove-VM -VM $undoVM -Force")
+	line("      $undoWhy = $undoWhy -replace ' The partly created VM .* was left for review; its copied disks were not changed\\.$', ''")
+	line("    } catch { $undoWhy += ' %s (' + [string]$_.Exception.Message + ').' }", replNewVMLeft)
+	line("  }")
+	line("  throw $undoWhy")
+	line("}")
+	return s.String()
+}
+
+// replStartFailedText is what the page says when plan's VM could not be made
+// or started; disksLeft says that a test's disks are still there.
+func replStartFailedText(plan *vmHyperVPlan, reason string, disksLeft bool) string {
+	lines := []string{}
+	for _, l := range strings.Split(strings.ReplaceAll(reason, "\r\n", "\n"), "\n") {
+		// What the script reported before it stopped is for the log.
+		if at := strings.Index(l, vmSizeMade+" "); at >= 0 {
+			l = l[:at]
+		}
+		if l = strings.TrimSpace(l); l != "" {
+			lines = append(lines, l)
+		}
+	}
+	left := " Nothing was left behind, and the copies were not changed."
+	if disksLeft {
+		left = " Its test disks could not all be removed; delete them in the test failovers folder beside the copies. The copies were not changed."
+	}
+	if strings.Contains(reason, replNewVMLeft) {
+		left = " The new VM " + plan.Name + " is still on the host and could not be removed. Remove it in Hyper-V Manager before the next try; that keeps the copies."
+	}
+	if strings.Contains(reason, "already exists; nothing was changed") {
+		return "A Hyper-V VM named " + plan.Name + " already exists on the host. Nothing was changed. Choose another name, or remove that VM first."
+	}
+	if mbStartFailedForMemory(reason) {
+		return plan.Name + " needs " + vmMemText(plan.MemoryBytes>>20) + " of memory, and the host does not have that much free." + left + " Free memory on the host or choose less for this VM, then try again."
+	}
+	return "The VM could not be started: " + strings.TrimSuffix(strings.Join(lines, " "), ".") + "." + left
 }
 
 // replFailoverStore keeps the started VMs in one JSON file.

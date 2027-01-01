@@ -53,6 +53,10 @@ type smRuntime struct {
 	restored asMoveRestore
 	// restoredBefore is the restore of an earlier copy of the same move.
 	restoredBefore asMoveRestore
+	// wanted is the new server New migration's steps named before anything
+	// was read; wantedHere is this computer, chosen there (rule 684).
+	wanted     string
+	wantedHere bool
 }
 
 // smStateResponse is the live move part of the state the page reads. It
@@ -78,6 +82,8 @@ type smStateResponse struct {
 	Discovery    *smDiscovery  `json:"discovery"`
 	DiscoveredAt string        `json:"discoveredAt"`
 	Selection    *smSelection  `json:"selection"`
+	Wanted       string        `json:"wanted,omitempty"`
+	WantedHere   bool          `json:"wantedHere,omitempty"`
 }
 
 // smRestoreTarget is a restore that runs inside another server.
@@ -124,6 +130,7 @@ func (a *application) serverMoveSnapshotLocked() smStateResponse {
 		PackageName: m.packageName, PackagePath: m.packagePath, ReadAt: readAt, Read: m.read, Sites: sites,
 		StoppedSites: append([]string{}, m.stoppedSites...), Logs: append([]logEntry{}, m.logs...),
 		Discovery: m.discovery, DiscoveredAt: discoveredAt, Selection: m.selection,
+		Wanted: m.wanted, WantedHere: m.wantedHere,
 	}
 }
 
@@ -226,6 +233,8 @@ func (a *application) handleServerMoveRead(response http.ResponseWriter, request
 		KeepAccounts bool   `json:"keepAccounts"`
 		IncludeFiles bool   `json:"includeFiles"`
 		LimitGB      int    `json:"limitGB"`
+		// HereChosen is the person's own choice of this computer on the page.
+		HereChosen bool `json:"hereChosen"`
 		// Selection is what the operator picked from Discover (rule 76).
 		Selection *smSelection `json:"selection"`
 	}
@@ -260,6 +269,12 @@ func (a *application) handleServerMoveRead(response http.ResponseWriter, request
 	}
 	a.mu.Lock()
 	if refusal := a.serverMoveRefusalLocked(); refusal != "" {
+		a.mu.Unlock()
+		a.endCriticalOperation()
+		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": refusal})
+		return
+	}
+	if refusal := smHereRefusal(a.serverMove.old, a.serverMove.wanted, old, a.computerName, input.NewIsHere, input.HereChosen); refusal != "" {
 		a.mu.Unlock()
 		a.endCriticalOperation()
 		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": refusal})
@@ -832,6 +847,10 @@ func (a *application) handleServerMoveDiscover(response http.ResponseWriter, req
 		OldUser      string `json:"oldUser"`
 		OldPassword  string `json:"oldPassword"`
 		KeepAccounts bool   `json:"keepAccounts"`
+		// New comes from New migration. NewChosen says that its Where step is
+		// done, so an empty New is this computer.
+		New       string `json:"new"`
+		NewChosen bool   `json:"newChosen"`
 	}
 	if err := json.NewDecoder(io.LimitReader(request.Body, 64*1024)).Decode(&input); err != nil {
 		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": "The request was invalid."})
@@ -846,6 +865,17 @@ func (a *application) handleServerMoveDiscover(response http.ResponseWriter, req
 	if smSameServer(old, a.computerName) {
 		writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": "The old server cannot be this computer."})
 		return
+	}
+	wanted := ""
+	if strings.TrimSpace(input.New) != "" {
+		if wanted, err = smCleanServer(input.New, "new"); err != nil {
+			writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		if smSameServer(old, wanted) {
+			writeJSON(response, http.StatusBadRequest, map[string]any{"ok": false, "error": "The old and new server must be different servers."})
+			return
+		}
 	}
 	if !a.beginCriticalOperation() {
 		writeJSON(response, http.StatusConflict, map[string]any{"ok": false, "error": "An update is being installed."})
@@ -882,6 +912,9 @@ func (a *application) handleServerMoveDiscover(response http.ResponseWriter, req
 		if !a.restoreBusyLocked() && a.restore.remote != nil {
 			a.restore = restoreRuntime{}
 		}
+	}
+	if wanted != "" || input.NewChosen {
+		a.serverMove.wanted, a.serverMove.wantedHere = wanted, wanted == ""
 	}
 	previous := a.serverMove
 	a.mu.Unlock()

@@ -204,6 +204,10 @@ func mbTestScriptsForParsing(t *testing.T) map[string]string {
 	test := &mbTest{Name: "APP'01-TEST", Folder: `D:\c`, Copies: []string{"disk1.vhdx"}, Children: []string{`D:\c\Test cutovers\APP'01-TEST\test-0-disk1.vhdx`}}
 	scripts["end-noid"] = mbEndTestScript(test)
 	scripts["find-noid"] = mbFindTestScript(test, mbTestRoot(nil, test))
+	scripts["undo-test"] = replFailoverUndoScript(plan, scripts["start-local"], true)
+	made := *plan
+	made.ClusterRole = true
+	scripts["undo-production"] = replFailoverUndoScript(&made, replFailoverScript(&made, `D:\c`, []string{"disk1.vhdx"}, nil), false)
 	test.VMID = "66666666-2222-3333-4444-555555555555"
 	scripts["end-id"] = mbEndTestScript(test)
 	scripts["find-id"] = mbFindTestScript(test, mbTestRoot(nil, test))

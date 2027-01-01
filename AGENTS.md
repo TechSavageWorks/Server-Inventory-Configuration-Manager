@@ -4,7 +4,7 @@ Read this file and `DEVELOPMENT_HANDOFF.md` before making changes, then [`docs/R
 
 ## Where the full rules are
 
-This file is the short version, kept small enough for every agent to load whole. The full text of every numbered rule (1 to 685; 684 is reserved for 3.6.169) lives in [`docs/agents/`](docs/agents/README.md), word for word and under the same numbers, so "rule N" in commits, code comments, pull requests and notes still means that rule.
+This file is the short version, kept small enough for every agent to load whole. The full text of every numbered rule (1 to 685) lives in [`docs/agents/`](docs/agents/README.md), word for word and under the same numbers, so "rule N" in commits, code comments, pull requests and notes still means that rule.
 
 - **Find rule N:** [the rule index](docs/agents/README.md) lists every rule with its title and link. The rules sit ten to a file in `docs/agents/rules/` (rule 57 is in `051-060.md`, anchor `#rule-57`). A few numbers were used twice; the second is `#rule-N-2`.
 - **Before you change a feature, read its rules.** Search `docs/agents/rules/` for the feature, file or function you are touching (for example `grep -rn "repl_job.go" docs/agents/rules`) and read every rule it names. Those rules hold the owner's decisions, field incidents and required tests.

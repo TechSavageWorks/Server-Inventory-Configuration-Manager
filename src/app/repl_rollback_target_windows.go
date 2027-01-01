@@ -138,12 +138,7 @@ func (a *application) lcNeverStarted(job string) bool {
 		return true
 	}
 	// Never prepared at all.
-	for _, s := range v.Steps {
-		if s.ID == "prepare" {
-			return s.State == "pending" && !a.lcPreparedFor(job)
-		}
-	}
-	return false
+	return lcPrepareWaits(v) && !a.lcPreparedFor(job)
 }
 
 // lcKeepNeverRan keeps that on the records of what was prepared, so the next
