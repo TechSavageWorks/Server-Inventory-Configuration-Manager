@@ -35,6 +35,11 @@ func TestAFailedDriveNamesTheMissingFiles(t *testing.T) {
 	if !strings.Contains(d.TipAt(mid(d.halves[0])), names) {
 		t.Errorf("Replicate servers: %v", d.halves)
 	}
+	// Its last copy is the last good one (live 3.6.180).
+	p.LastPass, p.LastOK = "2027-01-01T11:50:00Z", "2027-01-01T10:00:00Z"
+	if got, want := PairItem(p, "", &VSPlan{}, "BIRCH", now).Last, "Last copy "+FmtWhen(p.LastOK, now, false); got != want {
+		t.Errorf("%q, want %q", got, want)
+	}
 	it.Half = ""
 	if _, _, text := PairDiag(it, "BIRCH"); text != p.Error {
 		t.Errorf("nothing missing: %q", text)

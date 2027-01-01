@@ -1104,8 +1104,13 @@ func PairItem(p VSPair, agentErr string, pl *VSPlan, dest string, now time.Time)
 	}
 	it.Where = "Goes to " + d
 	it.Last = "Not copied yet"
-	if rpTime(p.LastPass) != "" {
-		it.Last = "Last copy " + FmtWhen(p.LastPass, now, false)
+	// A failed drive shows its last good copy (rule 704).
+	last := p.LastPass
+	if p.State == "failed" && rpTime(p.LastOK) != "" {
+		last = p.LastOK
+	}
+	if rpTime(last) != "" {
+		it.Last = "Last copy " + FmtWhen(last, now, false)
 		if p.LastFinal {
 			it.Last += " (final)"
 		}

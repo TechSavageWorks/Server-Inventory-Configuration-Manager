@@ -97,8 +97,7 @@ func TestNotEnoughSpaceAdvice(t *testing.T) {
 	}
 }
 
-// A fix button in a row is whole: the words beside it give way, but never
-// all of them (rule 702, before it fault 312).
+// A fix button in a row is whole: the words beside it give way (rule 702, before it fault 312).
 func TestARowsFixButtonIsWhole(t *testing.T) {
 	r := JobRow{Kind: "plan", State: "failed", Name: "APP01", PlanHint: "Server is off", PlanTone: "bad"}
 	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), ui.VBox(0))
@@ -108,7 +107,7 @@ func TestARowsFixButtonIsWhole(t *testing.T) {
 	const fix = "Finish the cutover"
 	r.PlanHint = "The old server is on again since its cutover"
 	at, shown := paintNow(&u.Ctx, c, r, cell, fix)
-	if !shown || at.Right() > cell.Right() || at.W < fixW(&u.Ctx, fix)-0.5 || at.X < cell.X+48 || !strings.Contains(c.String(), "The old") {
+	if !shown || at.Right() > cell.Right() || at.W < fixW(&u.Ctx, fix)-0.5 || !strings.Contains(c.String(), "The old") {
 		t.Error(at, shown, fixW(&u.Ctx, fix))
 	}
 }

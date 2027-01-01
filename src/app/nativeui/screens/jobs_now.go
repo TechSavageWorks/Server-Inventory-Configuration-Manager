@@ -594,7 +594,7 @@ func paintNow(x *ui.Ctx, c ui.Canvas, r JobRow, cell ui.Rect, fix string) (ui.Re
 		withFix := fix != "" && (n.Tone == "bad" || n.Tone == "warn")
 		if withFix {
 			// The button is whole: the words give way for it (rule 702).
-			room = math.Min(room, math.Max(48, room-8-fixW(x, fix)))
+			room = math.Min(room, math.Max(0, room-8-fixW(x, fix)))
 		}
 		s := ui.TextFits(c, f, n.Hint, math.Max(0, room))
 		ui.TextCentered(c, f, t.Themed(col, ui.TwinText), xx, cell, s)
