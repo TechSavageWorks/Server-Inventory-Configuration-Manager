@@ -13786,6 +13786,10 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   // A failed pass: the card itself names what is missing (rule 696).
   Object.assign(pl.pairs[0],{state:'failed',error:'3 file(s) not copied, for example D:\\a.bin.',failed:3,failedDetails:['a','b','c'].map(n=>({path:'D:\\'+n+'.bin',code:'59',reason:'An unexpected network error occurred.'})),half:{at:now,gone:['a.bin','b.bin','c.bin']}});f.repl.serial++;
   await f.page.waitForFunction(()=>/Failed[\s\S]*3 files missing/.test(document.querySelector('#rpPane [data-drive-key="file:D"]')?.innerText||''),null,{timeout:12000});
+  assert.match(await f.page.locator('#rpPane [data-drive-key="file:D"] .rp-card-amount').getAttribute('title'),/a\.bin, b\.bin, c\.bin/);
+  await f.page.locator('#rpPane #rpCardsGrid [data-drive-key="file:D"]').click();await f.page.waitForSelector('#rpDriveDrawer[open]');
+  assert.match(await f.page.locator('#rpDriveDrawer').innerText(),/not copied[\s\S]*took 3 files off the new server: a\.bin, b\.bin, c\.bin/i);
+  await f.page.locator('#rpDriveClose').click();
   Object.assign(pl.pairs[0],{state:'done'});['error','failed','failedDetails'].forEach(k=>delete pl.pairs[0][k]);
   delete pl.pairs[0].half;f.repl.serial++;
   await f.page.waitForFunction(()=>document.querySelector('#rpPane [data-drive-key="file:D"] .rp-card-badge')?.textContent==='In sync',null,{timeout:12000});

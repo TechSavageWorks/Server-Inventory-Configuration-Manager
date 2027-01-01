@@ -208,6 +208,10 @@ type vsFinalRun struct {
 	// (rule 296): the last position read by a journal copy, or the one read
 	// before a full walk began. Nothing changed after it may be on the copy.
 	Through *vsCursor `json:"through,omitempty"`
+	// quiet is an ordinary pass that uses the final copy's plan (rule 699):
+	// the drive's card shows no final copy, and files in use go to the
+	// pass's own shadow copy.
+	quiet bool
 }
 
 // vsFinalEligible says whether a drive's final copy may come from the

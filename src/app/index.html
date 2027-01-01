@@ -28815,7 +28815,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var met=el('div','rp-card-metrics');
     if(item.kind==='file'&&opts.liveAttr){met.setAttribute('data-vs-live',item.letter);}
     var prim=el('div','rp-card-primary');
-    prim.appendChild(el('span','rp-card-amount',item.amountText||item.metricText||''));
+    var amount=el('span','rp-card-amount',item.amountText||item.metricText||'');if(item.half){amount.title=item.half;}prim.appendChild(amount);
     if(item.rateText){prim.appendChild(el('span','rp-card-rate'+(item.rateMuted?' is-muted':''),item.rateText));}
     met.appendChild(prim);
     if(item.etaText||item.ctxText){
@@ -28919,13 +28919,13 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
           return {
             tone:'danger',
             title:formatCount(n)+' file'+(n===1?'':'s')+' not copied'+(ek.hasDenied?' (access denied)':''),
-            text:p.error||('One or more files on '+srv+' could not be copied because of errors other than open-file locks. Review the files and error detail below before cutting over.')
+            text:(p.error||('One or more files on '+srv+' could not be copied because of errors other than open-file locks. Review the files and error detail below before cutting over.'))+(item.half?' '+item.half:'')
           };
         }
         return {
           tone:'danger',
           title:p.error?'Drive copy failed':'Drive copy needs attention',
-          text:p.error||p.note||'Review the error detail below and retry the shadow copy once the connection issue is cleared.'
+          text:(p.error||p.note||'Review the error detail below and retry the shadow copy once the connection issue is cleared.')+(item.half?' '+item.half:'')
         };
       }
       if(n>0){
@@ -28933,7 +28933,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
           return {
             tone:'danger',
             title:formatCount(n)+' file'+(n===1?'':'s')+' not copied'+(ek.allDenied?' (access denied, error 5)':''),
-            text:ek.allDenied?('The account copying from '+srv+' does not have permission to read '+(n===1?'this file':'these files')+'. Check permissions on '+srv+' or retry the shadow copy.'):(p.error||p.note||'Review the files listed below before cutting over.')
+            text:(ek.allDenied?('The account copying from '+srv+' does not have permission to read '+(n===1?'this file':'these files')+'. Check permissions on '+srv+' or retry the shadow copy.'):(p.error||p.note||'Review the files listed below before cutting over.'))+(item.half?' '+item.half:'')
           };
         }
         return {
