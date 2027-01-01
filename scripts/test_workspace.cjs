@@ -16594,6 +16594,13 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await f.page.waitForFunction(()=>/Paused/.test((document.querySelector('#rpPane #rpCardsGrid .rp-card')||{}).textContent||''));
   const paneText=await f.page.locator('#rpPane').textContent();assert(!/needs attention|Waiting for retry|Failed/.test(paneText),paneText);
   assert.equal(await f.page.locator('#rpAgents tr[data-rp-row="ag1|j1"] [data-rp-goto-cutover]').count(),0);
+  // The drive's side panel says why: a VM runs from the copy, or the copy of a paused job keeps its place.
+  await f.page.locator('#rpPane #rpCardsGrid .rp-card').first().click();await f.page.waitForFunction(()=>/A VM runs from this copy/.test(document.querySelector('#rpDriveDrawer').textContent));
+  await f.page.locator('#rpDriveClose').click();
+  Object.assign(j1.status,{state:'paused',message:'Paused.',disks:[{source:'0',target:'APP01-disk0.vhdx',size:107374182400,chunks:100,done:40,read:42949672960,transfer:{planned:107374182400,remaining:64424509440,confirmed:42949672960,checkpoint:42949672960}}]});f.repl.serial++;
+  await f.page.waitForFunction(()=>!/test failover/.test(document.querySelector('#rpPane').textContent)&&/Paused/.test((document.querySelector('#rpPane #rpCardsGrid .rp-card')||{}).textContent||''));
+  await f.page.locator('#rpPane #rpCardsGrid .rp-card').first().click();await f.page.waitForFunction(()=>/keeps its place/.test(document.querySelector('#rpDriveDrawer').textContent));
+  assert(!/A VM runs from this copy/.test(await f.page.locator('#rpDriveDrawer').textContent()));
  }finally{await f.close();}});
  await check('Admin console multi-target network visualizer, clean bottom header verbiage, and right-hand Job details cards',async()=>{const f=await fixture(browser);try{
   const GiB=1073741824,now=new Date().toISOString();
