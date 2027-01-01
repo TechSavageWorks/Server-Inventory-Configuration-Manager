@@ -481,7 +481,11 @@ func (r *Replicate) lcPost(agent, job string, body map[string]any, done func(err
 		var out map[string]any
 		err := r.api.Post(ctx, path, body, &out)
 		r.onUI(func() {
-			if err != nil {
+			// The page says it in a notice: the details may be scrolled away
+			// from their own line, and a press would seem to do nothing.
+			if err != nil && r.ctx != nil && r.ctx.UI.Notice != nil {
+				r.ctx.UI.Notice(err.Error(), true)
+			} else if err != nil {
 				r.setNote(err.Error(), true)
 			}
 			if done != nil {
