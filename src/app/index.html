@@ -25651,6 +25651,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   }
   // Rule 686: a server that should have gone off after its cutover and did not. Only its own agent says so, so nothing is shown once it stops answering.
   function rpStillOn(a,j){var st=(j&&j.status)||{},live=(a&&a.live)||{};return !!(live.reachable&&st.state==='cut-over'&&st.shutdown&&rpTime(st.shutdown.stillOn)&&!rpRollbackUntold(a.id,j));}
+  // It stayed on, or it went off and was turned on again (rule 698).
+  function rpStillOnText(j){return rpTime(j.status.shutdown.back)?'Old server is on again':'Old server is still on';}
   function rpOffButton(key,name){var b=rpButton('Shut it down\u2026','data-rp-offnow',key);b.setAttribute('data-rp-offname',name||'');b.setAttribute('aria-haspopup','dialog');b.title='Asks first, then shuts the old server down.';return b;}
   document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('[data-rp-offnow]');if(!b||b.disabled){return;}e.stopPropagation();
     var p=b.getAttribute('data-rp-offnow').split('|'),name=b.getAttribute('data-rp-offname')||'the old server';
@@ -26040,7 +26042,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function rpJobAdvice(a,j){var st=j.status||{},b=rpJobBucket(j),live=a.live||{},fs=rpFilesSummary(j),ds=fs||rpHybridDriveSummary(j);
     if(st.native){return 'Open Native copy status to check the provider before resuming this job.';}
     if(st.state!=='cut-over'&&st.state!=='cutting-over'&&rpCutMissed(j)){return rpCutMissed(j);}
-    if(rpStillOn(a,j)){return 'The old server is still on after its cutover. Shut it down, or roll the move back.';}
+    if(rpStillOn(a,j)){return (rpTime(j.status.shutdown.back)?'The old server was turned on again after its cutover.':'The old server is still on after its cutover.')+' Shut it down, or roll the move back.';}
     if(rpCutAsked(j)){return 'Everything is compared while the server works. Its services stop after that, and the cutover starts by itself.';}
     if(st.state==='paused'&&rpCutAt(j)){return 'Paused. The cutover on '+rpWhen(rpCutAt(j))+' resumes it and copies what changed first.';}
     if(fs){
@@ -26399,7 +26401,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
           var stateCell=el('td','dp-state');var cell=el('div','dp-cell');cell.appendChild(rpJobTrack(j,stale));stateCell.appendChild(cell);tr.appendChild(stateCell);
           var advice=rpJobAdvice(a,j);if(advice){stateCell.title=advice;}
           var untold=rpRollbackUntold(a.id,j);if(untold){var uh=el('span','dp-hint warn','Rollback not finished');uh.setAttribute('data-rp-untold',key);cell.appendChild(uh);var ub=rpUntoldButton(key);ub.classList.add('dp-fix');cell.appendChild(ub);}
-          var stillOn=rpStillOn(a,j);if(stillOn){var soh=el('span','dp-hint bad','Old server is still on');soh.setAttribute('data-rp-stillon',key);soh.title=st.message||'';cell.appendChild(soh);var sob=rpOffButton(key,a.name||a.address);sob.classList.add('dp-fix');cell.appendChild(sob);}
+          var stillOn=rpStillOn(a,j);if(stillOn){var soh=el('span','dp-hint bad',rpStillOnText(j));soh.setAttribute('data-rp-stillon',key);soh.title=st.message||'';cell.appendChild(soh);var sob=rpOffButton(key,a.name||a.address);sob.classList.add('dp-fix');cell.appendChild(sob);}
           var ended=untold||stillOn?null:rpCopiesEnded(a.id,j);if(ended){var eh=el('span','dp-hint warn','Drive copies stopped');eh.setAttribute('data-rp-ended',key);eh.title=rpEndedWhy(j);cell.appendChild(eh);var eOld=rpCopiesOldTarget(a.id,j),eb=rpButton(eOld?'Update target':'Start drive copies','data-rp-startcopies',key);if(eOld){eb.title='The Target Service on '+(eOld.name||eOld.address)+' needs updating before it can start drive copies again.';}eb.classList.add('dp-fix');cell.appendChild(eb);}
           var needPass=ended||untold?'':rpPasswordNeeded(a.id,j);if(needPass){var ph=el('span','dp-hint warn','Password needed');ph.setAttribute('data-rp-pass',key);ph.title='The drive copies need the password of '+needPass+' again. Open the job and type it.';cell.appendChild(ph);}
           var old=ended||needPass||untold?null:rpTargetOlder(a.id,j);if(old){var ob=rpButton('Update target','data-rp-target-update',old.id);ob.classList.add('dp-fix');rpTargetUpdateFace(ob,old);cell.appendChild(ob);}
@@ -29611,7 +29613,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var j=rpJob(rpDetail.agent,rpDetail.id),spec=(j&&j.spec)||{},jst=(j&&j.status)||{},hasBlock=vmArr(spec.disks).length>0;
     var v=rmViewOf(rpDetail.agent,rpDetail.id)||{},st=v.status||{},s=v.settings||{};
     var done=jst.state==='cut-over',busy=jst.state==='cutting-over',again=/^(failedover|back|failfailed)$/.test(st.state||'');
-    var bg=v.background||{},rmApplicable=!!j&&(hasBlock||bg.available||bg.owned)&&(!done||again||st.state==='failing'||bg.owned);
+    var bg=v.background||{},rmApplicable=!!j&&(hasBlock||!!spec.filesOnly||bg.available||bg.owned)&&(!done||again||st.state==='failing'||bg.owned);
     var sec=byId('rmSection');if(sec){sec.classList.toggle('hidden',!rmApplicable);}
     var sum=byId('rmSummary');sum.textContent=v.summary||'Not watched.';
     if(bg.owned&&bg.record){
@@ -29637,6 +29639,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     byId('rmDownText').textContent=off?'':(beat&&missed?'Alert after about '+rmDur(beat*missed)+' without an answer.':'');
   }
   function rmDur(sec){return sec<120?sec+' seconds':(sec<7200?Math.round(sec/60)+' minutes':Math.round(sec/3600)+' hours');}
+  // A copy can start as the server: from disks, or from every drive's files (rule 697).
+  function rmStarts(j){return !!j&&(vmArr(j.spec.disks).length>0||!!j.spec.filesOnly);}
   function rmOpenForm(){
     if(!rpDetail){return;}
     var j=rpJob(rpDetail.agent,rpDetail.id),v=rmViewOf(rpDetail.agent,rpDetail.id)||{},s=v.settings||{};
@@ -29644,14 +29648,14 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var bg=v.background||{},mode=byId('rmMode'),record=bg.record||{};
     rmEditing={agent:rpDetail.agent,job:rpDetail.id,background:bg,kind:v.kind};
     Array.prototype.forEach.call(mode.options,function(opt){
-      opt.disabled=opt.value==='service'?!bg.available:opt.value==='auto'||(bg.owned&&opt.value!=='off')||(!vmArr(j&&j.spec.disks).length&&opt.value==='oneclick');
+      opt.disabled=opt.value==='service'?!bg.available:opt.value==='auto'||(bg.owned&&opt.value!=='off')||(!rmStarts(j)&&opt.value==='oneclick');
       if(opt.value==='auto'){opt.hidden=s.mode!=='auto';}
     });
     var history=byId('rmHistoryList');history.textContent='';
     vmArr(record.history).slice().reverse().forEach(function(n){history.appendChild(el('li','',rpWhen(n.at)+' · '+n.text));});
     byId('rmHistory').classList.toggle('hidden',!history.childNodes.length);
     byId('rmHistory').open=false;
-    mode.value=bg.owned?'service':!vmArr(j&&j.spec.disks).length&&s.mode==='oneclick'?'alert':(s.mode||'oneclick');byId('rmBeat').value=s.beatSeconds||30;byId('rmMissed').value=s.missed||10;byId('rmWitness').value=s.witness||'';
+    mode.value=bg.owned?'service':!rmStarts(j)&&s.mode==='oneclick'?'alert':(s.mode||'oneclick');byId('rmBeat').value=s.beatSeconds||30;byId('rmMissed').value=s.missed||10;byId('rmWitness').value=s.witness||'';
     byId('rmVMName').value=s.vmName||((j&&j.spec.name)||'');byId('rmSwitch').value=s.switch||'';byId('rmVLAN').value=s.vlan||0;byId('rmStart').checked=!s.noStart;byId('rmCluster').checked=!!s.cluster;byId('rmRestart').checked=!!s.restart;
     byId('rmHvBox').classList.toggle('hidden',v.kind!=='hyperv');byId('rmHereBox').classList.toggle('hidden',v.kind!=='here');
     byId('rmKindText').textContent=bg.owned?(bg.reason||'The Target Service owns these checks.'):v.kindWhy||'';vmSetStatus('rmFormStatus','',false);rmSync();actShow(byId('rmForm'),true);
@@ -37320,7 +37324,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(r.cutoverBlocked){return {text:'Cutover overdue',tone:'warn'};}
     if(r.cutoverMissed){return {text:/^The cutover of .* stopped before /.test(r.cutoverMissed)?'Cutover stopped':/ started and then stopped: /.test(r.cutoverMissed)?'Scheduled cutover stopped':'Scheduled cutover not started',title:r.cutoverMissed,tone:'warn'};}
     if(r.check){return {text:r.check,title:r.reason||'',tone:'warn'};}
-    if(r.stillOn){return {text:'Old server is still on',title:r.reason||'',tone:'bad'};}
+    if(r.stillOn){return {text:r.backOn?'Old server is on again':'Old server is still on',title:r.reason||'',tone:'bad'};}
     if(r.restartReady){return {text:'Restart target to finish',title:r.reason||'',tone:'warn'};}
     if(r.copiesEnded){return {text:'Drive copies stopped',title:r.reason||'',tone:'warn'};}
     if(r.passwordFor){return {text:'Password needed',title:r.reason||'',tone:'warn'};}

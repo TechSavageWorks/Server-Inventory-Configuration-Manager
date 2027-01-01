@@ -221,10 +221,44 @@ func rmJobReady(job replJobView) string {
 	case replStateCutover:
 		return "The job is cutting over now."
 	}
-	if job.Status.InitialCopyAt.IsZero() && job.Status.RecoveryPoint.IsZero() {
+	// A job that copies every drive as files sends no disk copy: its drives
+	// answer in rmFilesPoint.
+	if !job.Spec.FilesOnly && job.Status.InitialCopyAt.IsZero() && job.Status.RecoveryPoint.IsZero() {
 		return "The first copy has not finished yet, so there is nothing to fail over to."
 	}
 	return ""
+}
+
+// rmFilesPoint says from when this computer can start as the old server of a
+// job that copies every drive as files, or why it can't (rule 697). The
+// drives were copied one after another, so the oldest finished copy counts.
+func rmFilesPoint(job replJobView, plan *vsPlan) (time.Time, string) {
+	var at time.Time
+	if plan == nil || plan.Job != job.Spec.ID {
+		return at, "This computer has no drives of this job, so it can't start as the old server."
+	}
+	// JobUnavailable is no reason: a dead server's job can't be asked.
+	if plan.Native != nil {
+		return at, nativeHeld
+	}
+	if p := vsSystemPair(plan); !vsFilesSystem(plan) || p == nil || strings.TrimSpace(p.Dest) == "" {
+		return at, "The old server's Windows drive is not copied by this job, so there is nothing to start. Its files are on this computer's drives: share the folders again from here, or add the Windows drive to the job when the old server answers again."
+	}
+	var missing []string
+	for _, p := range plan.Pairs {
+		if strings.TrimSpace(p.Dest) == "" {
+			continue
+		}
+		if p.LastOK.IsZero() {
+			missing = append(missing, strings.ToUpper(p.Letter)+":")
+		} else if at.IsZero() || p.LastOK.Before(at) {
+			at = p.LastOK
+		}
+	}
+	if len(missing) > 0 {
+		return time.Time{}, strings.Join(missing, ", ") + " never finished a whole copy, so the server can't start from it."
+	}
+	return at, ""
 }
 
 // rmStep moves one job's state on after a beat and says what to do.

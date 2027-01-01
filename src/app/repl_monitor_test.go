@@ -233,3 +233,43 @@ func TestAllServersRowShowsFailoverMonitoring(t *testing.T) {
 		t.Fatalf("row %+v", row)
 	}
 }
+
+// A job that copies every drive as files starts from its drives, never from a
+// disk copy it doesn't have (rule 697).
+func TestAFilesOnlyJobFailsOverFromItsDrives(t *testing.T) {
+	now := time.Date(2027, 1, 1, 18, 0, 0, 0, time.UTC)
+	job := replJobView{Spec: replJobSpec{ID: "j1", FilesOnly: true}, Status: replJobStatus{State: replStateIdle}}
+	plan := func() *vsPlan {
+		return &vsPlan{Job: "j1", SystemMethod: "files", Pairs: []vsPair{
+			{Letter: "C", Dest: `C:\Moved server\C`, System: true, LastOK: now.Add(-time.Minute)},
+			{Letter: "D", Dest: `D:\`, LastOK: now.Add(-time.Hour)},
+			{Letter: "E"},
+		}}
+	}
+	if why := rmJobReady(job); why != "" {
+		t.Fatal(why)
+	}
+	p := plan()
+	p.JobUnavailable = true // the old server is gone
+	if at, why := rmFilesPoint(job, p); why != "" || !at.Equal(now.Add(-time.Hour)) {
+		t.Fatal(at, why)
+	}
+	for name, c := range map[string]struct {
+		change func(*vsPlan) *vsPlan
+		say    string
+	}{
+		"no plan here":     {func(*vsPlan) *vsPlan { return nil }, "no drives of this job"},
+		"another job":      {func(p *vsPlan) *vsPlan { p.Job = "j2"; return p }, "no drives of this job"},
+		"no Windows drive": {func(p *vsPlan) *vsPlan { p.Pairs[0].Dest = ""; return p }, "Windows drive is not copied"},
+		"Windows as disk":  {func(p *vsPlan) *vsPlan { p.SystemMethod = "vhdx"; return p }, "Windows drive is not copied"},
+		"never whole":      {func(p *vsPlan) *vsPlan { p.Pairs[1].LastOK = time.Time{}; return p }, "D: never finished"},
+	} {
+		if at, why := rmFilesPoint(job, c.change(plan())); !strings.Contains(why, c.say) || !at.IsZero() {
+			t.Fatalf("%s: %v %q", name, at, why)
+		}
+	}
+	job.Spec.FilesOnly = false
+	if rmJobReady(job) == "" {
+		t.Fatal("a job with disks needs its first copy")
+	}
+}
