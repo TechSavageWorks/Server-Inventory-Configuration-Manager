@@ -28589,7 +28589,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     }
     return {
       key:driveItemKey('disk',d.source),kind:'disk',source:String(d.source),raw:d,
-      name:String(d.source),how:'Block copy',where:where,inspectorSub:inspectorSub,pct:dp,
+      held:held,name:String(d.source),how:'Block copy',where:where,inspectorSub:inspectorSub,pct:dp,
       amountText:amountText,rateText:rateText,rateMuted:rateMuted,etaText:etaText,ctxText:ctxText,ctxTitle:ctxTitle,
       metricText:metricText,lastText:lastText,liveInfo:liveInfo,
       badgeText:badgeText,badgeTone:badgeTone,cueText:cueText,cueCls:cueCls,
@@ -28944,7 +28944,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(item.badgeTone==='active'){
       return {tone:'',title:'Copying disk '+d.source,text:item.amountText?(item.amountText+(item.rateText&&!item.rateMuted?' at '+item.rateText:'')+'.'):'Reading and sending changed disk blocks.'};
     }
-    if(item.badgeText==='Paused'){return {tone:'',title:'Disk '+d.source+' is paused',text:'A VM runs from this copy, so nothing is written into it. It goes on by itself when that ends.'};}
+    if(item.badgeText==='Paused'){return {tone:'',title:'Disk '+d.source+' is paused',text:item.held?'A VM runs from this copy, so nothing is written into it. It goes on by itself when that ends.':'The copy stopped part way and keeps its place. It goes on from there with the next round.'};}
     if(item.badgeTone==='good'){
       return {tone:'good',title:'Disk '+d.source+' is healthy and up to date',text:'All replicated blocks are current as of the latest recovery point.'};
     }

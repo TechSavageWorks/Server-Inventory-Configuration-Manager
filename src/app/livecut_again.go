@@ -102,6 +102,13 @@ func lcSameStart(prepared, now time.Time, up time.Duration) bool {
 	return !prepared.IsZero() && up > 0 && !prepared.After(now) && now.Add(-up).Add(2*time.Minute).Before(prepared)
 }
 
+// lcArmedStill says whether a next start that was set again at armed has not
+// been used: no restart was asked for, and this process set it (here) or
+// Windows runs since before it.
+func lcArmedStill(armed, restart time.Time, here bool, now time.Time, up time.Duration) bool {
+	return restart.IsZero() && !armed.IsZero() && (here || lcSameStart(armed, now, up))
+}
+
 // lcOnAgainText is why a cutover stops when a server that had been confirmed
 // off answers again and its agent does not say since when it runs.
 func lcOnAgainText(answering string) string {

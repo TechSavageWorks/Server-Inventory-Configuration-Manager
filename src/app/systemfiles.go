@@ -26,6 +26,8 @@ type sfRecord struct {
 	// Disarmed: its cutover was stopped, so the next start is this computer's
 	// own Windows until the cutover is continued (rule 447).
 	Disarmed bool `json:"disarmed,omitempty"`
+	// ArmedAt is when a continued cutover set the next start again (rule 688).
+	ArmedAt time.Time `json:"armedAt,omitempty"`
 	// DC is what Prepare did about a domain controller's directory (rule 302).
 	DC *dcPrepareResult `json:"dc,omitempty"`
 }

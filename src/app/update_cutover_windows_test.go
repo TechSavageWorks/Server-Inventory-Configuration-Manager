@@ -2,7 +2,10 @@
 
 package main
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 // Rule 686, lab finding 388: pressing Install and restart is refused, and the
 // window says why before anyone presses, while a server is cut over.
@@ -13,6 +16,11 @@ func TestInstallAndRestartWaitsForAServersCutover(t *testing.T) {
 	if why := a.installServerReason(); why != "" {
 		t.Fatalf("a copy round holds the update back: %s", why)
 	}
+	live.Jobs[0].Status.CutoverAsked = time.Now() // "Preparing the cutover"
+	if why := a.installServerReason(); why != installCutoverText {
+		t.Fatalf("a cutover that is prepared: %q", why)
+	}
+	live.Jobs[0].Status.CutoverAsked = time.Time{}
 	live.Jobs[0].Status.State = replStateCutover
 	if why := a.installServerReason(); why != installCutoverText {
 		t.Fatalf("the agent's cutover: %q", why)
