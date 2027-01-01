@@ -1526,6 +1526,9 @@ func TestReplicateMonitoring(t *testing.T) {
 	}
 	ok.OnClick()
 	u.Layout()
+	if o := u.Overlays(); !strings.Contains(textOf(o[len(o)-1].Widget), v.KindWhy) {
+		t.Error("the question does not say what it starts from (rule 702)")
+	}
 	if findButtonUI(u, "Fail over now") == nil {
 		t.Fatal("no failover confirmation")
 	}

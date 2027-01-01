@@ -285,7 +285,7 @@ func RowHint(r JobRow) (text, tone string) {
 	case r.StillOn:
 		return stillOnText, "bad"
 	case r.RestartReady:
-		return "Restart target to finish", "warn"
+		return restartReady, "warn"
 	case r.CopiesEnded:
 		return "Drive copies stopped", "warn"
 	case r.PasswordFor != "":
@@ -443,7 +443,7 @@ func Now(r JobRow) NowCell {
 		if len(bits) > 0 {
 			n.Title += " · " + strings.Join(bits, " · ")
 		}
-		if r.CopiesEnded || r.PasswordFor != "" || r.CutoverMissed != "" || r.RestartReady {
+		if r.CopiesEnded || r.PasswordFor != "" || r.CutoverMissed != "" {
 			// A running round never hides what a cutover needs (rule 381).
 			n.Hint, n.Tone = RowHint(r)
 			n.HintTitle = needTitle(r)
@@ -592,11 +592,14 @@ func paintNow(x *ui.Ctx, c ui.Canvas, r JobRow, cell ui.Rect, fix string) (ui.Re
 		f := t.SansFont(fs, ui.WeightNormal)
 		room := cell.Right() - xx
 		withFix := fix != "" && (n.Tone == "bad" || n.Tone == "warn")
+		if withFix {
+			// The button is whole: the words give way for it (rule 702).
+			room = math.Min(room, math.Max(48, room-8-fixW(x, fix)))
+		}
 		s := ui.TextFits(c, f, n.Hint, math.Max(0, room))
 		ui.TextCentered(c, f, t.Themed(col, ui.TwinText), xx, cell, s)
 		if withFix {
-			// The status keeps its width and the button is cut off at the
-			// cell's edge, as the page draws them (fault 312).
+			// Only a column too narrow for both cuts the button's edge off.
 			at := xx + c.MeasureText(f, s).W + 8
 			if cell.Right()-at < 24 {
 				return ui.Rect{}, false

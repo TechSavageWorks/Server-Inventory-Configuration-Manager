@@ -1753,7 +1753,9 @@ func (r *Replicate) progressFor(agent string, j RpJob, meter *RateMeter) rpProgr
 		return rpProgress{Hide: true, Word: "Target restarting or away", Line: away + " does not answer now. It restarts at the end of a cutover and then runs as the moved server. The last it said was: " + last + "."}
 	}
 	if name := r.lcRestartOf(agent, cv); name != "" {
-		return rpProgress{Hide: true, Word: "Restart target to finish", Line: name + " is prepared to start as the old server. Open the job and choose Restart."}
+		p := rpProgress{Hide: true, Word: restartReady, Line: name + " is prepared to start as the old server."}
+		p.Fix, p.Run = r.lcRestartAct(agent, cv, name)
+		return p
 	}
 	stopped := !cv.Running
 	waits := cv.Paused != nil && stopped && !cv.Done

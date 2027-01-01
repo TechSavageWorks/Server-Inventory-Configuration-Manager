@@ -686,6 +686,10 @@ type rpProgress struct {
 	Empty bool
 	// Hide leaves the bar out: nothing says how far it is.
 	Hide bool
+	// Fix is the row's own button after Word, and Run its press; no Run
+	// while it is off (rule 702).
+	Fix string
+	Run func()
 	// Side, when set, draws the cell stacked (dpStack): Word over the bar
 	// over Keep, with Side beside them. A live cutover's row.
 	Side string

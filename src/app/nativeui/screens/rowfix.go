@@ -21,6 +21,11 @@ func (j *Jobs) rowFix(r JobRow) (string, func()) {
 	if r.StillOn {
 		return shutOffText, func() { j.askShutOff(r) }
 	}
+	if r.RestartReady && j.RestartOf != nil {
+		if t, fn := j.RestartOf(j.ctx, r.Agent, r.Job); fn != nil {
+			return t, fn
+		}
+	}
 	if _, v := j.planVM(r); v != nil && r.PlanHint != "" && (r.PlanTone == "bad" || r.PlanTone == "warn") && v.Live == nil {
 		// The plan's own words stand in the row, with the plan's fix; when
 		// it has none, the row's own (asRowState).

@@ -126,7 +126,7 @@ func (r *Replicate) cutOpenText(agent, job string, j RpJob) (text string, resume
 // postCutover is whether the job is past its cutover: cut over, with
 // nothing of a live cutover left to finish or still running.
 func (r *Replicate) postCutover(agent, job string, j RpJob) bool {
-	if j.Status.State != "cut-over" && r.cutCarries(agent, j) == nil {
+	if j.Status.State != "cut-over" && r.cutCarries(agent, j) == nil && !r.failedOver(agent, j) {
 		return false
 	}
 	pl, cv := r.net.livePlanFor(agent, j), r.rpLiveCutoverFor(agent, job)

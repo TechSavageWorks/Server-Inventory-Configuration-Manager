@@ -413,7 +413,8 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 	// A cutover that saw the old server off carries on (rule 382), so the
 	// job counts as cut over here, never as cutting over now.
 	carries := r.cutCarries(agentID, j) != nil
-	done, busy, paused := st.State == "cut-over" || carries, st.State == "cutting-over" && !carries, st.State == "paused"
+	cut := st.State == "cut-over" || carries
+	done, busy, paused := cut || r.failedOver(agentID, j), st.State == "cutting-over" && !carries, st.State == "paused"
 	seeded := rpSeeded(j)
 	canCut, _ := r.canCutNow(agentID, jobID, j)
 	cutText, resume := r.cutOpenText(agentID, jobID, j)
@@ -509,7 +510,7 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 	alive := a.Live
 	// The main button's place is kept while there is none, but not on a job
 	// that is cut over: none comes back there (rule 509).
-	r.tasks.Flow = st.State == "cut-over"
+	r.tasks.Flow = st.State == "cut-over" || done && !cut
 	var losing *ui.Task
 	if canCut && (!done || resume) && !busy && !asked && !lvRunning {
 		t := &ui.Task{Text: cutText, Icon: "cutover", Disabled: off || isoLock || held, OnClick: func() { r.openCutForm(agentID, jobID) }}
@@ -585,7 +586,7 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 			r.openFailover()
 		}})
 	}
-	if done {
+	if cut {
 		fin := "Finish the move…"
 		if st.MoveFinish != nil && st.MoveFinish.Result == "pass" {
 			fin = "Move finished"
@@ -646,7 +647,7 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 		add(&ui.Task{Text: "Protect in reverse…", Icon: "rollback", Disabled: off, Tooltip: "Replicate the new machine back to the original server, then fail back", OnClick: func() { r.openReverse(agentID, jobID) }})
 	}
 	r.tasks.Groups = []ui.TaskGroup{{Tasks: acts}}
-	if done {
+	if cut {
 		r.tasks.Danger = append(r.tasks.Danger, &ui.Task{Text: "Roll back the move…", Icon: "rollback", Tooltip: "Switch the moved server back and bring the old server's services back", OnClick: func() { r.openRollback(agentID, jobID) }})
 	} else if r.rollbackUntold(agentID, j) {
 		r.tasks.Also = append(r.tasks.Also, &ui.Task{Text: "Finish the rollback…", Icon: "rollback", Tooltip: untoldTip, OnClick: func() { r.openRollback(agentID, jobID) }})
@@ -730,7 +731,7 @@ func rpErrorNow(j RpJob) string {
 func (r *Replicate) buttonReasons(agentID string, j RpJob) string {
 	carries := r.cutCarries(agentID, j) != nil
 	st := j.Status.State
-	done, busy := st == "cut-over" || carries, st == "cutting-over" && !carries
+	done, busy := st == "cut-over" || carries || r.failedOver(agentID, j), st == "cutting-over" && !carries
 	if r.nrpHeld(agentID, j.Spec.ID, j) && j.Spec.FilesOnly && len(j.Spec.Disks) == 0 && !done && !busy {
 		return "Native replication is holding the file plan. Open Native copy status to review it."
 	}

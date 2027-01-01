@@ -63,6 +63,9 @@ type Jobs struct {
 	// opens it (growJobInfo and growJobDrive of Replicate servers).
 	CanGrow   func(agent, job string) bool
 	GrowDrive func(x *ui.Ctx, agent, job string)
+	// RestartOf is the restart a job's cutover or failover left to a person:
+	// the button's words and its press, or nothing.
+	RestartOf func(x *ui.Ctx, agent, job string) (string, func())
 	// OpenTask opens the tool a task row belongs to (asListClick's task
 	// branch: shares, files|<job>, diskcopy, sql, dc, convert), given the
 	// row key without "task:".

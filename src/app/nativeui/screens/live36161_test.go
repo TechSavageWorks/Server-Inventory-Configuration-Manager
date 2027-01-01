@@ -97,15 +97,18 @@ func TestNotEnoughSpaceAdvice(t *testing.T) {
 	}
 }
 
-// A long fix button is cut off; the status beside it is not (fault 312).
-func TestStatusStaysBesideALongFix(t *testing.T) {
+// A fix button in a row is whole: the words beside it give way, but never
+// all of them (rule 702, before it fault 312).
+func TestARowsFixButtonIsWhole(t *testing.T) {
 	r := JobRow{Kind: "plan", State: "failed", Name: "APP01", PlanHint: "Server is off", PlanTone: "bad"}
 	u := ui.NewUI(ui.Light, nativeuitest.NewHost(), ui.VBox(0))
 	u.Resize(ui.Size{W: 400, H: 60})
 	cell := ui.Rect{X: 10, Y: 10, W: 220, H: 32}
 	c := &nativeuitest.SVGCanvas{}
-	at, shown := paintNow(&u.Ctx, c, r, cell, "Use this VM and finish the cutover")
-	if !shown || at.Right() > cell.Right() || !strings.Contains(c.String(), "Server is off") {
-		t.Error(at, shown)
+	const fix = "Finish the cutover"
+	r.PlanHint = "The old server is on again since its cutover"
+	at, shown := paintNow(&u.Ctx, c, r, cell, fix)
+	if !shown || at.Right() > cell.Right() || at.W < fixW(&u.Ctx, fix)-0.5 || at.X < cell.X+48 || !strings.Contains(c.String(), "The old") {
+		t.Error(at, shown, fixW(&u.Ctx, fix))
 	}
 }

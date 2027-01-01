@@ -181,6 +181,9 @@ func (r *Replicate) rmFailAsk(agent, job string) {
 		if v.Summary != "" {
 			paras = append(paras, v.Summary)
 		}
+		if v.KindWhy != "" {
+			paras = append(paras, v.KindWhy) // how old the copy is
+		}
 		paras = append(paras, where, "Keep the original isolated until you have checked both roles.")
 		r.confirmWith("Fail over "+j.Spec.Name, "Fail over now", paras, "I confirm the original cannot accept writes", "/api/repl/monitor",
 			map[string]any{"action": "failover", "agent": agent, "job": job, "isolated": true, "confirmation": v.Confirmation, "expected": key, "confirm": j.Spec.Name}, func() {

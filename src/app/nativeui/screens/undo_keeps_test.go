@@ -137,10 +137,10 @@ func TestAPreparedTargetWaitsForARestart(t *testing.T) {
 	if name == "" {
 		t.Fatal("the job does not wait for the restart")
 	}
-	if p := r.progressFor("a1", r.state.Agents[0].Live.Jobs[0], nil); p.Word != "Restart target to finish" {
+	if p := r.progressFor("a1", r.state.Agents[0].Live.Jobs[0], nil); p.Word != "Ready to restart" {
 		t.Fatalf("progress %q", p.Word)
 	}
-	if text, tone := RowHint(JobRow{RestartReady: true, PasswordFor: "x"}); text != "Restart target to finish" || tone != "warn" || !NeedsYou(JobRow{RestartReady: true}) {
+	if text, tone := RowHint(JobRow{RestartReady: true, PasswordFor: "x"}); text != "Ready to restart" || tone != "warn" || !NeedsYou(JobRow{RestartReady: true}) {
 		t.Fatalf("Jobs says %q %q", text, tone)
 	}
 	if d := r.lcDownNote(cv, "a1", false, false); !strings.Contains(d, "once the target restarts") {

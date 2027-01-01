@@ -236,6 +236,9 @@ func (app *application) openNativeWindow(address string) bool {
 		return rep.CanGrowJob(agent, job, func() { jobs.Refresh() })
 	}
 	jobs.GrowDrive = rep.GrowJobIn
+	jobs.RestartOf = func(x *ui.Ctx, agent, job string) (string, func()) {
+		return rep.RestartOf(x, agent, job, func() { jobs.Refresh() })
+	}
 	rep.OpenJobs = func(key string) {
 		st.Area, st.Tool[shell.AreaMigration] = shell.AreaMigration, "servers"
 		show()

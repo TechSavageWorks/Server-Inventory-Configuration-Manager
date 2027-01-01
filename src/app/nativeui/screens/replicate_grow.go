@@ -140,6 +140,16 @@ func (r *Replicate) growJob(agent, id string) {
 // read the replication state itself, so an old one is read again here and
 // changed says that it came.
 func (r *Replicate) CanGrowJob(agent, id string, changed func()) bool {
+	r.readOld(changed)
+	if r.state == nil {
+		return false
+	}
+	target, _, _ := r.growJobInfo(agent, id)
+	return target != ""
+}
+
+// readOld reads the state again when it is old and this screen is not open.
+func (r *Replicate) readOld(changed func()) {
 	if r.stop == nil && !r.growRead && r.Now().Sub(r.growAt) > 30*time.Second {
 		r.growRead, r.growAt = true, r.Now()
 		go func() {
@@ -150,11 +160,6 @@ func (r *Replicate) CanGrowJob(agent, id string, changed func()) bool {
 			})
 		}()
 	}
-	if r.state == nil {
-		return false
-	}
-	target, _, _ := r.growJobInfo(agent, id)
-	return target != ""
 }
 
 // GrowJobIn opens Extend target drive… from another screen of the window.

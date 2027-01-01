@@ -1400,7 +1400,41 @@ func (r *Replicate) jobColumns() []*ui.ListColumn {
 		if !ok {
 			return
 		}
-		r.paintProgress(x, c, r.progressFor(a.ID, j, r.meter), cell)
+		p := r.progressFor(a.ID, j, r.meter)
+		delete(r.fixAt, "restart:"+k)
+		if p.Fix != "" {
+			// The words give way, the button is always whole (rule 702).
+			f := x.Theme.SansFont(math.Max(10.5, 12*x.Fz()), ui.WeightNormal)
+			room := cell
+			room.W = math.Min(c.MeasureText(f, p.Word).W, math.Max(0, cell.W-8-rowButtonW(x, p.Fix, false)))
+			r.paintProgress(x, c, p, room)
+			r.fixAt["restart:"+k] = r.rowButton(x, c, p.Fix, false, room.Right()+8, cell)
+			return
+		}
+		r.paintProgress(x, c, p, cell)
+	}
+	progress.Least = func(x *ui.Ctx) float64 {
+		w := 0.0
+		for _, k := range r.list.Rows() {
+			if a, j, ok := r.rowJob(k); ok {
+				if p := r.progressFor(a.ID, j, nil); p.Fix != "" {
+					f := x.Theme.SansFont(math.Max(10.5, 12*x.Fz()), ui.WeightNormal)
+					w = math.Max(w, x.Measure(f, p.Word).W+8+rowButtonW(x, p.Fix, false))
+				}
+			}
+		}
+		return w
+	}
+	progress.Click = func(k string, p ui.Point, _ ui.Rect) bool {
+		if b, ok := r.fixAt["restart:"+k]; !ok || !b.Contains(p) {
+			return false
+		}
+		if a, j, ok := r.rowJob(k); ok {
+			if run := r.progressFor(a.ID, j, nil).Run; run != nil {
+				run()
+			}
+		}
+		return true
 	}
 	progress.Tip = func(k string, _ ui.Point, _ ui.Rect) string {
 		if a, j, ok := r.rowJob(k); ok {
@@ -1558,6 +1592,9 @@ func (r *Replicate) rowFixes(k string) []rowAct {
 	if a, j, ok := r.rowJob(k); ok {
 		if n := r.rowNeed(a, j); n.Fix != "" && n.Run != nil {
 			out = append(out, rowAct{label: n.Fix, tip: n.Tip, off: n.Busy, run: n.Run})
+		}
+		if p := r.progressFor(a.ID, j, nil); p.Fix != "" {
+			out = append(out, rowAct{label: p.Fix, tip: p.Line, off: p.Run == nil, run: p.Run})
 		}
 	}
 	if kind, id, _ := rpKeyParts(k); kind == "t" {
