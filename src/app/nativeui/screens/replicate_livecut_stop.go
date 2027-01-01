@@ -158,6 +158,14 @@ func (r *Replicate) lcDownNote(cv *LcView, agent string, away, rolled bool) stri
 	if _, j, ok := r.job(agent, cv.Job); ok && j.Status.State != "" && j.Status.State != "cut-over" && j.Status.State != "cutting-over" {
 		return ""
 	}
+	// An old server that was turned on again may run them (rule 690).
+	seen := rpTime(cv.StartedAgain)
+	if seen == "" {
+		seen = rpTime(cv.CameBack)
+	}
+	if on, ok := lcParse(seen); ok && on.After(at) {
+		return "The old server's services were stopped at " + since + ". It was seen on again at " + rpClock(seen, now) + ", so they may run again."
+	}
 	return "The old server's services are still stopped, since " + since + ". The cutover waits for you."
 }
 

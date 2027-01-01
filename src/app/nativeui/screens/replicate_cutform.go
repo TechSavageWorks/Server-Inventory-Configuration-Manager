@@ -444,6 +444,13 @@ func (w *cutWin) sync() {
 	cutDone := done && !resume
 	canCut, cutWhy := r.canCutNow(w.agent, w.job, j)
 	waiting := r.busy || w.asking
+	// The question about continuing never turns into another one under the
+	// pointer: it closes once the old server answers again (rule 690).
+	if a, _ := r.agent(w.agent); !waiting && w.carries && carry == nil && a.Live.Reachable && cv != nil && !cv.Running && !cv.Done && rpTime(cv.RolledBack) == "" {
+		w.closeFn()
+		r.notice("The old server is on again, so the question about continuing the cutover was closed. Nothing was changed.")
+		return
+	}
 	// The window closes by itself only when its cutover runs or there is
 	// nothing left to cut over, and never while a request runs: its answer
 	// shows here (rules 377 and 382).

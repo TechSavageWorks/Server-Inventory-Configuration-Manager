@@ -67,6 +67,7 @@ type Replicate struct {
 	unRedraw     func()
 	unTimer      bool
 	lcRestarting map[string]bool // agent|job|start: Restart was pressed
+	lcQuestion   *lcAsked        // the open question about a restart
 	// lcAsking holds the silent cutovers Check now asks about, lcStops what
 	// came of Stop the cutover, lmTold until when a roll back may still be
 	// telling the target (rules 445 to 447), lmRedraw redraws an open Roll
@@ -565,6 +566,7 @@ func (r *Replicate) jobMatches(j RpJob, alerts map[string]bool) bool {
 
 // refresh recomputes the tiles, the rows and the pane.
 func (r *Replicate) refresh() {
+	r.lcAskSync()
 	r.attachFlows()
 	r.attachDrives()
 	st := r.state

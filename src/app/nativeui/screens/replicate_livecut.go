@@ -45,6 +45,8 @@ type LcView struct {
 	// server was seen running after its last copy (rule 672).
 	Disarmed     bool   `json:"disarmed"`
 	StartedAgain string `json:"startedAgain"`
+	// CameBack: the old server answered again during this cutover.
+	CameBack string `json:"cameBack"`
 }
 
 // LcStep is lcStep.
@@ -483,10 +485,8 @@ func (r *Replicate) lcPost(agent, job string, body map[string]any, done func(err
 		r.onUI(func() {
 			// The page says it in a notice: the details may be scrolled away
 			// from their own line, and a press would seem to do nothing.
-			if err != nil && r.ctx != nil && r.ctx.UI.Notice != nil {
-				r.ctx.UI.Notice(err.Error(), true)
-			} else if err != nil {
-				r.setNote(err.Error(), true)
+			if err != nil {
+				r.notice(err.Error())
 			}
 			if done != nil {
 				done(err, out)
@@ -494,6 +494,15 @@ func (r *Replicate) lcPost(agent, job string, body map[string]any, done func(err
 		})
 		r.load()
 	}()
+}
+
+// notice says text in a notice that stays until it is dismissed.
+func (r *Replicate) notice(text string) {
+	if r.ctx != nil && r.ctx.UI != nil && r.ctx.UI.Notice != nil {
+		r.ctx.UI.Notice(text, true)
+		return
+	}
+	r.setNote(text, true)
 }
 
 // ask is cfmAsk with force: one question and its answer.
