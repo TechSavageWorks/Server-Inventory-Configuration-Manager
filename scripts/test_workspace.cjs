@@ -1266,8 +1266,11 @@ async function treeLines(f){return f.page.locator('#vmInvTree li.vm-inv-item').e
 // The click returns before the page's request reaches the fixture, which then says that a read runs. Wait for the
 // request, so that it cannot undo the result that a check sets next.
 async function hbReadExistingClick(f){
+ await f.page.evaluate(()=>{if(window.hbClickLog){window.hbClickLog.length=0;return;}window.hbClickLog=[];for(const t of ['pointerdown','pointerup','click','input']){window.addEventListener(t,e=>window.hbClickLog.push(t+' '+(e.target.id||e.target.tagName)),true);}});
  const asked=()=>f.vmwareCalls.filter(c=>c.action==='hvbuild/readexisting').length,seen=asked();await f.page.locator('#hbReadExisting').click();
  for(let i=0;i<150&&asked()<=seen;i++){await f.page.waitForTimeout(100);}
+ // Seen once on Windows (2027-01-01): say where the click went if it is lost again.
+ if(asked()<=seen){const seenThere=await f.page.evaluate(()=>({events:window.hbClickLog,status:document.querySelector('#hbSaveStatus').textContent,name:(document.querySelector('#hbExistingName')||{}).value,off:(document.querySelector('#hbReadExisting')||{}).disabled}));console.log('LOST CLICK '+JSON.stringify(seenThere)+' calls '+JSON.stringify(f.vmwareCalls.slice(-4).map(c=>c.action)));}
  assert(asked()>seen,'the read was asked for');
 }
 async function goPlanVms(f,vmId){
