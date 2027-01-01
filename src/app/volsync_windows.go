@@ -911,7 +911,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	}
 	a.vsLog("Data drives: %s of %s: to %s (%s).", p.Letter+":", host, p.Dest, kind)
 	passStarted := time.Now().UTC()
-	passScope := vsPassScope(a.vsPlanCopy(), p)
+	passPlan := a.vsPlanCopy()
 	passStartMono := time.Now()
 	srcUsed, srcTotal, srcSpaceOK := vsSpace(source)
 	if errors.Is(context.Cause(ctx), errVSJobPaused) {
@@ -1382,7 +1382,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 			q.StagePending = false
 			// Only a complete, accepted pass can change this receipt. Small
 			// watch batches, resume offsets and measurements leave it alone.
-			if passScope != "" {
+			if passScope := vsPassScopeAfter(passPlan, a.vsLoadLocked(), *q); passScope != "" {
 				q.Receipt = vsNewPassReceipt(passScope, *q, passStarted, passEnded, incremental, mark)
 			}
 			q.WatchStatus = vsWatchAfterPass(q.WatchStatus, passEnded, final)

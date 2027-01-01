@@ -26035,7 +26035,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       if(!ds.seeded){return st.state==='syncing'?'seeding':'behind';}
     }
     if(st.state==='syncing'&&!rpTime(st.recoveryPoint)){return 'seeding';}
-    if(!rpTime(st.recoveryPoint)||(Number(j.rpoSeconds)||0)>(Number(j.spec&&j.spec.rpoMinutes)||15)*60){return 'behind';}
+    if(!rpTime(st.recoveryPoint)||(Number(j.rpoSeconds)||0)>(Number(j.spec&&j.spec.rpoMinutes)||15)*60||ds&&rpBehind(j)){return 'behind';}
     return 'healthy';
   }
   function rpJobMatches(j){if(rpFilter==='alerts'){return !!rpAlertJobs[j.spec&&j.spec.id];}return !rpFilter||rpFilter==='agents'||rpFilter==='jobs'||rpFilter==='unreachable'||rpJobBucket(j)===rpFilter;}
@@ -28030,7 +28030,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       // One line in the list (rule 137): a thin bar, a few words and the
       // percentage and time left kept whole; the full line is in the details.
       td.textContent='';var cell=el('div','dp-cell');bar.classList.add('rp-bar-thin');cell.appendChild(bar);
-      var word=running?(first?'Initial copy':(st.state==='cutting-over'?'Final round':'Round '+((st.rounds||0)+1))):st.state==='error'?'Failed, retries on its own':st.state==='held'?'Held on the target':st.state==='paused'?(rpCutRunsJob(j)?'Cutting over':'Paused'):st.state==='cut-over'?'Cut over':away?'Not copying':rpHalfText(rpHybridDriveSummary(j))?'Copy not finished':rpSeeded(j)?'Ready to cut over':st.rounds?'Last round '+(st.lastSent!=null?formatBytesShort(st.lastSent):'done'):'Waiting for the first round';
+      var word=running?(first?'Initial copy':(st.state==='cutting-over'?'Final round':'Round '+((st.rounds||0)+1))):st.state==='error'?'Failed, retries on its own':st.state==='held'?'Held on the target':st.state==='paused'?(rpCutRunsJob(j)?'Cutting over':'Paused'):st.state==='cut-over'?'Cut over':away?'Not copying':rpHalfText(rpHybridDriveSummary(j))?'Copy not finished':rpSeeded(j)?(j.recovery&&j.recovery.ageSeconds<0?'Recovery point unknown':'Ready to cut over'):st.rounds?'Last round '+(st.lastSent!=null?formatBytesShort(st.lastSent):'done'):'Waiting for the first round';
       var keep=[];if(running){keep.push(pct+'%');var mm=meter(),fl=rpRecvFlow(rpAgentOfJob(j));if(byData){keep.push(formatBytesShort(wd)+' of '+formatBytesShort(wt));}if(mm.speed!=='measuring speed'){keep.push(mm.speed);}else if(fl&&fl.bps>=1024){keep.push(formatBytesShort(fl.bps)+'/s at the receiver');}if(mm.left){keep.push(mm.left+' left');}}
       if(measure){
         word=measure.name+' · '+measure.phase;keep=[];
@@ -28539,7 +28539,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     else if(syncing&&!d.error&&d.chunks){var mm=rpMeasure(key,d.read||0,d.done||0,d.chunks);speed=mm.speed;left=mm.left||(d.done<d.chunks?'Working it out':'');}
     var cover=rpDiskCover(d),hasChunks=!!d.chunks;
     // A disk added to a job that copied before has had no round itself (rule 684).
-    var fresh=!hasChunks&&!d.passes&&!syncing&&vmArr(st.disks).some(function(x){return x.chunks>0||x.passes>0;});
+    var fresh=!hasChunks&&!d.passes&&!syncing&&(!rpTime(st.recoveryPoint)&&!rpTime(st.initialCopyAt)||vmArr(st.disks).some(function(x){return x.chunks>0||x.passes>0;}));
     var dp=hasChunks?(byData?(cover>=0?Math.floor(cover*100):Math.min(100,Math.floor((d.workDone||0)*100/d.workTotal))):(d.error&&!(d.done>0)?0:Math.floor((d.done||0)*100/d.chunks))):(d.error||fresh?0:(!syncing&&st.rounds>0?100:0));
     var diskActive=syncing&&!d.error&&dp<100;
     var badgeTone='muted',badgeText='Not copied yet';
@@ -33680,7 +33680,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       var lw=vsLiveState(p,plan);if(lw){return lw;}
       return {cls:'ok',text:'In sync'};
     }
-    return {cls:'',text:p.dest?'Not copied yet':'Pick where it goes'};
+    return {cls:'',text:p.dest?'Not copied yet':p.system&&plan&&plan.systemMethod==='vhdx'?'Goes as a virtual disk':'Pick where it goes'};
   }
   function vsWatchKey(plan,tid,editor){
     editor=editor||rpEditing;
