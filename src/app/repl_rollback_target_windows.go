@@ -141,6 +141,29 @@ func (a *application) lcNeverStarted(job string) bool {
 	return lcPrepareWaits(v) && !a.lcPreparedFor(job)
 }
 
+// lcArmedHere are the jobs this process set the next start for again.
+var lcArmedHere sync.Map
+
+// lcWaitsArmed says whether this computer waits to start as the moved server
+// of the job and has not restarted since its next start was set for that. It
+// may have restarted before, while its next start was its own Windows, so
+// lcNeverStarted can't tell (rule 688).
+func (a *application) lcWaitsArmed(job string) bool {
+	if job == "" || permIsNativeVHDBoot() || !a.lcArmed(job) {
+		return false
+	}
+	if a.lcNeverStarted(job) {
+		return true
+	}
+	_, here := lcArmedHere.Load(job)
+	now, up := time.Now(), lcUptime()
+	if r := a.sfLoadRecord(); sfReady(r) && r.Job == job && !r.Disarmed {
+		return lcArmedStill(r.ArmedAt, r.RestartAt, here, now, up)
+	}
+	r := a.bhLoadRecord()
+	return r != nil && lcArmedStill(r.ArmedAt, r.RestartAt, here, now, up)
+}
+
 // lcKeepNeverRan keeps that on the records of what was prepared, so the next
 // copies of the drives don't compare every file.
 func (a *application) lcKeepNeverRan(job string) {
@@ -202,6 +225,8 @@ func (a *application) lcArmKept(job string) error {
 		if m := lcArmAgain(r.Entry, &r.Disarmed); m != nil {
 			return errors.New(m.Text())
 		}
+		r.ArmedAt = time.Now().UTC()
+		lcArmedHere.Store(job, true)
 		if err := a.sfSaveRecord(*r); err != nil {
 			return err
 		}
@@ -210,6 +235,8 @@ func (a *application) lcArmKept(job string) error {
 		if m := lcArmAgain(r.Entry, &r.Disarmed); m != nil {
 			return errors.New(m.Text())
 		}
+		r.ArmedAt = time.Now().UTC()
+		lcArmedHere.Store(job, true)
 		return a.bhSaveRecord(*r)
 	}
 	return nil

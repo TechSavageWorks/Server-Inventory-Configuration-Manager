@@ -63,10 +63,11 @@ func replUpdateHoldable(job replJobView, now time.Time) bool {
 	return job.Status.NextRun.IsZero() || job.Status.NextRun.Before(now.Add(replSelfUpdateUploadLimit))
 }
 
-// replUpdateCutoverNear names a job whose scheduled cutover is too close.
+// replUpdateCutoverNear names a job whose cutover runs, was asked for, or is
+// scheduled too close: pausing the job would cancel it.
 func replUpdateCutoverNear(jobs []replJobView, now time.Time) string {
 	for _, job := range jobs {
-		if job.Status.State != replStateCutDone && job.Spec.CutoverAt != nil && job.Spec.CutoverAt.Before(now.Add(replUpdateCutoverMargin)) {
+		if replCutoverRuns(job.Status) || job.Status.State != replStateCutDone && job.Spec.CutoverAt != nil && job.Spec.CutoverAt.Before(now.Add(replUpdateCutoverMargin)) {
 			return job.Spec.Name
 		}
 	}
@@ -220,7 +221,7 @@ func replSendHeldUpdate(ctx context.Context, api replAgentAPI, holds *replUpdate
 			}
 		}
 		if name := replUpdateCutoverNear(jobs, now); name != "" {
-			return fmt.Errorf("%w: %s has a cutover scheduled soon", errReplAgentUpdateBusy, name)
+			return fmt.Errorf("%w: %s is cut over now or soon", errReplAgentUpdateBusy, name)
 		}
 		return nil
 	}

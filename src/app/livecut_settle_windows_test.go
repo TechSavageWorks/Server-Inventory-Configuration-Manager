@@ -303,6 +303,20 @@ func TestAStoppedCutoverSetsTheNextStartBack(t *testing.T) {
 	if err := ops.Rearm(); err != nil || !a.lcViewNow().Armed || a.lcViewNow().Disarmed {
 		t.Fatal("not set again:", err)
 	}
+	// Rule 688, lab finding 391: this Windows started after the preparation,
+	// so nobody knows what ran before, but it waits armed and is watched.
+	uptime := lcUptime
+	defer func() { lcUptime = uptime; lcArmedHere.Delete("j") }()
+	lcUptime = func() time.Duration { return 30 * time.Second }
+	lcPreparedHere.Delete("j")
+	if a.lcNeverStarted("j") || !a.lcWaitsArmed("j") {
+		t.Fatal("the old server is not looked for after Continue")
+	}
+	lcArmedHere.Delete("j")
+	if a.lcWaitsArmed("j") {
+		t.Fatal("it may have started as the moved server")
+	}
+	lcPreparedHere.Store("j", true)
 	a.lcDisarmKept("j")
 	calls = []bool{false}
 	rec := a.bhLoadRecord()
