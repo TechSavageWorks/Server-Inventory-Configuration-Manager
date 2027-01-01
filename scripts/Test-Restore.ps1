@@ -360,8 +360,19 @@ $shutAcl.SetSecurityDescriptorSddlForm('D:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OI
 (Get-Item -LiteralPath $shutParent).SetAccessControl($shutAcl)
 New-SmbShare -Name 'SICMShutChild' -Path $shutFolder -ReadAccess 'Everyone' | Out-Null
 New-SmbShare -Name 'SICMShutParent' -Path $shutParent -ReadAccess 'Everyone' | Out-Null
+function Expand-AccessRule($Rule) {
+    # One line for each place a rule reaches: this folder, folders in it, files
+    # in it. Windows splits one rule into several for a folder whose owner it
+    # also names, and joins them again when they are set (rule 684).
+    $who = '{0} {1} {2}' -f $Rule.IdentityReference.Value, [int]$Rule.FileSystemRights, $Rule.AccessControlType
+    $inherit = [int]$Rule.InheritanceFlags; $spread = [int]$Rule.PropagationFlags
+    $once = ''; if ($spread -band 1) { $once = ' once' }
+    if (-not ($spread -band 2)) { $who + ' here' }
+    if ($inherit -band 1) { $who + ' folders' + $once }
+    if ($inherit -band 2) { $who + ' files' + $once }
+}
 function Get-AccessList([string]$Path) {
-    return (@((Get-Acl -LiteralPath $Path).GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) | ForEach-Object { '{0} {1} {2} {3} {4}' -f $_.IdentityReference.Value, [int]$_.FileSystemRights, $_.AccessControlType, [int]$_.InheritanceFlags, [int]$_.PropagationFlags }) | Sort-Object) -join '; '
+    return (@((Get-Acl -LiteralPath $Path).GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) | ForEach-Object { Expand-AccessRule $_ }) | Sort-Object -Unique) -join '; '
 }
 $shutBefore = @((Get-AccessList $shutParent), (Get-AccessList $shutFolder))
 $keyCertificate = New-SelfSignedCertificate -Subject 'CN=SICM Bundle Test' -CertStoreLocation 'Cert:\LocalMachine\My' -NotAfter (Get-Date).AddDays(2) -KeyExportPolicy Exportable
