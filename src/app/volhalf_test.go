@@ -185,7 +185,7 @@ func TestFilesAStoppedCopyTookAwayAreNamed(t *testing.T) {
 	}
 	q := halfPair(now)
 	vsHalfBegin(&q, now)
-	vsHalfLost(&q, []vsFailedFile{{Path: `\\OLD01\D$\big.bin`, Code: "59"}, {Path: `\\OLD01\D$\back.bin`, Code: "64"}, {Path: `\\OLD01\D$\open.mdf`, Code: "32"}, {Path: `\\OLD01\D$\Data\`, Code: "53"}})
+	vsHalfLost(&q, []vsFailedFile{{Path: `\\OLD01\D$\big.bin`, Code: "59"}, {Path: `\\OLD01\D$\back.bin`, Code: "64"}, {Path: `\\OLD01\D$\open.mdf`, Code: "32"}, {Path: `\\OLD01\D$\Data\`, Code: "53"}}, nil)
 	q.State, q.Failed = "failed", 3
 	vsHalfAfterPass(&q, false)
 	never := func() bool { return false }
@@ -230,9 +230,56 @@ func TestFilesAStoppedCopyTookAwayAreNamed(t *testing.T) {
 	for i := range many {
 		many[i] = vsFailedFile{Path: `D:\big.bin`, Code: "59"}
 	}
-	vsHalfLost(&q, many)
+	vsHalfLost(&q, many, nil)
 	vsHalfAfterPass(&q, false)
 	if got, _ = vsHalfFind(root, *q.Half, never); got == nil || !strings.Contains(vsHalfText(vsPair{Letter: "D", Half: got}), "is not finished. More files may be missing there.") {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// Fault 396: Windows replaced its own log while a quick copy read it. The
+// file is on neither server, so nothing is missing and nothing is said.
+func TestAFileTheOldServerDeletedIsNotMissing(t *testing.T) {
+	now := time.Date(2027, 1, 1, 17, 12, 0, 0, time.UTC)
+	never := func() bool { return false }
+	old, root := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(old, "kept.bin"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	left := vsHalfLeft(old, root, []string{"SRU00003.log", "kept.bin", "SRU00003.log", ""})
+	if len(left) != 1 || left[0] != "SRU00003.log" {
+		t.Fatal(left)
+	}
+	if got := vsHalfLeft(filepath.Join(old, "away"), root, []string{"SRU00003.log"}); got != nil {
+		t.Fatalf("an old server that can't be asked: %v", got)
+	}
+	names := []string{"SRU00003.log"}
+	q := halfPair(now)
+	vsHalfForget(&q, left)
+	vsHalfQuick(&q, names, vsWithout(names, left), false, now)
+	if q.Half != nil {
+		if got, ok := vsHalfFind(root, *q.Half, never); got != nil || !ok {
+			t.Fatalf("%+v", got)
+		}
+	}
+	// Named earlier, deleted on the old server since.
+	q = halfPair(now)
+	vsHalfQuick(&q, names, names, false, now)
+	got, _ := vsHalfFind(root, *q.Half, never)
+	if got == nil || len(got.Gone) != 1 {
+		t.Fatalf("%+v", got)
+	}
+	q.Half = got
+	vsHalfForget(&q, left)
+	if len(got.Gone) != 1 || len(q.Half.Gone) != 0 {
+		t.Fatalf("shared note %v, own note %v", got.Gone, q.Half.Gone)
+	}
+	// In a full pass, with one that really is missing.
+	q = halfPair(now)
+	vsHalfBegin(&q, now)
+	vsHalfLost(&q, []vsFailedFile{{Path: `\\OLD01\D$\SRU00003.log`, Code: "59"}, {Path: `\\OLD01\D$\kept.bin`, Code: "59"}}, left)
+	vsHalfAfterPass(&q, false)
+	if got, _ = vsHalfFind(root, *q.Half, never); got == nil || len(got.Gone) != 1 || got.Gone[0] != "kept.bin" {
 		t.Fatalf("%+v", got)
 	}
 }

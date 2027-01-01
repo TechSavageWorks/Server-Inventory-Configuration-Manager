@@ -94,19 +94,26 @@ func vsHalfTry(q *vsPair, names []string) {
 const vsHalfLostKeep = 100
 
 // vsHalfLost notes the files a pass failed on while it wrote them.
-func vsHalfLost(q *vsPair, failed []vsFailedFile) {
+// left are those the old server deleted meanwhile.
+func vsHalfLost(q *vsPair, failed []vsFailedFile, left []string) {
+	names := vsHalfFailed(failed)
+	vsHalfForget(q, left)
+	vsHalfTry(q, vsWithout(names, left))
+	if q.Half != nil && len(names) > 0 && len(failed) >= vsHalfLostKeep {
+		h := *q.Half
+		h.GoneMore = true
+		q.Half = &h
+	}
+}
+
+func vsHalfFailed(failed []vsFailedFile) []string {
 	var names []string
 	for _, f := range failed {
 		if !vsNotOpened[f.Code] {
 			names = append(names, vsRelOnDrive(f.Path))
 		}
 	}
-	vsHalfTry(q, names)
-	if q.Half != nil && len(names) > 0 && len(failed) >= vsHalfLostKeep {
-		h := *q.Half
-		h.GoneMore = true
-		q.Half = &h
-	}
+	return names
 }
 
 // vsHalfThere are the files of names that are on the new server now.
@@ -118,6 +125,53 @@ func vsHalfThere(root string, names []string) []string {
 		}
 	}
 	return out
+}
+
+// vsHalfLeft are the files of names that neither server has: they were
+// deleted on the old server, often while they were copied, so nothing is
+// missing (rule 696). None when the old server can't be asked.
+func vsHalfLeft(source, dest string, names []string) []string {
+	there := func() bool { _, err := os.Stat(source); return err == nil }
+	var out []string
+	for _, n := range names {
+		if n == "" || containsFold(out, n) {
+			continue
+		}
+		if _, err := os.Lstat(vsHalfPath(dest, n)); !os.IsNotExist(err) {
+			continue
+		}
+		if len(out) == 0 && !there() {
+			return nil
+		}
+		if _, err := os.Lstat(vsHalfPath(source, n)); os.IsNotExist(err) {
+			out = append(out, n)
+		}
+	}
+	// A lost connection reads like a missing file, so ask once more.
+	if len(out) > 0 && !there() {
+		return nil
+	}
+	return out
+}
+
+func vsWithout(names, left []string) []string {
+	var out []string
+	for _, n := range names {
+		if !containsFold(left, n) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// vsHalfForget takes files off the note that are not missing after all.
+func vsHalfForget(q *vsPair, left []string) {
+	if q.Half == nil || len(left) == 0 {
+		return
+	}
+	h := *q.Half
+	h.Gone, h.Try = vsWithout(h.Gone, left), vsWithout(h.Try, left)
+	q.Half = &h
 }
 
 func vsHalfPath(root, rel string) string {
