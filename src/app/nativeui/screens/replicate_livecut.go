@@ -808,7 +808,11 @@ func (r *Replicate) lcTimeline(cv *LcView, o lcOpts) ui.Widget {
 		if len(w.Items) > 0 {
 			first = w.Items[0]
 		}
-		row := ui.HBox(6, r.lcWarnChip(st, o.Agent, cv.Job), grow(lcNote(lcShort(st)+": "+first)))
+		chip := r.lcWarnChip(st, o.Agent, cv.Job)
+		row := ui.HBox(6, chip, lcNote(lcShort(st)+": "+first))
+		if w.Count > 1 { // the others open from beside the first (rule 732)
+			row.Children = append(row.Children, ui.NewLinkButton("Show all", chip.open))
+		}
 		row.Align = ui.AlignStart
 		box.Children = append(box.Children, row)
 	}
@@ -967,7 +971,7 @@ func (r *Replicate) lvCopying(agent, job string, j RpJob) bool {
 }
 
 // lcWarnChip is .lc-warn-chip: how many warnings a step has; it opens them.
-func (r *Replicate) lcWarnChip(st LcStep, agent, job string) ui.Widget {
+func (r *Replicate) lcWarnChip(st LcStep, agent, job string) *chipLink {
 	w := *st.Warnings
 	return newChipLink(rpPlural(int64(w.Count), "warning"), "warning", func() {
 		sub := rpPlural(int64(w.Count), "warning")
