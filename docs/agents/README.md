@@ -914,3 +914,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [732](rules/731-740.md#rule-732) | The warnings of a last copy say what is still true |
 | [733](rules/731-740.md#rule-733) | A pass that an agent update ended is repeated at once |
 | [734](rules/731-740.md#rule-734) | A server that shuts itself down sends its last round again first |
+| [735](rules/731-740.md#rule-735) | The new server repeats the disks' last round and names what came late |

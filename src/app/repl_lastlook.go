@@ -53,6 +53,13 @@ func replRepeatsLast(job *replJob, spec replJobSpec) bool {
 	return spec.ShutdownAfterCutover && len(spec.Disks) > 0 && !spec.FilesOnly && !spec.ReviewOnInterrupt && spec.ReturnID == "" && job.boot == nil
 }
 
+// replLooksLate says whether the agent tells what changed since a job's last
+// round: also for a cutover that the new server runs, which asks for the
+// shutdown itself (rule 735).
+func replLooksLate(job *replJob, spec replJobSpec) bool {
+	return len(spec.Disks) > 0 && !spec.FilesOnly && !spec.ReviewOnInterrupt && spec.ReturnID == "" && job.boot == nil
+}
+
 func (a *replAgent) lookMarks(spec replJobSpec) []replLookDrive {
 	looker, ok := a.platform.(replChangeLooker)
 	if !ok {
@@ -154,6 +161,9 @@ func replLateText(late *replLate) string {
 // alert whose text follows. Caller holds a.mu.
 func (a *replAgent) noteLateLocked(job *replJob, base string, late *replLate) bool {
 	old := job.status.Late
+	if old != nil && !strings.Contains(job.status.Message, replLateText(old)) {
+		old = nil // kept by the round, not told yet
+	}
 	if late == nil || old != nil && old.Count == late.Count && old.Why == late.Why && old.Since.Equal(late.Since) {
 		return false
 	}
@@ -182,12 +192,12 @@ func (a *replAgent) noteLateLocked(job *replJob, base string, late *replLate) bo
 
 const replLateAlert = "late-changes"
 
-// queueOwnShutdownLocked shuts the server down after its own cutover, once a
-// console read that it finished, and names what still changes until it is off.
+// queueOwnShutdownLocked shuts the server down after its cutover, at most limit
+// from now and sooner once a console read that it finished, and names what still changes until it is off.
 // Caller holds a.mu.
-func (a *replAgent) queueOwnShutdownLocked(job *replJob, drives []replLookDrive, since time.Time, base string) {
+func (a *replAgent) queueOwnShutdownLocked(job *replJob, drives []replLookDrive, since time.Time, base string, limit time.Duration) {
 	job.shutdownRequested = true
-	id, at, limit := job.spec.ID, job.status.CutoverAt, a.shutdownDelay
+	id, at := job.spec.ID, job.status.CutoverAt
 	current := func() bool {
 		return !a.stopping && a.jobs[id] == job && !a.moved[id] && job.status.State == replStateCutDone && job.status.CutoverAt.Equal(at)
 	}
@@ -240,16 +250,29 @@ func (a *replAgent) queueOwnShutdownLocked(job *replJob, drives []replLookDrive,
 	}()
 }
 
+// replLateOld is replLateText as another computer says it.
+func replLateOld(late *replLate) string {
+	return strings.NewReplacer("on this server", "on the old server", "This server still has it", "The old server still has it").Replace(replLateText(late))
+}
+
 // acLateRows is the after-cutover report's row for what was saved on the old
 // server after its last round began.
 func acLateRows(late *replLate) []acCheck {
-	text := replLateText(late)
+	text := replLateOld(late)
 	if text == "" {
 		return nil
 	}
-	text = strings.NewReplacer("on this server", "on the old server", "This server still has it", "The old server still has it").Replace(text)
 	if late.Count > 0 {
 		text += "To get one of these back, start the old server without its network and copy it from there."
 	}
 	return []acCheck{{ID: "left-behind", Area: "identity", Name: "Changed on the old server after its last copy", Result: "warn", Evidence: strings.TrimSpace(text)}}
+}
+
+func acHas(checks []acCheck, id string) bool {
+	for _, c := range checks {
+		if c.ID == id {
+			return true
+		}
+	}
+	return false
 }

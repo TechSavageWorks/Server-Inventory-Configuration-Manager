@@ -728,6 +728,10 @@ type replJob struct {
 	recovering        bool
 	backSeen          time.Time // when this run found the old server on again (rule 698)
 	shutdownRequested bool      // one request for this cutover; the saved plan is in status.Shutdown
+	// lookDrives and lookSince are where the journals stood before the last
+	// round of a finished cutover began (rules 734 and 735).
+	lookDrives []replLookDrive
+	lookSince  time.Time
 	// generation counts rounds, so a round the watchdog abandoned never
 	// writes into a later round's status.
 	generation int
@@ -2110,7 +2114,7 @@ func (a *replAgent) actionAs(caller, id, action, attempt string, finished time.T
 		}
 		a.clearAlertsLocked(job, replShutdownAlert)
 		a.logLocked(job, "The console asked to shut the source server down after its cutover.")
-		a.queueShutdownLocked(job, a.askedShutdownDelay)
+		a.queueOwnShutdownLocked(job, job.lookDrives, job.lookSince, job.status.Message+" ", a.askedShutdownDelay)
 		return nil
 	case "stop-service":
 		return a.stopOneServiceLocked(job, service)
@@ -3580,7 +3584,7 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 	}
 	// Rule 734: repeats of a last round that was whole.
 	repeats, repeated := 0, time.Time{}
-	repeatable := replRepeatsLast(job, spec)
+	repeatable, looks := replRepeatsLast(job, spec), replLooksLate(job, spec)
 	var marks []replLookDrive
 	var marked time.Time
 	var late *replLate
@@ -3589,7 +3593,7 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 			fail("the cutover was stopped")
 			return
 		}
-		if repeatable {
+		if looks {
 			marked = a.now()
 			marks = a.lookMarks(spec)
 		}
@@ -3636,8 +3640,10 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 			a.saveLocked()
 		}
 		a.mu.Unlock()
-		if ok && repeatable {
+		if ok && looks {
 			late = a.lookLate(ctx, marks, marked, false)
+		}
+		if ok && repeatable {
 			if repeats == 0 {
 				repeated = a.now()
 			}
@@ -3718,6 +3724,7 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 	}
 	live := job.liveAttempt != ""
 	job.status.Message = replCutoverDoneMessage(byTarget, live, job.status.RecoveryPoint)
+	job.status.Late, job.lookDrives, job.lookSince = late, marks, marked
 	a.clearAlertsLocked(job, "rpo")
 	a.clearAlertsLocked(job, "cutover")
 	// The target makes the final copy of a files-method job after this
@@ -3729,6 +3736,7 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 		job.status.Message += replShutdownNotice(spec.ReturnID != "", a.shutdownDelay)
 		a.planShutdownLocked(job, a.shutdownDelay)
 		base = job.status.Message + " "
+		job.status.Late = nil // noted with its message and alert
 		a.noteLateLocked(job, base, late)
 	} else if byTarget {
 		job.status.Message += "Leave this server running until the target has finished the final copy; the cutover on the target shuts it down."
@@ -3757,7 +3765,7 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 	}
 	a.releaseTrackingLocked(job)
 	if shutdown {
-		a.queueOwnShutdownLocked(job, marks, marked, base)
+		a.queueOwnShutdownLocked(job, marks, marked, base, a.shutdownDelay)
 	}
 	a.mu.Unlock()
 }
