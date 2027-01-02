@@ -28532,7 +28532,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       metricText:metricText,lastText:lastText,liveInfo:liveInfo,excluded:excluded,
       badgeText:badgeText,badgeTone:badgeTone,cueText:cueText,cueCls:cueCls,
       switchLabel:name+' \u00b7 '+swSuffix,waitingCount:waitingCount,files:files,
-      hasErr32:hasErr32,errKind:errKind,techError:techError,running:!!(p.state==='running'||copying),
+      hasErr32:hasErr32,errKind:errKind,techError:techError,gone:!!rpTime(p.noAnswer)||/^The old server stopped answering/.test(p.error||''),running:!!(p.state==='running'||copying),
       liveDetail:!!s.detail
     };
   }
@@ -29225,7 +29225,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     }else{errBox.textContent='';}
     renderDriveInspectorFiles(item);
     var retryBtn=byId('rpDriveRetry'),primBtn=byId('rpDrivePrimary');
-    retryBtn.textContent=item.kind==='file'?'Retry shadow copy':'Sync disk now';
+    retryBtn.textContent=item.kind==='file'?(item.gone?'Copy again':'Retry shadow copy'):'Sync disk now';
+    // Stopping services on a server that doesn't answer helps nobody (rule 719).
+    primBtn.classList.toggle('hidden',!!item.gone&&driveInsp.source!=='as');
     var job=driveInsp.agentId&&driveInsp.jobId&&rpJob(driveInsp.agentId,driveInsp.jobId);
     retryBtn.disabled=!!(item.paused||(job&&job.status&&job.status.state==='paused'))||item.running||(item.kind==='file'&&!!(vs&&vs.state&&vs.state.running));
     primBtn.textContent=driveInsp.source==='as'?'Open in Replicate servers':'List services to stop\u2026';
@@ -29306,10 +29308,10 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       var item=(driveInsp.items||[]).filter(function(x){return x.key===driveInsp.selectedKey;})[0];if(!item){return;}
       if(item.kind==='file'){
         var acct=vsAccount();
-        vmSetStatus('rpDriveStatus','Starting shadow copy retry for '+item.letter+':\u2026',false);
+        vmSetStatus('rpDriveStatus',(item.gone?'Starting a copy of ':'Starting shadow copy retry for ')+item.letter+':\u2026',false);
         vsPost({action:'sync',letters:[item.letter],password:acct.password},function(err){
           if(err){vmSetStatus('rpDriveStatus',err,true);return;}
-          vmSetStatus('rpDriveStatus','Shadow copy retry started for '+item.letter+':.',false);
+          vmSetStatus('rpDriveStatus',(item.gone?'The copy of '+item.letter+': started. It waits if the old server still does not answer.':'Shadow copy retry started for '+item.letter+':.'),false);
         });
       }else if(driveInsp.source==='as'&&driveInsp.rowKey){
         vmSetStatus('rpDriveStatus','Starting sync round\u2026',false);
@@ -29890,7 +29892,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     verify.classList.toggle('hidden',!eligible);
     verify.disabled=!eligible||rpBusy||!alive.reachable||st.state!=='idle'||!!(st.native||st.rehearsing||st.restoringServices||st.pauseAfterRound||rpCutAt(j));
     verify.title=verify.disabled?'Wait for the job to be idle with no scheduled cutover.':'Compare and verify the primary disks while the original server runs.';
-    byId('rpSync').disabled=rpBusy||!j||done||busy||paused;byId('rpSync').classList.toggle('hidden',!j||done||busy);byId('rpSync').title=paused?'The job is paused. Press Resume first.':'';
+    byId('rpSync').disabled=rpBusy||!j||done||busy||paused;byId('rpSync').classList.toggle('hidden',!j||done||busy||rpCutRunsJob(j));byId('rpSync').title=paused?'The job is paused. Press Resume first.':'';
     if(j&&done){reasons.push('This job has been cut over, so it no longer replicates. Create a new job to replicate again.');}
     else if(j&&busy){reasons.push('Change, Sync now, Rescan, Pause and Delete are off while the job cuts over. Cancel cutover stops the final round and starts the stopped services again; this server keeps running. They also come back if the cutover fails and is rolled back.');}
     else if(j&&paused){reasons.push('Sync now is off because the job is paused: choose Resume to replicate again. Change still works while paused.');}
@@ -31577,7 +31579,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function lcRestartButton(agent,cv,rs){
     var k=lcStopKey(agent,cv),name=rs.name==='This computer'?'this computer':rs.name,b=el('button','primary-button',lcRestarting[k]?'Restarting…':'Restart '+name+'…');b.type='button';b.disabled=!!lcRestarting[k];b.setAttribute('data-lc-restart-go','');
     b.addEventListener('click',function(){
-      cfmAsk({title:'Restart '+name,text:[rs.name+' restarts now and starts as the old server. This computer first checks once more that the old server is off.','Was the old server turned on since the cutover? Then cancel and choose Roll back the move: what was saved on it since then is not on '+name+'.'],button:'Restart now',force:true,still:function(){
+      cfmAsk({title:'Restart '+name,text:[rs.name+' restarts now and starts as the old server. This computer first checks once more that the old server is off.',cv.failover?'Was the old server turned on again? Then cancel. Once it answers here, nothing is taken over, and Start drive copies goes on copying from it.':'Was the old server turned on since the cutover? Then cancel and choose Roll back the move: what was saved on it since then is not on '+name+'.'],button:'Restart now',force:true,still:function(){
         var now=rpLiveCutoverFor(agent,cv.job),j=rpJob(agent,cv.job),t=j?rpTargetForJob(agent,j):null;
         if(!now||t&&!t.isLocal&&!(t.live||{}).reachable||lcRestartOf(agent,now)){return '';}
         return rpTime(now.startedAgain)!==rpTime(cv.startedAgain)||rpTime(now.cameBack)!==rpTime(cv.cameBack)?'The old server is on again, so the cutover stopped and the question about the restart was closed. Nothing was restarted.':'The cutover changed meanwhile, so the question about the restart was closed. Nothing was restarted from here.';

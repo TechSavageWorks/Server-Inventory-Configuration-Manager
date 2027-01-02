@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -812,6 +813,9 @@ func lcDriveRead(p vsPair, since, now time.Time) lcDrive {
 		return d
 	}
 	elapsed := now.Sub(f.StartedAt).Seconds()
+	if p.SilentUntil.After(f.StartedAt) {
+		elapsed = math.Max(elapsed-p.SilentSeconds, 0)
+	}
 	if f.Method == "walk" {
 		// A comparison of every file: robocopy does not say how far it
 		// got, so the time comes from the drive's last whole pass.
@@ -865,6 +869,14 @@ func lcDrivesFor(plan *vsPlan, since, now time.Time) []lcDrive {
 		}
 	}
 	return out
+}
+
+// vsFirstNames lists the first few names and how many more there are.
+func vsFirstNames(names []string, n int) string {
+	if len(names) <= n {
+		return strings.Join(names, ", ")
+	}
+	return strings.Join(names[:n], ", ") + fmt.Sprintf(" and %d more", len(names)-n)
 }
 
 // vsFinalSummary is the note a journal final copy leaves on the drive.
