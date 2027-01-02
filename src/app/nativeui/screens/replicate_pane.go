@@ -100,7 +100,7 @@ func (r *Replicate) soonSync(state string) {
 	if r.soonAt.IsZero() {
 		r.soonAt = time.Now()
 	}
-	if state == "syncing" || time.Since(r.soonAt) > time.Minute {
+	if state == "syncing" || state == "held" || time.Since(r.soonAt) > time.Minute {
 		r.note, r.soonAt = "", time.Time{}
 	}
 }

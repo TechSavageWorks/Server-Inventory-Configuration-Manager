@@ -27,6 +27,10 @@ func TestTheLineOfAStartingRoundGoes(t *testing.T) {
 		t.Fatal("the line stays while the round runs", got)
 	}
 	r.note = said
+	if got := show("held"); got != "" {
+		t.Fatal("the line stays while a test VM holds the copies", got) // rule 707
+	}
+	r.note = said
 	show("idle")
 	r.soonAt = r.soonAt.Add(-61 * time.Second)
 	if got := show("idle"); got != "" {
