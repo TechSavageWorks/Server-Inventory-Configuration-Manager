@@ -886,3 +886,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [704](rules/701-710.md#rule-704) | The block copy says which file it writes, whatever way the copy came |
 | [705](rules/701-710.md#rule-705) | A first copy shows what was written, not the space in use |
 | [706](rules/701-710.md#rule-706) | A new Hyper-V host is checked before anything is installed on it |
+| [707](rules/701-710.md#rule-707) | A job knows at once that a test VM uses its copies |
