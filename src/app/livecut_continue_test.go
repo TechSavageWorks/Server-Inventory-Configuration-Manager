@@ -98,3 +98,33 @@ func TestTheSameComputerGoesOnWithItsCutoverUnderANewKey(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Rules 746 and 747, faults 429 and 430: a job whose cutover is being prepared
+// is not deleted, and a cancel after the last copy says what to do.
+func TestACancelThatComesTooLateNamesTheRollBack(t *testing.T) {
+	agent, _, _, receiver, _ := replTestSetup(t)
+	view, err := agent.SaveJob(replTestSpec(receiver))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := view.Spec.ID
+	agent.Tick()
+	replWaitIdle(t, agent, id)
+	if err := agent.Action(id, "cancel-cutover"); err == nil || !strings.Contains(err.Error(), "no cutover is scheduled") {
+		t.Fatalf("nothing to cancel: %v", err)
+	}
+	if err := agent.Action(id, "cutover"); err != nil {
+		t.Fatal(err)
+	}
+	if err := agent.Action(id, "delete"); err == nil || !strings.Contains(err.Error(), "cancel it first") {
+		t.Fatalf("delete while it is prepared: %v", err)
+	}
+	agent.Tick()
+	replWaitIdle(t, agent, id)
+	if s := agent.JobsFor("")[0].Status.State; s != replStateCutDone {
+		t.Fatalf("state %s", s)
+	}
+	if err := agent.Action(id, "cancel-cutover"); err == nil || !strings.Contains(err.Error(), "Roll back the move") {
+		t.Fatalf("too late: %v", err)
+	}
+}

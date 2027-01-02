@@ -12807,6 +12807,17 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   timedJob.status.cutoverAsked=new Date().toISOString();
   await f.page.waitForFunction(()=>{const row=document.querySelector('#rpRows .rp-job-row'),b=document.querySelector('#rpUnschedule');const hint=row&&row.querySelector('[data-rp-preparing]'),task=n=>Array.from(document.querySelectorAll('.dp-tasks button')).some(b=>b.getAttribute('data-label')===n&&b.offsetParent);return hint&&hint.offsetParent&&hint.scrollWidth<=hint.clientWidth+1&&task('Cancel cutover')&&!task('Cut over…')&&!row.querySelector('[data-rp-goto-cutover]')&&b.textContent==='Cancel cutover'&&!b.classList.contains('hidden')&&/No service was stopped/.test(b.title)&&document.querySelector('#rpCutOpen').classList.contains('hidden')&&/services stop after that/.test(document.querySelector('#rpDetailsAdvice').textContent);},null,{timeout:15000});
   await f.page.screenshot({path:out+'/cutover-preparing.png'});
+  // Rule 746: Cancel cutover comes near the top, and Delete job stays where it was, off.
+  const places=await f.page.evaluate(()=>Array.from(document.querySelectorAll('.dp-tasks button')).filter(b=>b.offsetParent).map(b=>[b.getAttribute('data-label'),b.disabled]));
+  const cancelAt=places.findIndex(x=>x[0]==='Cancel cutover'),deleteAt=places.findIndex(x=>x[0]==='Delete job');
+  assert(cancelAt>=0&&deleteAt>cancelAt+1,JSON.stringify(places));assert.equal(places[deleteAt][1],true);
+  // Rule 747: a cancel that comes too late says so, and the words go once the job was rolled back.
+  await f.page.route('**/api/repl/job',r=>r.request().method()==='POST'&&r.request().postDataJSON().action==='cancel-cutover'?r.fulfill({status:400,json:{error:'no cutover is scheduled'}}):r.fallback());
+  await viaTask(f,'#rpUnschedule');
+  await f.page.waitForFunction(()=>/^Too late to cancel: the last copy is done.*Roll back the move\.$/.test(document.querySelector('#rpDetailsStatus').textContent),null,{timeout:15000});
+  delete timedJob.status.cutoverAsked;
+  await f.page.waitForFunction(()=>!document.querySelector('#rpDetailsStatus').textContent,null,{timeout:20000});
+  await f.page.unroute('**/api/repl/job');
   delete timedJob.status.cutoverAsked;await f.page.waitForFunction(()=>!document.querySelector('#rpCutOpen').classList.contains('hidden'),null,{timeout:15000});
   await viaTask(f,'#rpCutOpen');await f.page.waitForFunction(()=>document.querySelector('#rpCutForm').open);
   await f.page.locator('#rpCutShutdown').uncheck();assert(await f.page.locator('#rpCutSelfBox').isVisible());

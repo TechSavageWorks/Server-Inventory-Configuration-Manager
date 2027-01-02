@@ -2212,6 +2212,9 @@ func (a *replAgent) actionAs(caller, id, action, attempt string, finished time.T
 			a.logLocked(job, "Cancelled the queued cutover before any services stopped.")
 			break
 		}
+		if job.spec.CutoverAt == nil && job.status.State == replStateCutDone {
+			return errors.New("it is too late to cancel: the last copy is done. Roll back the move to go back to this server")
+		}
 		if job.spec.CutoverAt == nil {
 			return errors.New("no cutover is scheduled")
 		}
@@ -2223,6 +2226,9 @@ func (a *replAgent) actionAs(caller, id, action, attempt string, finished time.T
 		}
 		if job.status.State == replStateCutover {
 			return errors.New("the job is cutting over; cancel the cutover first")
+		}
+		if job.cutover {
+			return errors.New("the cutover is being prepared; cancel it first")
 		}
 		if job.running {
 			if job.cancel != nil {

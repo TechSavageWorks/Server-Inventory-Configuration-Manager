@@ -39,6 +39,13 @@ type replChangeLooker interface {
 	LookChanges(ctx context.Context, d replLookDrive) ([]vsChange, string)
 }
 
+// replGoneLooker is a platform that can say whether a changed file was deleted
+// since (rule 748).
+type replGoneLooker interface{ LookGone(path string) bool }
+
+// replGoneMax bounds how many files are looked at one by one.
+const replGoneMax = 2000
+
 // replLate is what changed on the old server since its last round began. It is
 // replaced, never changed in place.
 type replLate struct {
@@ -104,8 +111,11 @@ func (a *replAgent) lookLate(ctx context.Context, drives []replLookDrive, since 
 			if ending && lcLookQuiet(rel, d.System) {
 				continue
 			}
-			late.Count++
 			name := strings.ToUpper(d.Letter) + `:\` + rel
+			if looks, ok := looker.(replGoneLooker); ok && late.Count < replGoneMax && looks.LookGone(name) {
+				continue // deleted since: nothing that anyone can miss
+			}
+			late.Count++
 			if replLateMinor(name) {
 				last = append(last, name)
 			} else {
