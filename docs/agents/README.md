@@ -925,3 +925,6 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [743](rules/741-750.md#rule-743) | A drive can be left out of a job for good |
 | [744](rules/741-750.md#rule-744) | A drive that waits for room goes on as soon as there is some |
 | [745](rules/741-750.md#rule-745) | Files of the Windows drive that don't fit: the whole disk is one button away |
+| [746](rules/741-750.md#rule-746) | No task moves under the pointer when a cutover starts |
+| [747](rules/741-750.md#rule-747) | A cancel that comes too late says what to do instead |
+| [748](rules/741-750.md#rule-748) | Words of a cutover that were not true |

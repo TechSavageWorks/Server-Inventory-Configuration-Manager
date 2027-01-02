@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html data-demo-version="3.6.204" lang="en">
+<html data-demo-version="3.6.205" lang="en">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
@@ -8142,7 +8142,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       <span class="upd-tile" id="updateTile" aria-hidden="true"></span>
       <div class="update-copy">
         <div class="update-line"><span class="update-title" id="updateTitle">Update status</span><span class="upd-tags" id="updateTags"></span></div>
-        <div class="update-status" id="updateStatus">Installed v3.6.204. Update checks begin after startup.</div>
+        <div class="update-status" id="updateStatus">Installed v3.6.205. Update checks begin after startup.</div>
       </div>
       <div class="update-actions">
         <button class="primary-button upd-icon-btn hidden" id="updateDownloadButton" type="button">Download update</button>
@@ -10279,6 +10279,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
               <div class="rp-subhead">Cutover</div>
               <div class="svc-field" id="rpServicesField"><label class="vm-field"><span id="rpServicesLabel">Services to stop at cutover</span><input id="rpServices" type="text" autocomplete="off" spellcheck="false" placeholder="Service names, separated by commas"></label></div>
               <label class="vr-check"><input type="checkbox" id="rpServicesNone">No services need to stop on this source</label>
+              <div class="vm-note">The cutover still stops SQL Server, Exchange, DHCP and similar roles that run, so their data arrives whole.</div>
               <label class="vm-check"><input id="rpShutdown" type="checkbox" checked><span id="rpShutdownLabel">Shut down the source server after the final copy succeeds</span></label>
                 <label class="vm-check" title="Clients can still read the shares. The shares get their permissions back on cancel, rollback and on the moved server's first start."><input id="rpLockShares" type="checkbox" checked><span>Make the source's file shares read-only for clients during the final copy</span></label>
               <div id="rpShutdownHint" class="vm-note"></div>
@@ -10366,7 +10367,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
             <div id="rmSection"><div class="rp-subhead">Failover monitoring</div>
             <div class="rm-box" id="rmBox"><p class="vm-note" id="rmSummary" data-rm-summary></p></div>
             <div class="migrate-row dp-actions"><button class="secondary-button" id="rmOpen" type="button" aria-haspopup="dialog">Failover monitoring…</button><button class="secondary-button" id="rmFailNow" type="button" aria-haspopup="dialog">Fail over now…</button><button class="secondary-button hidden" id="rmWatchAgain" type="button">Watch again</button></div></div>
-            <div class="migrate-row dp-actions"><button class="primary-button" id="rpCutOpen" data-dp-order="10" type="button" aria-haspopup="dialog">Cut over…</button><button class="primary-button hidden" id="rpGoOn" data-dp-order="10" type="button" title="Goes on copying from the old server, and removes what the failover prepared.">Start drive copies</button><button class="secondary-button" id="rpUnschedule" type="button">Cancel scheduled cutover</button><button class="secondary-button hidden" id="rpcoChecklist" data-dp-order="11" type="button" aria-haspopup="dialog">Post-cutover checklist&hellip;</button><button class="secondary-button" id="rpReverse" type="button" aria-haspopup="dialog">Protect in reverse&hellip;</button><button class="secondary-button" id="rpDelete" type="button">Delete job</button></div>
+            <div class="migrate-row dp-actions"><button class="primary-button" id="rpCutOpen" data-dp-order="10" type="button" aria-haspopup="dialog">Cut over…</button><button class="primary-button hidden" id="rpGoOn" data-dp-order="10" type="button" title="Goes on copying from the old server, and removes what the failover prepared.">Start drive copies</button><button class="secondary-button" id="rpUnschedule" data-dp-order="12" type="button">Cancel scheduled cutover</button><button class="secondary-button hidden" id="rpcoChecklist" data-dp-order="11" type="button" aria-haspopup="dialog">Post-cutover checklist&hellip;</button><button class="secondary-button" id="rpReverse" type="button" aria-haspopup="dialog">Protect in reverse&hellip;</button><button class="secondary-button" id="rpDelete" type="button">Delete job</button></div>
             <div class="migrate-inline-status" id="rpDetailsStatus" role="status" aria-live="polite"></div>
             <div class="migrate-inline-status" id="rpPlanReadStatus" role="status" aria-live="polite"></div>
           </section></div>
@@ -10698,7 +10699,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     </section>
 
 
-    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-item sd-status-count" id="sdStatusCount"></span><span class="status-versions">Interface <strong>v3.6.204</strong> · Collector <strong>v3.6.204</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
+    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-item sd-status-count" id="sdStatusCount"></span><span class="status-versions">Interface <strong>v3.6.205</strong> · Collector <strong>v3.6.205</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
   </div>
 </div>
 <dialog class="cmd-dialog" id="cmdDialog" aria-labelledby="cmdDialogTitle">
@@ -11711,7 +11712,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
             <section class="upd-notes hidden" id="updPageNotes" aria-label="Release notes"></section>
             <div class="upd-card-actions"><button class="primary-button upd-icon-btn hidden" id="updPageDownload" type="button">Download update</button><button class="primary-button upd-icon-btn hidden" id="updPageInstall" type="button">Review and restart</button><button class="secondary-button hidden" id="updPageLater" type="button" title="Hides the update bar for this version until this time tomorrow. It stays here.">Not now</button><button class="secondary-button upd-icon-btn" id="updPageCheck" type="button">Check for updates</button><button class="link-button upd-quiet" id="updPageReleases" type="button">Release notes</button></div>
           </div>
-          <div class="upd-facts"><span>Installed version <strong id="updInstalled">3.6.204</strong></span><span id="updChannel">Update channel: Stable</span></div>
+          <div class="upd-facts"><span>Installed version <strong id="updInstalled">3.6.205</strong></span><span id="updChannel">Update channel: Stable</span></div>
           <p class="helper">Every download is checked against the SHA-256 the release publishes and against this app's own identity before anything is installed. Only the program file is replaced; your settings, jobs and saved sign-ins stay. The current version is kept as a rollback copy, and a failed install puts it back and says why.</p>
         </div>
       </section>
@@ -11722,8 +11723,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   <div class="shortcuts-head"><h2 id="aboutTitle">About and updates</h2><button class="secondary-button" id="aboutClose" type="button">Close</button></div>
   <div class="about-body">
     <div class="about-name">Server Inventory and Migration Manager</div>
-    <div class="about-versions">Interface v3.6.204 · Collector v3.6.204</div>
-    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.6.204.</div></div>
+    <div class="about-versions">Interface v3.6.205 · Collector v3.6.205</div>
+    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.6.205.</div></div>
     <div class="about-actions"><button class="secondary-button" id="updateCheckButton" type="button">Check for updates</button><button class="primary-button hidden" id="aboutShowUpdate" type="button">Show update</button></div>
     <div class="helper" id="aboutChannel">Update channel: Stable. Change it in Help, Settings.</div>
     <div class="helper">Updates are checked automatically while the application is open (Help, Settings, Updates turns that off). Nothing is downloaded or installed until you choose to.</div>
@@ -29998,7 +29999,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var lvPl=j?rpLivePlan():null,lvCv=j?rpLiveCutoverFor(rpDetail.agent,rpDetail.id):null,lvMine=lvCv&&lvPl&&lvCv.job===lvPl.job,
       resume=!!(done&&lvPl&&!(lvMine&&(lcDone(lvCv)||lvCv.running))),cutDone=done&&!resume;
     var asked=rpCutAsked(j);
-    rpCutSaidSync(cutDone,busy||asked||!!(lvMine&&lvCv.running));rpSoonSync(st);
+    rpCutSaidSync(cutDone,busy||asked||!!(lvMine&&lvCv.running));if(rpCancelLate&&j&&rpCancelLate.key===rpDetail.agent+'|'+rpDetail.id&&!done&&!busy&&!asked&&!(lvMine&&lvCv.running)){if(byId('rpDetailsStatus').textContent===rpCancelLate.text){vmSetStatus('rpDetailsStatus','',false);}rpCancelLate=null;}rpSoonSync(st);
     byId('rpCutover').disabled=rpBusy||rpCutAsking||!j||cutDone||busy||asked||!canCut||!typed;offWhy(byId('rpCutover'),(rpBusy||rpCutAsking)&&byId('rpCutForm').open?'Waiting for the servers to answer. What happens now is said beside the buttons.':'');byId('rpSchedule').disabled=byId('rpCutover').disabled||!byId('rpCutoverAt').value;
     // Rule 717: after a failover that was called off, the next step is to go on copying.
     var calledOff=!!j&&rpCalledOff(rpDetail.agent,rpDetail.id),goOn=calledOff&&!!rpCopiesEnded(rpDetail.agent,j)&&!rpCopiesOldTarget(rpDetail.agent,j);
@@ -30028,7 +30029,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     }
     if(j){rpcoRefreshJob(j,postCutover);}
 
-    byId('rpDelete').disabled=rpBusy||!j||busy;byId('rpDelete').classList.toggle('hidden',!j||busy);
+    // Rule 746: Delete job keeps its place and is off while a cutover is prepared or runs, so no other task moves under the pointer.
+    byId('rpDelete').disabled=rpBusy||!j||busy||asked;byId('rpDelete').classList.toggle('hidden',!j);offWhy(byId('rpDelete'),j&&(busy||asked)?'The job is cutting over. Cancel the cutover first.':'');
     var rvDone=done||!!(j&&rpTime(j.failedOverAt));byId('rpReverse').disabled=rpBusy||!j||!rvDone;offWhy(byId('rpReverse'),j&&!rvDone?'Protect in reverse is offered once this job is cut over.':'');byId('rpReverse').classList.toggle('hidden',!j||!rvDone||!hasBlock);
     byId('rpReceiverLog').disabled=rpBusy;byId('rpReceiverLog').classList.toggle('hidden',!j||!hasBlock||!hasLocalRecv);
     byId('rpFinishByHand').disabled=rehearsal||rpBusy||!j||done||busy||!canCut||!typed||st.state==='syncing';
@@ -31134,6 +31136,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       // Rule 367: a refused isolated cutover reads the client access
       // version again, so the next Cut over sends the current one.
       if(err&&action==='cutover'&&body.isolation){rpRefresh();}
+      if(err&&action==='cancel-cutover'){var late=rpCancelLateText(body.agent,body.id,err);if(late){rpCancelLate={key:body.agent+'|'+body.id,text:late};vmSetStatus('rpDetailsStatus',late,true);rpRefresh();return;}}
       if(err&&action==='cutover'&&/nobody can tell from here whether it was used again|^The old server started again after its last copy/.test(String(err))){rpCutOffAsk(true);}
       if(err&&action==='cutover'){var pwU=/Type the password of (.+?) for the drive copies/.exec(String(err));if(pwU){rpCutAskPassword(pwU[1],body.agent,body.id,Object.assign({},extra,{reviewed:body.reviewed}),(/The old server's services have been stopped since .+?\.(?= The cutover waits)/.exec(String(err))||[''])[0]);}}
       if(err){return;}
@@ -31155,7 +31158,14 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     rpSoonAt=rpSoonAt||Date.now();
     if(st.state==='syncing'||st.state==='held'||Date.now()-rpSoonAt>60000){vmSetStatus('rpDetailsStatus','',false);rpSoonAt=0;}
   }
-  var rpCutSaid=null;
+  var rpCutSaid=null,rpCancelLate=null;
+  // Rule 747: a cancel that comes after the last copy says what happens and what to do instead, or "".
+  function rpCancelLateText(agent,id,err){
+    var j=rpJob(agent,id),st=j&&j.status||{},cv=rpLiveCutoverFor(agent,id),
+      off=!!cv&&vmArr(cv.steps).some(function(s){return s.id==='shutdown'&&s.state&&s.state!=='pending';}),none=/no cutover is scheduled|too late to cancel/i.test(String(err));
+    if(!none&&!off||!rpCancelRunning&&!rpCancelAsked&&st.state!=='cut-over'){return '';}
+    return 'Too late to cancel: the last copy is done'+(off||(j&&j.spec&&j.spec.shutdownAfterCutover)?' and the old server is going off':'')+'. To go back to it, choose Roll back the move.';
+  }
   function rpCutSaidSync(done,runs){
     if(!rpCutSaid||!rpCutSaid.text||!rpDetail||rpCutSaid.key!==rpDetail.agent+'|'+rpDetail.id){return;}
     if(runs){rpCutSaid.ran=true;return;}
@@ -35819,8 +35829,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     // Rule 398: only step 1 changes what the replacement starts next. One
     // that was turned off instead starts the moved server again.
     byId('lmStartWarn').classList.toggle('hidden',!st||moved||!!lm.left||settled);
-    var lpl=rpLivePlanFor(lm.agent,lm.job),swap=!!(lpl&&lpl.systemMethod==='files');
-    byId('lmStartWarn').textContent=never?'The replacement has not restarted since the cutover. Do not restart it before the roll back is finished: it could start as the moved server, with the same name and address as the original.':'If the replacement was turned off without step 1, it starts as the moved server again, with the same name and address as the original. '+(swap?'Keep it off. To get its own Windows back, turn the original server off first, start the replacement and use step 1.':'Before you turn it on, disconnect its network. Then choose its own Windows in the boot menu, not \u201cMoved server (copy)\u201d, and connect the network again.');
+    var lpl=rpLivePlanFor(lm.agent,lm.job),swap=!!(lpl&&lpl.systemMethod==='files');var lj=rpJob(lm.agent,lm.job),lt=lj?rpTargetForJob(lm.agent,lj):null,lh=lt?(lt.live||{}).info:rpLocalInfo(),onHost=!lpl&&!!lh&&!!(lh.hyperV||lh.isHyperV); // rule 748: the replacement is a new VM there, without a Windows of its own
+    
+    byId('lmStartWarn').textContent=onHost?'Keep the new VM turned off: it starts as the moved server, with the same name and address as the original.':never?'The replacement has not restarted since the cutover. Do not restart it before the roll back is finished: it could start as the moved server, with the same name and address as the original.':'If the replacement was turned off without step 1, it starts as the moved server again, with the same name and address as the original. '+(swap?'Keep it off. To get its own Windows back, turn the original server off first, start the replacement and use step 1.':'Before you turn it on, disconnect its network. Then choose its own Windows in the boot menu, not \u201cMoved server (copy)\u201d, and connect the network again.');
     byId('lmLeave').classList.toggle('hidden',!moved||!cut);
     byId('lmRollback').classList.toggle('hidden',!old||!(cut||retell));
     if(lm.askedFn&&cfmPending===lm.askedFn&&byId(lm.askedId).classList.contains('hidden')){cfmClose();lm.askedFn=null;}
@@ -38192,7 +38203,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       asNoStops=Object.create(null);
       if(!byId('asJobServicesNone')){
         var f=byId('asJobServices').closest('.svc-field'),line=el('label','vr-check'),cb=el('input');
-        cb.type='checkbox';cb.id='asJobServicesNone';line.append(cb,document.createTextNode('No services need to stop on this source'));f.insertAdjacentElement('afterend',line);
+        cb.type='checkbox';cb.id='asJobServicesNone';line.title='The cutover still stops SQL Server, Exchange, DHCP and similar roles that run, so their data arrives whole.';line.append(cb,document.createTextNode('No services need to stop on this source'));f.insertAdjacentElement('afterend',line);
       }
       svcField('asJobServices',list,asServiceMap,asNoStops);byId('asJobShutdownLabel').textContent=svcShutdownLabel(list);
       var l=asState&&asState.local;asJobSetTarget(l&&l.hyperV?'local':'remote');}
@@ -42203,6 +42214,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var noStops=nwCheck('nwSrvNoStops','No services need to stop on this source',false,function(on){
       if(currentID()){s.noStops[currentID()]=on;}
     });
+    noStops.title='The cutover still stops SQL Server, Exchange, DHCP and similar roles that run, so their data arrives whole.';
     function refreshDecision(){
       var id=currentID(),cb=noStops.querySelector('input');
       cb.disabled=!id||svcNames(svc.value).length>0;
