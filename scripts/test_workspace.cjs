@@ -13831,7 +13831,7 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await f.page.locator('#rpPane #rpCardsGrid [data-drive-key="file:D"]').click();await f.page.waitForSelector('#rpDriveDrawer[open]');
   assert.match(await f.page.locator('#rpDriveDrawer').innerText(),/not copied[\s\S]*took 3 files off the new server: a\.bin, b\.bin, c\.bin/i);
   // Rule 704: a failed pass is not the last copy.
-  const lastCopy=(await f.page.locator('#rpDriveDrawer').innerText()).match(/Last copy ([^\n·]*)/);assert(lastCopy,'no last copy');assert(new RegExp('\\b('+good.getHours()+'|'+((good.getHours()%12)||12)+'):'+String(good.getMinutes()).padStart(2,'0')).test(lastCopy[1]),lastCopy[1]+' '+good);
+  const lastCopy=(await f.page.locator('#rpDriveDrawer').innerText()).match(/Last copy ([^\n·]*)/);assert(lastCopy,'no last copy');assert(new RegExp('\\b0?('+good.getHours()+'|'+((good.getHours()%12)||12)+'):'+String(good.getMinutes()).padStart(2,'0')).test(lastCopy[1]),lastCopy[1]+' '+good);
   await f.page.locator('#rpDriveClose').click();
   Object.assign(pl.pairs[0],{state:'done'});['error','failed','failedDetails'].forEach(k=>delete pl.pairs[0][k]);
   delete pl.pairs[0].half;f.repl.serial++;
