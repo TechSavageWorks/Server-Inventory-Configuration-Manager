@@ -528,7 +528,7 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 	// that is cut over: none comes back there (rule 509).
 	r.tasks.Flow = st.State == "cut-over" || done && !cut
 	var losing *ui.Task
-	if canCut && (!done || resume) && !busy && !asked && !lvRunning {
+	if canCut && !r.cutOff(agentID, jobID, j) && (!done || resume) && !busy && !asked && !lvRunning {
 		t := &ui.Task{Text: cutText, Icon: "cutover", Disabled: off || isoLock || held, OnClick: func() { r.openCutForm(agentID, jobID) }}
 		if cutText == cutLosing {
 			losing = t

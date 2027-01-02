@@ -108,6 +108,10 @@ func vsPlanNewer(a, b *VSPlan) bool {
 // copiesEnded is rpCopiesEnded: the job replicates, but its drives had their
 // last copy, so nothing copies them until a person starts them again.
 func (r *Replicate) copiesEnded(agentID string, j RpJob) bool {
+	if r.rpLiveCutoverFor(agentID, j.Spec.ID).calledOff() {
+		a, ok := r.agent(agentID)
+		return ok && a.Live.Reachable
+	}
 	switch j.Status.State {
 	case "idle", "syncing", "error":
 	default:

@@ -73,6 +73,9 @@ func rpCutSays(j RpJob, now time.Time, asked string) string {
 }
 
 func rpEndedWhy(j RpJob) string {
+	if j.calledOff {
+		return "The old server came back before the failover finished, so nothing was taken over. Start drive copies goes on copying from it, and removes what the failover prepared."
+	}
 	return "The drives of " + j.Spec.Name + " had their last copy, so nothing copies them now. Cut over also copies them again."
 }
 

@@ -203,6 +203,7 @@ func (r *Replicate) attachDrives() {
 		for k := range a.Live.Jobs {
 			j := &a.Live.Jobs[k]
 			j.files, j.mixed = nil, nil
+			j.calledOff = r.rpLiveCutoverFor(a.ID, j.Spec.ID).calledOff()
 			sum := rpPlanDrives(r.vsPlan(a.ID, j.Spec.ID), j.Status.State, r.Now())
 			sum.dest = r.jobDest(*j)
 			if rpIsFilesOnly(*j) {

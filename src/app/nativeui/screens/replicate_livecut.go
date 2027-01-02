@@ -47,6 +47,8 @@ type LcView struct {
 	StartedAgain string `json:"startedAgain"`
 	// CameBack: the old server answered again during this cutover.
 	CameBack string `json:"cameBack"`
+	// Failover: the old server was down, so its job knows no cutover.
+	Failover bool `json:"failover"`
 }
 
 // LcStep is lcStep.
@@ -609,6 +611,12 @@ func lcCopying(cv *LcView) bool {
 	return false
 }
 
+// calledOff is rpCalledOff: a failover that ended because the old server came
+// back before this computer started in its place (rule 710).
+func (cv *LcView) calledOff() bool {
+	return cv != nil && cv.Failover && !cv.Running && !cv.Done && rpTime(cv.RolledBack) == "" && lcOnAgain(cv) != "|"
+}
+
 // lcProof is the final copy's checks of a finished cutover.
 func lcProof(cv *LcView) []LcCheck {
 	if !cv.Done {
@@ -815,7 +823,7 @@ func (r *Replicate) lcTimeline(cv *LcView, o lcOpts) ui.Widget {
 			nb.Children = append(nb.Children, lcNote("Rolled back "+FmtWhen(cv.RolledBack, now, false)+": the old server runs again. The next Cut over runs every step from the start."))
 		} else if run.State == "failed" && cv.Error != "" && !cv.Running {
 			msg := "Cut over stopped: " + lcEnded(cv.Error)
-			if !strings.Contains(cv.Error, "Continue the cutover") && !strings.Contains(cv.Error, "Choose Roll back the move") {
+			if !strings.Contains(cv.Error, "Continue the cutover") && !strings.Contains(cv.Error, "Choose Roll back the move") && !strings.Contains(cv.Error, "Choose Start drive copies") {
 				msg += " Fix it and choose Continue the cutover: done steps are skipped."
 			}
 			nb.Children = append(nb.Children, lcBad(msg))
@@ -888,6 +896,8 @@ func (r *Replicate) lcFixButton(agent, job string) ui.Widget {
 	back := j.Status.State == "cut-over"
 	was := r.rpLiveCutoverFor(agent, job)
 	switch {
+	case ok && was.calledOff():
+		b = ui.PrimaryButton(r.copiesFix(j), func() { r.startCopies(agent, job) })
 	case back && was != nil && rpTime(was.StartedAgain) != "":
 		// What it wrote since would be lost by going on (rule 672).
 		b = ui.PrimaryButton("Roll back the move…", func() { r.openRollback(agent, job) })
@@ -911,7 +921,14 @@ func (r *Replicate) canOpenCut(agent, job string, j RpJob) bool {
 	done, busy := j.Status.State == "cut-over" || carries, j.Status.State == "cutting-over" && !carries
 	can, _ := r.canCutNow(agent, job, j)
 	_, resume := r.cutOpenText(agent, job, j)
-	return can && (!done || resume) && !busy && !r.busy && !rpCutAsked(j) && !r.lvRunning(agent, job, j)
+	return can && !r.cutOff(agent, job, j) && (!done || resume) && !busy && !r.busy && !rpCutAsked(j) && !r.lvRunning(agent, job, j)
+}
+
+// cutOff hides Cut over after a failover that the old server called off:
+// going on would lose what it wrote since (rule 710).
+func (r *Replicate) cutOff(agent, job string, j RpJob) bool {
+	cv, pl := r.rpLiveCutoverFor(agent, job), r.net.livePlanFor(agent, j)
+	return cv.calledOff() && pl != nil && cv.Job == pl.Job && rpTime(cv.StartedAgain) != ""
 }
 
 // lvRunning says this job's own live cutover runs now.

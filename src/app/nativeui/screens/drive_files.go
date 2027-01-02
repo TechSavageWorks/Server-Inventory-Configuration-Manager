@@ -200,7 +200,11 @@ func VerifyRows(p VSPair, dest string) (rows [][2]string, notes []string) {
 			parts = append(parts, b(p.DestUsed)+" used on drive")
 		}
 		if len(parts) > 0 {
-			rows = append(rows, [2]string{"Verified on " + dest, strings.Join(parts, ", ")})
+			on := "Verified on "
+			if halfText(p, time.Time{}) != "" {
+				on = "Verified before the stop on "
+			}
+			rows = append(rows, [2]string{on + dest, strings.Join(parts, ", ")})
 		}
 	}
 	if staged && p.DestUsed > 0 {

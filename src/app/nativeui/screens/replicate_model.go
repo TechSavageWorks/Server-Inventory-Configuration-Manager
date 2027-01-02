@@ -184,6 +184,8 @@ type RpJob struct {
 	// awayText says so in words (rpAwayText), whatever the job's state is.
 	away     bool
 	awayText string
+	// calledOff: its failover ended as the old server came back (rule 710).
+	calledOff bool
 	// cutRuns: a cutover runs, which resumes a paused job itself, so nothing
 	// offers Resume meanwhile (rpCutRunsJob, rule 675).
 	cutRuns bool
