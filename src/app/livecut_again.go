@@ -79,9 +79,9 @@ func (b *lcBeside) Last(now time.Time) (replJobView, time.Time, bool) {
 // lcBackText is why a cutover stops when the old server came back.
 func lcBackText(started bool, answering string) string {
 	if started {
-		return fmt.Sprintf("the old server "+lcStartedWords+" (still answering: %s), so its services may run again and what is saved there now is not on this computer. This computer did not take its place. Choose Roll back the move, then cut over again", answering)
+		return fmt.Sprintf("the old server "+lcStartedWords+" (still answering: %s), so its services may run again and what is saved there now is not on this computer. This computer did not take its place. "+lcGoBackWords, answering)
 	}
-	return fmt.Sprintf("the old server's address answers again (%s). Turn the old server off or disconnect it from the network so only one of the two servers is on it, then continue", answering)
+	return fmt.Sprintf("the old server's address answers again (%s). Turn the old server off or disconnect it from the network so only one of the two servers "+lcOffFirstWords, answering)
 }
 
 // lcStartedWords are in the reason of every version whose agent said that the
@@ -91,9 +91,39 @@ const lcStartedWords = "started again after it was asked to shut down"
 // lcKnowStartedAgain reads StartedAgain from a cutover that a version before
 // 3.6.168 stopped: it recorded only CameBack and the reason (rule 672).
 func lcKnowStartedAgain(v *lcView) {
+	if !v.Failover && len(v.Steps) > 0 && v.Steps[0].ID == "prepare" && len(v.Steps) <= 2 {
+		v.Failover = true // versions before 3.6.184 didn't say it
+		v.Error = lcFailoverWords(v, v.Error)
+	}
 	if v.StartedAgain.IsZero() && !v.CameBack.IsZero() && !v.Done && strings.Contains(v.Error, lcStartedWords) {
 		v.StartedAgain = v.CameBack
 	}
+}
+
+// lcGoBackWords end the reason of a cutover that stopped because its old
+// server is on again.
+const lcGoBackWords = "Choose Roll back the move, then cut over again"
+
+// lcOffFirstWords end it when the old server may have been on all the time.
+const lcOffFirstWords = "is on it, then continue"
+
+// lcFailoverWords names the way on after a failover, whose old server was
+// never cut over and so has nothing to roll back (rule 710).
+func lcFailoverWords(v *lcView, text string) string {
+	if v == nil || !v.Failover {
+		return text
+	}
+	text = strings.Replace(text, lcGoBackWords, "Choose Start drive copies to go on copying from it", 1)
+	if strings.HasSuffix(text, lcOffFirstWords) {
+		text += ". To keep the old server instead, choose Start drive copies"
+	}
+	return text
+}
+
+// calledOff says whether the record is a failover that ended because the old
+// server came back before this computer started in its place.
+func (v *lcView) calledOff(job string) bool {
+	return v != nil && v.Job == job && v.Failover && !v.Running && !v.Done && v.RolledBack.IsZero() && !(v.StartedAgain.IsZero() && v.CameBack.IsZero())
 }
 
 // lcSameStart says whether a Windows that has run for up at now already ran
@@ -112,7 +142,7 @@ func lcArmedStill(armed, restart time.Time, here bool, now time.Time, up time.Du
 // lcOnAgainText is why a cutover stops when a server that had been confirmed
 // off answers again and its agent does not say since when it runs.
 func lcOnAgainText(answering string) string {
-	return fmt.Sprintf("the old server answers again (%s) after it had been off, so it was most likely turned on again and what is saved there now is not on this computer. This computer did not take its place. Choose Roll back the move, then cut over again", answering)
+	return fmt.Sprintf("the old server answers again (%s) after it had been off, so it was most likely turned on again and what is saved there now is not on this computer. This computer did not take its place. "+lcGoBackWords, answering)
 }
 
 // lcSureOff says whether the last cutover of this job confirmed the old

@@ -48,6 +48,13 @@ func lcUnrecordedRollback(v *lcView, src lmState, st replJobStatus, here string)
 		return "It cannot be confirmed that the computer answering is the old server and not the moved one."
 	case strings.EqualFold(acShort(src.Computer), acShort(here)):
 		return "This computer has the old server's name, so it may be the moved server."
+	case v != nil && v.calledOff(v.Job):
+		// A failover never told the old server of a cutover, so its job has
+		// no such time to compare with (rule 710).
+		if st.State == "" || st.State == replStateCutover || st.State == replStateCutDone {
+			return "The old server's job is cut over or not known."
+		}
+		return ""
 	case !lcReplicates(st.State):
 		return "The old server's job does not replicate."
 	case st.CutoverAt.IsZero() || st.RecoveryPoint.IsZero() || !st.RecoveryPoint.After(st.CutoverAt):

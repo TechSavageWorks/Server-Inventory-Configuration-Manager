@@ -76,6 +76,12 @@ func TestFailoverMonitorStepsThroughItsStates(t *testing.T) {
 	if _, act = rmStep(st, s, job, rmBeat{Answered: true}, now); act != rmDoNothing {
 		t.Fatalf("back twice: %v", act)
 	}
+	// Rule 710: this computer never started in its place, so nobody is asked
+	// to turn off the only server there is, and its job isn't paused.
+	st, act = rmStep(rmStatus{State: rmFailedOver}, s, job, rmBeat{Answered: true, NotStarted: true}, now)
+	if st.State != rmBack || act != rmDoEarly || strings.Contains(st.Detail, "shut it down") || !strings.Contains(st.Detail, "Start drive copies") {
+		t.Fatalf("back early: %+v %v", st, act)
+	}
 
 	off := s
 	off.Mode = rmModeOff
