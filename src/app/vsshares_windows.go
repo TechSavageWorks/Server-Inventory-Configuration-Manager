@@ -160,6 +160,21 @@ func vsShareSettings(in map[string][]string) map[string][]string {
 	return out
 }
 
+// vsShareLeftOut says a share's folder is on a data drive that stays behind by
+// choice (rule 750): the move goes on without it. SYSVOL and the other shares
+// a role makes are never left behind quietly.
+func vsShareLeftOut(plan *vsPlan, name, path string) bool {
+	if vmRoleShareSkip[strings.ToLower(name)] {
+		return false
+	}
+	for _, p := range plan.Pairs {
+		if strings.EqualFold(p.Letter, path[:1]) {
+			return p.Dest == "" && !p.System
+		}
+	}
+	return false
+}
+
 func vsSharePaths(plan *vsPlan, src, copy vsShares) ([]string, error) {
 	if !reflect.DeepEqual(vsShareSettings(src.Definitions), vsShareSettings(copy.Definitions)) {
 		return nil, errors.New("share names, paths or settings differ from the old server")
@@ -189,6 +204,9 @@ func vsSharePaths(plan *vsPlan, src, copy vsShares) ([]string, error) {
 				}
 				dest = filepath.Join(p.Dest, path[3:])
 			}
+		}
+		if dest == "" && vsShareLeftOut(plan, name, path) {
+			continue
 		}
 		if dest == "" {
 			return nil, fmt.Errorf("share %s is outside the drives being copied", name)
