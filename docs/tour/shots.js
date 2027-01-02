@@ -1,12 +1,12 @@
 // Written by scripts/capture_tour.cjs: the screen each tour screenshot shows and where its pins sit (percent of the image).
 window.TOUR_SHOTS = {
- "version": "3.6.184",
+ "version": "3.6.185",
  "width": 1440,
  "height": 900,
  "shots": {
   "this-server": {
    "screen": "Discovery → Servers",
-   "sha256": "17759a5176a800b8ae2823033bff531436fe86180e548ab9a3badc078b03eed4",
+   "sha256": "0713070e3345b8d8c1194674d34887d742e3eeaf8ec13e4231d641f619c79777",
    "selectors": [
     "#discoveryNav [data-tool=\"server\"]",
     "#outputPath",
@@ -77,7 +77,7 @@ window.TOUR_SHOTS = {
   },
   "restore-package": {
    "screen": "Build & Move → Restore & move roles",
-   "sha256": "9e550dc3f031b8bc6d7a005f0461bd3f718e65221a292658fca711af675d58b4",
+   "sha256": "8ba34e786f9e3a3dc1c2663cc9089cf210331f1b349c9ae960be12e1ce9b3ff5",
    "selectors": [
     "#restoreWhat",
     "#restoreMismatch",
@@ -110,7 +110,7 @@ window.TOUR_SHOTS = {
   },
   "restore-live": {
    "screen": "Build & Move → Restore & move roles",
-   "sha256": "a9041c4c47ea190d16c4a2eb0c4bc695dd70128ea257832518d7c150d93392da",
+   "sha256": "d9f3073e8026ea7fe8daee4cda1f2b3116a8c330c0436ea5a40dad998898bf94",
    "selectors": [
     "#rlOld",
     "#rlLook",
@@ -138,7 +138,7 @@ window.TOUR_SHOTS = {
   },
   "vmware-host": {
    "screen": "Discovery → Virtualization Platforms",
-   "sha256": "3d2f8a30b63f3dc988a14b92241e199412a67a1bbea84594f13139b3fdff2673",
+   "sha256": "cfac1f6706abfb236a337f184a3e3d3968b0ce246b166a69a3fdced7a3c642dd",
    "selectors": [
     "#vmInvTree",
     "#vmObjTabs",
@@ -166,7 +166,7 @@ window.TOUR_SHOTS = {
   },
   "vmware-vm": {
    "screen": "Discovery → Virtualization Platforms",
-   "sha256": "984e08537bbfb9042f4ca16c5b6f3ccf2898e847547462df2a81c58b174f1e97",
+   "sha256": "67e64bb9fc84b7075397ed569fcc12040e5cb3013e45564c733aa70e31cf9d82",
    "selectors": [
     "#vmDrawerTitle",
     "#vmObjTabs",
@@ -189,7 +189,7 @@ window.TOUR_SHOTS = {
   },
   "vmware-utilization": {
    "screen": "Discovery → Virtualization Platforms",
-   "sha256": "f327fe218096562edd5a42ab1af467d98034c588fb1ec7c816c92a1c293611b9",
+   "sha256": "9c85860619c03d309e27455b43f5e6f89db9d6a87d68cc12d133763b615ab7f2",
    "selectors": [
     "#hvuData [data-hvu-tile=\"cpu\"]",
     "#hvuHosts",
@@ -212,7 +212,7 @@ window.TOUR_SHOTS = {
   },
   "hyperv-utilization": {
    "screen": "Discovery → Virtualization Platforms",
-   "sha256": "32e527e8cd59e0e3baf618218043912f5bd9e98d5fa3d082982ca0757a9bfe74",
+   "sha256": "996fc28f4bd4a0d18313987f93180bdf09cedf3a4c9163ec4f0cf21db5c51378",
    "selectors": [
     "#vmConnTabs [data-conn-server]:not([aria-selected=\"true\"])",
     "#hvuData [data-hvu-tile=\"cpu\"]",
@@ -235,7 +235,7 @@ window.TOUR_SHOTS = {
   },
   "recorded-hosts": {
    "screen": "Discovery → Discovered systems",
-   "sha256": "c06ee0816c971b2f7348da1608c6cd28881201432ec6e0850fb3f26507f39c5f",
+   "sha256": "ae7448003d524c6f9fd3ac45a3a7dd22f38fadc5b92464f9436ae5622d25c719",
    "selectors": [
     "#haTiles [data-ha-filter=\"removed\"]",
     "#haSearch",
@@ -258,7 +258,7 @@ window.TOUR_SHOTS = {
   },
   "directory": {
    "screen": "Discovery → Directory and Exchange",
-   "sha256": "08666bf305c616bd40972a74911866008b112c51f7752382df8e45bda13796fe",
+   "sha256": "d33a7fa1f4f6aef808b00c07b5c09839bf875a302bfdcefb5e91096ec03a864e",
    "selectors": [
     "#dxAddAD",
     "#dxTiles",
@@ -281,7 +281,7 @@ window.TOUR_SHOTS = {
   },
   "vmware-readiness": {
    "screen": "Discovery → Virtualization Platforms",
-   "sha256": "29600c10129475c7c5385a016a4380dd1cf3ab3b60ffa0683f3711c42f1b77f1",
+   "sha256": "bb7a89ecd0314dacdc9000e6e7a7db76893128b1e199294a012975d13cad3c0e",
    "selectors": [
     "#vmCountBlocked",
     "#vmObjTasks .dp-task[data-label^=\"Migrate \"]",
@@ -314,7 +314,7 @@ window.TOUR_SHOTS = {
   },
   "vmware-report": {
    "screen": "Readiness report (HTML, also Word and PDF)",
-   "sha256": "00a7abd24f362209bd80ddda8210ea7d85b1a9ec579ee3921306f9fb21b7bac4",
+   "sha256": "9abde44bf5c6fceb3edde24802654aec66d1493558d621fa706f9cc8bc8f81f8",
    "selectors": [
     "nav.side",
     ".tile",
@@ -337,7 +337,7 @@ window.TOUR_SHOTS = {
   },
   "new-migration": {
    "screen": "Build & Move → + New migration",
-   "sha256": "6f5b8897ee5b6ad42fafac65ae8a2b39743811091425ae68ae4e579ca4809567",
+   "sha256": "016ba910f12de746f792ad2279629c1ec2c86c05e0e4ed729a95c3384acf4a8d",
    "selectors": [
     "#nwStepper",
     "#nwHere",
@@ -375,7 +375,7 @@ window.TOUR_SHOTS = {
   },
   "new-migration-how": {
    "screen": "Build & Move → + New migration",
-   "sha256": "77915a2e1fc3e3883607605d9baaba1dd836d95e14ad2926b6c65cca2e09a3da",
+   "sha256": "4a43ae3a693e4f36d0811c6028efb54d17d76fa2a97dbefffde722d6c9805b00",
    "selectors": [
     "#nwStepper",
     "[data-nw-method]",
@@ -398,7 +398,7 @@ window.TOUR_SHOTS = {
   },
   "new-migration-options": {
    "screen": "Build & Move → + New migration",
-   "sha256": "4b3572a001136c98d5e99196daafb2e26d5a681a5a0868aa39e32236411fcedc",
+   "sha256": "85bf3aedf13bfc179a820fe23b9a08508eb387130c8329cfded15981d29bda1b",
    "selectors": [
     "#nwMarkSource",
     "#nwFixUp",
@@ -421,7 +421,7 @@ window.TOUR_SHOTS = {
   },
   "new-migration-review": {
    "screen": "Build & Move → + New migration",
-   "sha256": "a5ac3de9a587e2ad4d18e9ceac90d8bb7a3213aee2bd2c812fc431e79c219bae",
+   "sha256": "1bd26cda78a162475992d50a85dac8a47d3d68ecc35dece59bb2da3ea0616f27",
    "selectors": [
     "#nwStep h3, #nwStep h2",
     "#nwStep *@@Checks",
@@ -449,7 +449,7 @@ window.TOUR_SHOTS = {
   },
   "new-migration-status": {
    "screen": "Build & Move → + New migration",
-   "sha256": "a5002de19c48d47955c1d4e78f456531ae06088cbbfffd38e4d5506c02bd1747",
+   "sha256": "e13620d9bd580dbaa2071d8386f16e3fcaac355e042caf8e36fc6cc433c13a17",
    "selectors": [
     "#nwStepper",
     "#nwStep .vm-tile, #nwStep [data-nw-filter]",
@@ -487,7 +487,7 @@ window.TOUR_SHOTS = {
   },
   "migration-plans": {
    "screen": "Build & Move → Jobs",
-   "sha256": "67396a65c1c613d8983051bddfb50da6895e5511e4def0f40ff08d21b5bb8565",
+   "sha256": "339a1d5700706974f84878b858d8e3c13e5bf51ddc1291e76af6949add1a01a4",
    "selectors": [
     "#mpPlanPick",
     "#mpProgress",
@@ -515,7 +515,7 @@ window.TOUR_SHOTS = {
   },
   "migration-plans-actions": {
    "screen": "Build & Move → Jobs",
-   "sha256": "e78209b177decad6a6d4d968d4b7db0194b0e89c362fcbb3c31262b97509ceaf",
+   "sha256": "bc87eccd77cb8cfb47a15b4f1e2bdeb6ef54edbe2665f26f10ba140f67679458",
    "selectors": [
     "#mpRunGroup",
     "#mpGoBar",
@@ -543,7 +543,7 @@ window.TOUR_SHOTS = {
   },
   "plan-rolling": {
    "screen": "Build & Move → Runbook and network map",
-   "sha256": "094031c0e2a8544ee0b50f9ebf63889835827b145ae4e2c3dafc3d9a468aa2b8",
+   "sha256": "e38b1b62b02b785c33234f20c19f15e4b72a99ce59ccde0990cc64dec13e1912",
    "selectors": [
     "#vmCapAuto",
     "#vmSuggestStages",
@@ -576,7 +576,7 @@ window.TOUR_SHOTS = {
   },
   "hvbuild": {
    "screen": "Build & Move → Build Hyper-V hosts",
-   "sha256": "2a6e0881f0ddf08685deb4a6b9a3f83b61e592682e58250edd5747356dab7ea1",
+   "sha256": "6b8a4a9d9d3d606d7d6db744713400e9ac033154ceb2cca6c0a48a63a49c1993",
    "selectors": [
     "#hbModeNew",
     "#hbModeCluster",
@@ -604,7 +604,7 @@ window.TOUR_SHOTS = {
   },
   "move-vms": {
    "screen": "Build & Move → Move VMs",
-   "sha256": "b3f863c405f453448b5c1b688f37520168912fafb8f42e694b37c07f99198f7f",
+   "sha256": "579c87a898b2d6312f0c1e335a62f46376946221e3f12ed1b4834b1092e0cf90",
    "selectors": [
     "#vmObjTasks .dp-task[data-label=\"Prepare VM…\"]",
     "#vmMove button@@This computer is the Hyper-V host",
@@ -637,7 +637,7 @@ window.TOUR_SHOTS = {
   },
   "replicate": {
    "screen": "Build & Move → Replicate servers",
-   "sha256": "843e061bc21ad550ce0335fac39519263870aab37732e2bcabcf438ce6c0d0b5",
+   "sha256": "a88438bcf9dce8c7f871f778ab674a12e63e6b8092ea2b374bb379fe579ce926",
    "selectors": [
     "#rpSummary",
     "#rpAddServer",
@@ -675,7 +675,7 @@ window.TOUR_SHOTS = {
   },
   "reconnect-windows": {
    "screen": "Build & Move → Replicate servers",
-   "sha256": "40a63fc6bcb546acb1ad7eecba836a5bb5c2c6bc07c7ad6b8304fa7c90398006",
+   "sha256": "b5dd122dcd1b61ebcaca9bfd41dd230cd3e297da87979dfc2d273d85d67f98ef",
    "selectors": [
     "#rpAgents tr[data-rp-row=\"ag4|j-filesrv02\"] td:first-child",
     "#rpLiveDrives [data-drive-key=\"file:C\"] .rp-card-badge@@Pick destination",
@@ -698,7 +698,7 @@ window.TOUR_SHOTS = {
   },
   "transfer-resume": {
    "screen": "SQL01 to HV01 details",
-   "sha256": "612d53e2c4b91287b5576f28cda72ea2289791958a871735c0116b4ad29484e8",
+   "sha256": "4e03ee2f5fdbf7e716b7762dff5f7eac5156075da2234f230c719956709dbe16",
    "selectors": [
     "#rpTransferMeters progress",
     "#rpTransferMeters .rp-meter-grid span@@Network",
@@ -732,7 +732,7 @@ window.TOUR_SHOTS = {
   },
   "service-rehearsal": {
    "screen": "Cut over APP03 to APP03-NEW",
-   "sha256": "c7503283fd077c77c89cc10cb92a5c72fe7b32a0018e25d414118fc8911dcbee",
+   "sha256": "c57abcc71f6f466729d4c9c287c050dad021e218b78dc501f6151c2e9e98c133",
    "selectors": [
     "#rpCutLiveText",
     "#rpCutShutdown",
@@ -755,7 +755,7 @@ window.TOUR_SHOTS = {
   },
   "verify-checks": {
    "screen": "Change SQL01 to HV01",
-   "sha256": "e66e0999b321d4eaff9cbcbe38dce24d3d76863cbba151b61aef48dc3cb89494",
+   "sha256": "75e7f5425a0091e6d69b680b9d713d0d35b87f017b8419b33f983982fa71a29a",
    "selectors": [
     "#pfSummary",
     "#pfResults span@@D:",
@@ -789,7 +789,7 @@ window.TOUR_SHOTS = {
   },
   "verify-versions": {
    "screen": "Change SQL01 to HV01",
-   "sha256": "dba6aa4c2cc08b0c259d6893bb04c99cdda4e27fd15242b4363f845e53afabb2",
+   "sha256": "3bdefafa98420b63fcec0183e0bef38107c74b6a087f09c558c40d0f7eddfa75",
    "selectors": [
     "#mcPeers .mc-peer:last-child",
     "#mcSummary",
@@ -818,7 +818,7 @@ window.TOUR_SHOTS = {
   },
   "verify-tests": {
    "screen": "Verification → Test failover",
-   "sha256": "e4e237932a13c8009cc39945d8bf2f7709c64a10f36a50ac0f82d42d4c4e6b89",
+   "sha256": "f26660e0998c721f390690f8a11fdd5ac5ef1fdee36070889c8a6b1315ebedb3",
    "selectors": [
     "#vrBody h3@@SQL01-TEST",
     "#vrBody [aria-label=\"Result\"]",
@@ -847,7 +847,7 @@ window.TOUR_SHOTS = {
   },
   "verify-apps": {
    "screen": "Verification → Applications",
-   "sha256": "8ffd5d01185b2ad7aaabf19db46086f940b494d281dd0bd830466fa7b080ed3c",
+   "sha256": "fca41c89dc60d374834ee0e4a3cc83f635e15723689528828732e44f371b3fce",
    "selectors": [
     "#vrBody [aria-label=\"Checking\"]",
     "#vrBody button@@Run checks",
@@ -876,7 +876,7 @@ window.TOUR_SHOTS = {
   },
   "verify-services": {
    "screen": "Verification → Services",
-   "sha256": "dc325440bce065df0e9bcc309d9ba83058829e8bb3587dc5f97fbfc2fdeaf49c",
+   "sha256": "9fe0e2d29ef76890fffb87cd4c529288862a5f9e99edf37b4340a4011f1b6db8",
    "selectors": [
     "#vrBody [aria-label=\"After the move\"]",
     "#vrBody [type=\"number\"]",
@@ -905,7 +905,7 @@ window.TOUR_SHOTS = {
   },
   "verify-moved": {
    "screen": "Verification → Services",
-   "sha256": "2c86925b0dd5eed826d3e12833ca487c9cf84dc0ae5548b90d031b7cbcbd4c2f",
+   "sha256": "6a2c39f6c73ff8a561b856084102f9699566a1e8347fa97b6cfd4ce452383cdb",
    "selectors": [
     "#vrBody .vr-guide",
     "#vrBody .vr-check",
@@ -934,7 +934,7 @@ window.TOUR_SHOTS = {
   },
   "verify-trends": {
    "screen": "Verification → Trends",
-   "sha256": "cfb1948bdf60b15919482fe1d707347c9fd0ee712848a71850c6486256814b51",
+   "sha256": "d16d459a32216709ef7062de796ade0604db19827090da605a8c915e7b9dd606",
    "selectors": [
     "#vrBody .tr-choice:nth-child(2)",
     "#trSeries button@@1 hour",
@@ -968,7 +968,7 @@ window.TOUR_SHOTS = {
   },
   "verify-recovery": {
    "screen": "Application recovery tests",
-   "sha256": "7c82366b6bb91719a927cdaea8d02cb93400a41b6959e505cbbf1a5c7be52a0c",
+   "sha256": "b8b61c0353632cecb392c07370e59718cee3f09e1bb318cdaa154e58056162c5",
    "selectors": [
     "#trial_owner",
     "#trial_reference",
@@ -1002,7 +1002,7 @@ window.TOUR_SHOTS = {
   },
   "native-setup": {
    "screen": "Native replication",
-   "sha256": "d15e5102aa64fa73ac30d97d445a3402dbae1e036f810817316760f6642f0f34",
+   "sha256": "01b669f9384a948ffdae8bb7e2c1b1a2e8f14b49051895614ad701f72c213c4a",
    "selectors": [
     "#nrpDrive",
     "#nrpSourceLog",
@@ -1036,7 +1036,7 @@ window.TOUR_SHOTS = {
   },
   "native-review": {
    "screen": "Native replication",
-   "sha256": "79d336bae7786398171d6e1695ace36be9d9f118d18d644ccd10d5c36b173ed4",
+   "sha256": "864a498b02e2e2e99a5f02c7aa6736df0db89b91d31829f5b6a3be5d88a659c1",
    "selectors": [
     "#nrpContent summary",
     "#nrpContent .cfm-tick",
@@ -1138,7 +1138,7 @@ window.TOUR_SHOTS = {
   },
   "disk-calculator-live": {
    "screen": "Disk size calculator",
-   "sha256": "6c6c6cbce6f946e3da5b4b8a28aaee29f681bddb83faef61f93f2699410c97c1",
+   "sha256": "3bf8935ac94bfee4dee7995d0091138c6839bb85caa606b8099e74d27ebd27e9",
    "selectors": [
     "#dsFields [data-ds=\"used\"] + span",
     "#dsFields [data-ds=\"os\"] + span",
@@ -1172,7 +1172,7 @@ window.TOUR_SHOTS = {
   },
   "extend-drive": {
    "screen": "Extend Windows drive",
-   "sha256": "22c39646fb60ca7338ab5ed80d97d1649240935f41d45614a6c7360e8cad5e5b",
+   "sha256": "9d134ec2c7263762e5047a130fcff248c0b379568b5e9fe37a29ea9d25b50b20",
    "selectors": [
     "#growTarget",
     "#growLayout .grow-partitions",
@@ -1200,7 +1200,7 @@ window.TOUR_SHOTS = {
   },
   "extend-drive-review": {
    "screen": "Review drive extension",
-   "sha256": "c2fa3012d102007550df46d7b2e0e9734573f04be6c08750b2ce96e5054d3e85",
+   "sha256": "601b5d1ed8650482808f00b9cf39926a073dff69abcac17dfd049fffd00b817c",
    "selectors": [
     "#growChange",
     "#growSteps",
@@ -1223,7 +1223,7 @@ window.TOUR_SHOTS = {
   },
   "extend-drive-existing": {
    "screen": "Extend Windows drive",
-   "sha256": "99245075591cc2d995e92179fea2a713857df1a048e721510793515b87dd2047",
+   "sha256": "f3ba5e9fdb63730c22e976bd95cf720295810809a508c9ed636d84ed8af8c424",
    "selectors": [
     "#growRead",
     "#growLayout .grow-legend",
@@ -1251,7 +1251,7 @@ window.TOUR_SHOTS = {
   },
   "extend-drive-aligned": {
    "screen": "Extend Windows drive",
-   "sha256": "4685323da5ab40fa1b850894c56a1e9d16986690eb44a7bd4bb2ea209f9ed31d",
+   "sha256": "bbf0595aadca08398994a10641f642b5073e8313dff08eb4a4fdc4927f294f89",
    "selectors": [
     "#growLayout .grow-partitions",
     "#growScaleNote summary",
@@ -1285,7 +1285,7 @@ window.TOUR_SHOTS = {
   },
   "sql": {
    "screen": "Build & Move → Move SQL databases",
-   "sha256": "b6586b787003b77e4868cce206ebb8eddbba35b639fc6733ac26ab26ddd73425",
+   "sha256": "7d2b00373798cf5094159a8a8678a036d3809c2632b1fd04e045366fd8ddef11",
    "selectors": [
     "#sqPlans *@@Finance SQL to SQL22",
     "#sqPlans *@@Log shipping",
@@ -1323,7 +1323,7 @@ window.TOUR_SHOTS = {
   },
   "dc": {
    "screen": "Build & Move → Domain controllers",
-   "sha256": "5a4744087491deafd6751b7d20fabaee3642fd376079635fe4323d43975cd5ba",
+   "sha256": "6c0e6a2f9d268f41906f80d28deae3d449879dcdee11576f5115b31fb35c1335",
    "selectors": [
     "#dcKinds",
     "#dcPlans *@@Build the new DC",
@@ -1366,7 +1366,7 @@ window.TOUR_SHOTS = {
   },
   "shares": {
    "screen": "Build & Move → Files & shares",
-   "sha256": "07f0ae66411058d3e02bad4ee3bfc963580fd568debe3620dc7e76dd7db3e4c7",
+   "sha256": "efe0223967932565f17c801fd3c29663d3e0dba242ff0df08bb39330b376d58f",
    "selectors": [
     "#migrateParent",
     "#migrateShares input[type=text]",
@@ -1399,7 +1399,7 @@ window.TOUR_SHOTS = {
   },
   "convert": {
    "screen": "Build & Move → Convert disk images",
-   "sha256": "40b125d9b373a43aa956c79d35fdd49209c43e7f5f28cdc318d465b9d2134b66",
+   "sha256": "b5cbc9b6a62d2cba784f9d095e1d5f4cfd0c6983404bb9a4e0c538e3315d3f9b",
    "selectors": [
     "#cvLocal",
     "#cvInfo",
@@ -1437,7 +1437,7 @@ window.TOUR_SHOTS = {
   },
   "all-servers": {
    "screen": "Build & Move → Jobs",
-   "sha256": "31ab1085fb9ec9a84527adb9aa516a6f7bd7b10194a257f4ce20185b8cb92749",
+   "sha256": "60ef025dcb411bcd055127f0dd1c1caca2fb16b7e5529eace8dc23275d1b0876",
    "selectors": [
     "#asSummary",
     "#sdViewSwitch",
@@ -1538,7 +1538,7 @@ window.TOUR_SHOTS = {
   },
   "verify-findings": {
    "screen": "Verification → Findings",
-   "sha256": "688f44f091c0cab2afdf300fdc1adcca5b12705e19da28391af6c277e3575b40",
+   "sha256": "17fb1c98cfd78f07662226dae47d281407715025f901f5306746a6e12826d7b8",
    "selectors": [
     "#vrBody .vr-finding h3",
     "#vrBody button@@Next step",
@@ -1596,7 +1596,7 @@ window.TOUR_SHOTS = {
   },
   "rollback": {
    "screen": "Build & Move → Roll back",
-   "sha256": "c631c3999697b1bc1e9753cb2220051ba08c3fc4f1f6a95af2bc1384751d0d79",
+   "sha256": "0868f68f9acc298d502a28bdf823e7045cc7ce5e4dd3f486dcc9ca79058c8ce2",
    "selectors": [
     "#rbList *@@Can be rolled back",
     "#rbList button@@Roll back",
@@ -1619,7 +1619,7 @@ window.TOUR_SHOTS = {
   },
   "rollback-dialog": {
    "screen": "Roll back PRINT01",
-   "sha256": "aab3d00a65c901c1f3c77a4375babfdec69e92ea2e7d6b8863c7a44b4b284e2f",
+   "sha256": "88566372ea1bf429d679d624a7c1e071fc02c1a63140bc08fdcddfca372f2f27",
    "selectors": [
     "#rbDialogData",
     "#rbDialogSteps",
@@ -1647,7 +1647,7 @@ window.TOUR_SHOTS = {
   },
   "console": {
    "screen": "VM consoles",
-   "sha256": "4e9a116343237f736838db9f02ed18b0831d6232a1f4d580aa58f3f03f2716aa",
+   "sha256": "e667eef0fe86366f98daae562be0740eab3dbe6851d5f0c410a144ff3abc89c1",
    "selectors": [
     "#consoleDialog button@@Ctrl+Alt+Del",
     "#cnPasteButton",
@@ -1685,7 +1685,7 @@ window.TOUR_SHOTS = {
   },
   "settings-production": {
    "screen": "Help → Settings",
-   "sha256": "08caeef9b15048800d43e8680e772ada9153c5085cd44e236f49026df971ac83",
+   "sha256": "f7293a7f206c9114e5999bd4bf1064f8c6e82a137fe757c9e0ae7a7332187968",
    "selectors": [
     "#pgReservePct",
     "#pgStopPct",
@@ -1713,7 +1713,7 @@ window.TOUR_SHOTS = {
   },
   "about": {
    "screen": "Help → About and updates",
-   "sha256": "fb3d1b9a00ba3d0ed56718d4adef39a64e8a1afb4f9e9e51eeeaa291c4dc8e48",
+   "sha256": "0658e10e4e8693a1355a78a6b325938925a9cf6b9fd4718b81d7aa35bf3b5faa",
    "selectors": [
     "#aboutUpdate",
     "#updateCheckButton",

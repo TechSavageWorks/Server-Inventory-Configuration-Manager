@@ -2928,6 +2928,9 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 		}
 		if job.status.State == replStateSyncing {
 			job.status.Message = "Sending what changed."
+			if job.status.InitialCopyAt.IsZero() {
+				job.status.Message = "Making the first copy."
+			}
 		}
 		a.mu.Unlock()
 		var read, sent int64
@@ -3290,6 +3293,21 @@ func (a *replAgent) runRound(ctx context.Context, job *replJob, spec replJobSpec
 		job.status.State = replStateIdle
 		job.status.NextRun = a.now().Add(5 * time.Minute).UTC()
 		job.status.Message = err.Error() + " Next try at " + job.status.NextRun.Format("15:04") + " UTC."
+		// What it copied before the drive was almost full counts: without a
+		// record the history shows only the short rest (rule 711).
+		if replDiskBytes(job.status.Disks) > 0 {
+			a.appendRecentRoundLocked(job, replRoundRecord{
+				Kind:            recKind,
+				Status:          "stopped",
+				StartedAt:       started.UTC(),
+				FinishedAt:      job.status.LastEnd,
+				DurationSeconds: roundDur,
+				Read:            replDiskRead(job.status.Disks),
+				Sent:            replDiskBytes(job.status.Disks),
+				Error:           err.Error(),
+				Disks:           diskSnaps,
+			})
+		}
 		if job.status.LastError != err.Error() {
 			a.logLocked(job, "%s", err.Error())
 		}

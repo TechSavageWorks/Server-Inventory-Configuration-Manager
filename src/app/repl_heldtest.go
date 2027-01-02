@@ -88,3 +88,21 @@ func replJobsOnCopies(rows []replAgentRow, copies []string) map[string][]string 
 	}
 	return out
 }
+
+// replDiskBytes is what a round sent for all of its disks.
+func replDiskBytes(disks []replDiskStatus) int64 {
+	total := int64(0)
+	for _, disk := range disks {
+		total += disk.Sent
+	}
+	return total
+}
+
+// replDiskRead is what a round read from all of its disks.
+func replDiskRead(disks []replDiskStatus) int64 {
+	total := int64(0)
+	for _, disk := range disks {
+		total += disk.Read
+	}
+	return total
+}

@@ -2505,6 +2505,9 @@ func mhRecomputeMigration(m *mhMigration) {
 		summary   mhDriveSummary
 		deltaSecs []float64
 		rates     []float64
+		// whole: the first copy is complete. Its stopped attempts count
+		// toward its time (rule 711).
+		whole bool
 	}
 	accums := map[string]*driveAccum{}
 	// Seed from existing drive metadata and pruned-carry fields.
@@ -2636,9 +2639,10 @@ func mhRecomputeMigration(m *mhMigration) {
 				ds.LastSeconds = d.DurationSeconds
 			}
 			if s.Kind == "initial" {
-				if ds.InitialSeconds == 0 && d.DurationSeconds > 0 {
-					ds.InitialSeconds = d.DurationSeconds
+				if !acc.whole && ds.PrunedInitialSec == 0 && d.DurationSeconds > 0 {
+					ds.InitialSeconds += d.DurationSeconds
 				}
+				acc.whole = acc.whole || d.Status == "ok" || d.Status == "done" || d.Status == "warning"
 			} else {
 				ds.DeltaCount++
 				if d.DurationSeconds > 0 && (d.Status == "ok" || d.Status == "done" || d.Status == "warning") {
