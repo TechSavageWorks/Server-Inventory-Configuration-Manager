@@ -2,7 +2,6 @@ package screens
 
 import (
 	"context"
-	"fmt"
 	"math"
 	"sort"
 	"strings"
@@ -571,7 +570,11 @@ func (fs *fileSection) copyExclusions() {
 // retryShadow is #rpDriveRetry for a drive copied as files: a copy of that
 // drive now, read as the signed-in account.
 func (n *DriveInspector) retryShadow(letter string) {
-	n.say("Starting shadow copy retry for "+letter+":…", false)
+	starting, started := "Starting shadow copy retry for ", "Shadow copy retry started for "+letter+":."
+	if it := n.item(); it != nil && it.gone() {
+		starting, started = "Starting a copy of ", "The copy of "+letter+": started. It waits if the old server still does not answer."
+	}
+	n.say(starting+letter+":…", false)
 	api, to := n.h.api(), vsURL(n.h.target(), "")
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -582,7 +585,7 @@ func (n *DriveInspector) retryShadow(letter string) {
 			if err != nil {
 				n.say(err.Error(), true)
 			} else {
-				n.say(fmt.Sprintf("Shadow copy retry started for %s:.", letter), false)
+				n.say(started, false)
 			}
 			n.h.loadVolsync()
 		})

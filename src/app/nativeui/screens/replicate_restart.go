@@ -123,9 +123,13 @@ func (r *Replicate) lcRestartAct(agent string, cv *LcView, name string) (string,
 	}
 	start := name
 	name = lcInText(name)
+	warn := "Was the old server turned on since the cutover? Then cancel and choose Roll back the move: what was saved on it since then is not on " + name + "."
+	if cv.Failover { // there is nothing to roll back (rule 719)
+		warn = "Was the old server turned on again? Then cancel. Once it answers here, nothing is taken over, and Start drive copies goes on copying from it."
+	}
 	return "Restart " + name + "…", func() {
 		d := cfmAskAlert(r.ctx, "Restart "+name, "", []string{start + " restarts now and starts as the old server. This computer first checks once more that the old server is off.",
-			"Was the old server turned on since the cutover? Then cancel and choose Roll back the move: what was saved on it since then is not on " + name + "."}, "Restart now", func() {
+			warn}, "Restart now", func() {
 			if r.lcRestarting[k] {
 				return
 			}

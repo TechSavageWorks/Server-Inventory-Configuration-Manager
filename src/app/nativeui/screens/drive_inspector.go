@@ -590,10 +590,23 @@ func (n *DriveInspector) render() {
 	n.retry.Text = "Sync disk now"
 	paused := n.h.paused()
 	n.retry.Disabled = it.Running || paused
+	// Stopping services on a server that doesn't answer helps nobody (rule 719).
+	n.primary.Hidden = it.gone() && n.primary.Text == listServices
 	if it.Kind == "file" {
 		n.retry.Text = "Retry shadow copy"
+		if it.gone() {
+			n.retry.Text = "Copy again"
+		}
 		n.retry.Disabled = it.Running || paused || it.Badge == "Paused" || (n.h.vs() != nil && n.h.vs().Running)
 	}
+}
+
+// listServices is the blue button of Replicate servers' drive details.
+const listServices = "List services to stop…"
+
+// gone says that the drive's old server went silent, now or in its last copy.
+func (it *DriveItem) gone() bool {
+	return it.Pair != nil && (rpTime(it.Pair.NoAnswer) != "" || strings.HasPrefix(it.Pair.Error, "The old server stopped answering"))
 }
 
 var postErr = regexp.MustCompile(`(?i)^Post\s+"https?:`)

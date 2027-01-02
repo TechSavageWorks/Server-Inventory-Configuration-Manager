@@ -78,7 +78,7 @@ func (r *Replicate) openDriveInspector(agent, job string, items []DriveItem, key
 			server = a.Address
 		}
 	}
-	primary := ui.PrimaryButton("List services to stop…", nil)
+	primary := ui.PrimaryButton(listServices, nil)
 	primary.OnClick = func() {
 		if r.insp != nil && r.insp.close != nil {
 			r.insp.close()
