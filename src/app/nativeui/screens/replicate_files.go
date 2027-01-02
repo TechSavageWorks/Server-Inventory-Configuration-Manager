@@ -355,6 +355,9 @@ func (e *rpEditor) filesDefault(d RpSrcDisk, saved bool) bool {
 
 // sysAutoText is rpSysAutoText.
 func sysAutoText(pl *VSPlan) string {
+	if pl != nil && pl.SystemSet {
+		return "Choose for me" // the method is the person's own (rule 738)
+	}
 	if pl == nil || pl.SystemMethod == "" {
 		return "Choose for me (after reading its drives below)"
 	}

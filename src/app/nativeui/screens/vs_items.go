@@ -87,6 +87,7 @@ type VSPair struct {
 	Copied        int64          `json:"copied"`
 	Bytes         int64          `json:"bytes"`
 	SourceBytes   int64          `json:"sourceBytes"`
+	Measured      int64          `json:"measured"` // what the old server counted (rule 737)
 	SyncedFiles   int64          `json:"syncedFiles"`
 	SyncedBytes   int64          `json:"syncedBytes"`
 	SkippedFiles  int64          `json:"skippedFiles"`
@@ -292,6 +293,9 @@ func expectedBytes(p VSPair) int64 {
 	}
 	if p.SourceBytes > 0 {
 		return p.SourceBytes
+	}
+	if p.Measured > p.UsedBytes {
+		return p.Measured
 	}
 	return p.UsedBytes
 }
@@ -996,6 +1000,9 @@ func PairItem(p VSPair, agentErr string, pl *VSPlan, dest string, now time.Time)
 		}
 	case p.State == "waiting" && p.Full:
 		tone, badge = "warning", "Destination full"
+		if strings.HasPrefix(p.Note, "The files of ") {
+			badge = "Does not fit" // told before the copy reached the reserve (rule 737)
+		}
 	case p.FinalOK:
 		tone, badge = "good", "Final copy done"
 	case p.State == "done":
