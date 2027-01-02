@@ -1198,7 +1198,12 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	snapTried, snapWhy := false, ""
 	linksOK, linksErr := !linksNeed, ""
 	var shadowSeconds, linksSeconds float64
-	if (len(want) > 0 || linksNeed) && ctx.Err() == nil && !vsIsRootShareAccessDenied(failedDetails, source, summary) {
+	if gone {
+		// Nothing more is asked of a server that is gone (rule 721).
+		if snapWhy, want = "", nil; linksNeed {
+			linksErr = vsSilentReason
+		}
+	} else if (len(want) > 0 || linksNeed) && ctx.Err() == nil && !vsIsRootShareAccessDenied(failedDetails, source, summary) {
 		if reader, why := a.vsSnapReader(); reader == nil {
 			snapWhy = why
 			if len(inUse) > 0 {
@@ -1370,7 +1375,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	secSweepDue := false
 	paused, half := false, false
 	var left []string
-	if lost == nil && ctx.Err() == nil {
+	if lost == nil && !gone && ctx.Err() == nil {
 		left = vsHalfLeft(source, p.Dest, vsHalfFailed(failedDetails))
 	}
 	a.vsSetPair(p.Letter, func(q *vsPair) {
@@ -2530,6 +2535,6 @@ func vsStillThere(ctx context.Context, source string, wait time.Duration) bool {
 	if ctx.Err() != nil {
 		return true
 	}
-	_, err := os.Stat(source)
-	return !vsNoAnswer(err)
+	err, answered := vsWithin(vsGoneLimit, func() error { _, err := os.Stat(source); return err })
+	return answered && !vsNoAnswer(err)
 }
