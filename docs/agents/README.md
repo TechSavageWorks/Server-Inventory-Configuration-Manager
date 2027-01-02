@@ -907,3 +907,5 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [725](rules/721-730.md#rule-725) | What changes until the old server goes off is copied or named |
 | [726](rules/721-730.md#rule-726) | The last copy is final only once the old server was asked to shut down |
 | [727](rules/721-730.md#rule-727) | The same computer goes on with its cutover under a new key |
+| [728](rules/721-730.md#rule-728) | Continue sends the old server's disks once more |
+| [729](rules/721-730.md#rule-729) | A drive without a journal is compared again, and what was left behind stays in sight |

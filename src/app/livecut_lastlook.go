@@ -110,6 +110,14 @@ func lcLookSince(p vsPair, scope string) (vsCursor, string) {
 	return since, ""
 }
 
+// lcLookAgain says whether a drive whose journal can't tell what changed is
+// copied and compared once more before the shutdown: when its last copy was
+// short. A long one would keep everybody waiting, and the drive changes
+// meanwhile as well.
+func lcLookAgain(p vsPair) bool {
+	return p.FinalOK && p.FinalRun != nil && p.FinalRun.Seconds <= lcLookWait.Seconds()
+}
+
 // lcLookNames names up to five paths of a drive.
 func lcLookNames(letter string, rels []string) string {
 	var out []string
@@ -118,6 +126,14 @@ func lcLookNames(letter string, rels []string) string {
 			return strings.Join(out, ", ") + fmt.Sprintf(" and %d more", len(rels)-5)
 		}
 		out = append(out, strings.ToUpper(letter)+`:\`+rel)
+	}
+	return strings.Join(out, ", ")
+}
+
+func lcLookDrives(letters []string) string {
+	out := make([]string, len(letters))
+	for i, l := range letters {
+		out[i] = strings.ToUpper(l) + ":"
 	}
 	return strings.Join(out, ", ")
 }
