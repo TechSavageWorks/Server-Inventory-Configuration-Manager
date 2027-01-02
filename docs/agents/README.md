@@ -896,3 +896,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [714](rules/711-720.md#rule-714) | A lost network path is never a deleted file |
 | [715](rules/711-720.md#rule-715) | A last copy waits once, and not long, for a server that is gone |
 | [716](rules/711-720.md#rule-716) | A form that is drawn anew keeps what somebody is typing |
+| [717](rules/711-720.md#rule-717) | After a failover that was called off, the next step is to go on copying |
