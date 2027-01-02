@@ -514,6 +514,13 @@ func (r *Replicate) notice(text string, bad bool) {
 	r.setNote(text, bad)
 }
 
+// tell is notice for words that name their server: they must not stand under
+// another row of the list, so the details' line goes.
+func (r *Replicate) tell(text string, bad bool) {
+	r.note = ""
+	r.notice(text, bad)
+}
+
 // ask is cfmAsk with force: one question and its answer.
 func (r *Replicate) ask(title string, text []string, button string, danger bool, fn func()) {
 	askDialog(r.ctx, title, text, button, danger, fn)

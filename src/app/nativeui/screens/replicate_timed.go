@@ -219,10 +219,11 @@ func (r *Replicate) updateTarget(id string, then ...func()) {
 					}
 				}
 			}
-			r.note, r.isErr = "The Target Service on "+name+" is updated.", false
+			say := "The Target Service on " + name + " is updated."
 			if user != "" {
-				r.note += " Its drive copies need the password of " + user + " once more: open the job and type it. Tick Remember and it is not asked for again."
+				say += " Its drive copies need the password of " + user + " once more: open the job and type it. Tick Remember and it is not asked for again."
 			}
+			r.tell(say, false)
 			done()
 			r.refresh()
 			r.relayout()

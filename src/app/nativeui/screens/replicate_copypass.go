@@ -588,15 +588,15 @@ func (r *Replicate) pairResult() {
 		update := p.mode == "update"
 		switch {
 		case m.Waiting:
-			r.note, r.isErr = m.Host+" is copying now, so its agent is updated in the next pause between two rounds. That happens by itself.", false
+			r.tell(m.Host+" is copying now, so its agent is updated in the next pause between two rounds. That happens by itself.", false)
 		case m.OK && update:
-			r.note, r.isErr = "Agent updated on "+m.Host+".", false
+			r.tell("Agent updated on "+m.Host+".", false)
 		case m.OK:
 			done := "Paired again with "
 			if p.mode == "start" {
 				done = "Agent started on "
 			}
-			r.note, r.isErr = done+m.Host+".", false
+			r.tell(done+m.Host+".", false)
 		default:
 			why := m.Error
 			if why == "" {
@@ -617,7 +617,7 @@ func (r *Replicate) pairResult() {
 			} else if p.mode == "start" {
 				verb = "Start agent failed on "
 			}
-			r.note, r.isErr = verb+m.Host+": "+why, true
+			r.tell(verb+m.Host+": "+why, true)
 		}
 		return
 	}

@@ -182,7 +182,7 @@ func (r *Replicate) pushStarted(a RpAgentRow, mode, who string, out pushAnswer) 
 			}
 			up.Waiting[a.ID] = struct{ At string }{time.Now().UTC().Format(time.RFC3339)}
 		}
-		r.setNote(text, false)
+		r.tell(text, false)
 		return
 	}
 	if who != "" {
@@ -191,7 +191,7 @@ func (r *Replicate) pushStarted(a RpAgentRow, mode, who string, out pushAnswer) 
 	if r.state != nil {
 		r.state.Pushing, r.state.AgentUpdates.Running = true, a.ID
 	}
-	r.setNote(pairVerbs[mode]+host+who+"… This takes about a minute.", false)
+	r.tell(pairVerbs[mode]+host+who+"… This takes about a minute.", false)
 }
 
 // repair is the rows' Pair again, Start agent and Update agent: over the
@@ -212,7 +212,7 @@ func (r *Replicate) repair(a RpAgentRow, mode string) {
 	body := pushBody(host, port, "", "")
 	var out pushAnswer
 	if mode == "update" && rpCanDirectUpdate(a) {
-		r.setNote(pairVerbs[mode]+host+" over its paired connection…", false)
+		r.tell(pairVerbs[mode]+host+" over its paired connection…", false)
 		r.postOut("/api/repl/push", body, &out, func(err error) {
 			switch {
 			case err == nil:
@@ -220,7 +220,7 @@ func (r *Replicate) repair(a RpAgentRow, mode string) {
 			case reDirectAsk.MatchString(err.Error()):
 				r.openPair(a, mode, r.pairAccount(a))
 			default:
-				r.note, r.isErr = err.Error(), true
+				r.tell(err.Error(), true)
 			}
 		})
 		return
@@ -232,7 +232,7 @@ func (r *Replicate) repair(a RpAgentRow, mode string) {
 		}
 		body["held"] = true
 		startOnly(body, mode)
-		r.setNote(pairVerbs[mode]+host+" with "+held+", "+why+"…", false)
+		r.tell(pairVerbs[mode]+host+" with "+held+", "+why+"…", false)
 		r.postOut("/api/repl/push", body, &out, func(err error) {
 			switch {
 			case err == nil:
@@ -240,7 +240,7 @@ func (r *Replicate) repair(a RpAgentRow, mode string) {
 			case rePairAsk.MatchString(err.Error()):
 				r.openPair(a, mode, held)
 			default:
-				r.note, r.isErr = err.Error(), true
+				r.tell(err.Error(), true)
 			}
 		})
 		return
@@ -251,7 +251,7 @@ func (r *Replicate) repair(a RpAgentRow, mode string) {
 		// the same account on both computers is enough (rules 551, 575).
 		r.pairing.agent, r.pairing.user = a, u
 		startOnly(body, mode)
-		r.setNote(pairVerbs[mode]+host+"…", false)
+		r.tell(pairVerbs[mode]+host+"…", false)
 		r.postOut("/api/repl/push", body, &out, func(err error) {
 			if err == nil {
 				r.pushStarted(a, mode, "", out)

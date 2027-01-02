@@ -58,10 +58,9 @@ type rpAdd struct {
 	results   *ui.Box
 	log       *logPane
 	serial    int
-	// pushed are the results shown, seen the installed servers that were in
-	// the list since; foundSig is what the found table was drawn from.
+	// pushed are the results shown; foundSig is what the found table was
+	// drawn from.
 	pushed   []RpPushResult
-	seen     map[string]bool
 	foundSig string
 	pending  map[string]any
 	trusted  map[string]any
@@ -409,6 +408,34 @@ func (a *rpAdd) sync() {
 	r.relayout()
 }
 
+// listed says that a server of this name or address is in the list.
+func (r *Replicate) listed(host string) bool {
+	for _, g := range r.agents() {
+		h, _ := rpHostPort(g.Address)
+		if sameServer(g.Name, host) || sameServer(h, host) {
+			return true
+		}
+	}
+	return false
+}
+
+// markPushed keeps which servers of the last installs were in the list since.
+// The list knows it, not the Add a server drawer: a server can be paired and
+// removed while that is closed.
+func (r *Replicate) markPushed() {
+	if r.state == nil || r.state.Pushing {
+		return
+	}
+	if r.pushSeen == nil || r.pushSeenOf != r.state.Serial {
+		r.pushSeen, r.pushSeenOf = map[string]bool{}, r.state.Serial
+	}
+	for _, p := range r.state.PushResults {
+		if p.OK && r.listed(p.Host) {
+			r.pushSeen[p.Host] = true
+		}
+	}
+}
+
 // follow is rpFoundFollow and rpPushFollow: a server paired or removed since
 // the search changes what the table says, and one uninstalled or removed since
 // is no longer called installed and answering (rule 684).
@@ -421,19 +448,8 @@ func (a *rpAdd) follow(pushing bool) {
 	}
 	left := make([]RpPushResult, 0, len(a.pushed))
 	for _, p := range a.pushed {
-		there := false
-		for _, g := range a.r.agents() {
-			h, _ := rpHostPort(g.Address)
-			there = there || sameServer(g.Name, p.Host) || sameServer(h, p.Host)
-		}
-		if p.OK && !there && a.seen[p.Host] {
+		if p.OK && !a.r.listed(p.Host) && a.r.pushSeen[p.Host] {
 			continue
-		}
-		if p.OK && there {
-			if a.seen == nil {
-				a.seen = map[string]bool{}
-			}
-			a.seen[p.Host] = true
 		}
 		left = append(left, p)
 	}

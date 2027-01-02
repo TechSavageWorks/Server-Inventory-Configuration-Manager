@@ -25,7 +25,11 @@ type Replicate struct {
 	takenOff string
 	vssOwn   *vssCache // the drives' shadow copy answers when Jobs isn't there
 	// seenSeeded is which jobs had their initial copy at the last read.
-	seenSeeded       map[string]bool
+	seenSeeded map[string]bool
+	// pushSeen is which servers of the installs in pushSeenOf were in the list
+	// since (rule 684).
+	pushSeen         map[string]bool
+	pushSeenOf       int
 	emptyTop, emptyT ui.Widget
 	// emptyGap keeps the details pane at the bottom while the empty Targets
 	// card stands in for the list.
@@ -410,6 +414,7 @@ func (r *Replicate) load() {
 			r.noticeSeeded()
 			r.findLost()
 		}
+		r.markPushed()
 		if r.add != nil {
 			r.add.sync()
 		}

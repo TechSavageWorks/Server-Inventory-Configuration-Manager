@@ -221,7 +221,9 @@ func TestTheAddAServerListsFollowTheServers(t *testing.T) {
 	if s := hbTexts(a.findRows); !strings.Contains(s, "Added as Payroll") || strings.Contains(s, "Not added") {
 		t.Fatal(s)
 	}
-	a.renderResults([]RpPushResult{{Host: "payroll.example.com", OK: true}, {Host: "APP10", OK: true}})
+	r.state.PushResults = []RpPushResult{{Host: "payroll.example.com", OK: true}, {Host: "APP10", OK: true}}
+	a.renderResults(r.state.PushResults)
+	r.markPushed()
 	a.follow(false)
 	r.state.Agents = r.state.Agents[:5]
 	a.follow(true)
@@ -230,6 +232,13 @@ func TestTheAddAServerListsFollowTheServers(t *testing.T) {
 	}
 	a.follow(false)
 	if s := hbTexts(a.results); strings.Contains(s, "payroll.example.com") || !strings.Contains(s, "APP10: installed") {
+		t.Fatal(s)
+	}
+	// Removed while the drawer was closed: one opened later knows it too.
+	b := &rpAdd{r: r, findRows: ui.VBox(0), results: ui.VBox(0), pending: map[string]any{}, trusted: map[string]any{}}
+	b.renderResults(r.state.PushResults)
+	b.follow(false)
+	if s := hbTexts(b.results); strings.Contains(s, "payroll.example.com") || !strings.Contains(s, "APP10: installed") {
 		t.Fatal(s)
 	}
 }

@@ -978,20 +978,22 @@ func (r *Replicate) confirmWith(title, button string, paras []string, understand
 func (r *Replicate) agentPost(body map[string]any, doneText string) {
 	r.post("/api/repl/agent", body, func(err error) {
 		if err != nil {
-			r.note, r.isErr = err.Error(), true
+			r.tell(err.Error(), true)
 			return
 		}
-		r.note, r.isErr = doneText, false
+		r.tell(doneText, false)
 	})
 }
 
 func (r *Replicate) targetsPost(body map[string]any, doneText string) {
 	r.post("/api/repl/targets", body, func(err error) {
 		if err != nil {
-			r.note, r.isErr = err.Error(), true
+			r.tell(err.Error(), true)
 			return
 		}
-		r.note, r.isErr = doneText, false
+		if doneText != "" {
+			r.tell(doneText, false)
+		}
 	})
 }
 

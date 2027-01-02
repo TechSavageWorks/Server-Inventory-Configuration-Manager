@@ -341,7 +341,7 @@ func (w *unWin) forget() {
 					return
 				}
 				w.close()
-				w.r.setNote("Removed "+w.name+" from the list. The agent keeps running there.", false)
+				w.r.tell("Removed "+w.name+" from the list. The agent keeps running there.", false)
 				go w.r.load()
 			})
 		}()
