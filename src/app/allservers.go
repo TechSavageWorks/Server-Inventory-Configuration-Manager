@@ -830,6 +830,10 @@ func asJobRow(agent replAgentRow, job replJobView, in asInput) asRow {
 		row.State, row.Reason = asSeeding, "The first full copy is running. It cannot be tested or cut over until it finishes."
 		if st.State == replStateNeverRun || (st.State == replStateIdle && st.Rounds == 0) {
 			row.Reason = "Waiting for the first round to start."
+			if st.LastError != "" {
+				// Waiting for space, here or on the target (rule 711).
+				row.Reason = st.LastError
+			}
 		}
 	case st.State == replStateSyncing:
 		row.State, row.Reason = asSyncing, "A round is copying changes since the last complete copy."

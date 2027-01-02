@@ -425,6 +425,9 @@ func rdyEvaluate(in rdyInput) rdyResult {
 		c.ObservedAt = st.LastEnd.UTC()
 	}
 	switch {
+	case st.State == replStateHeld:
+		// Held on purpose, not an error of a disk (rule 711).
+		c.Status, c.Detail, c.Fix = rdyFail, rdyHeldText(st), rdyHeldFix(st)
 	case st.Failures > 0 || st.State == replStateError:
 		c.Status, c.Detail, c.Fix = rdyFail, "The latest round failed: "+rdyOr(st.LastError, "no reason was given")+".", "Fix the cause, then Sync now and let a round finish."
 	case rdyDiskErrors(st) == 0 && in.Plan != nil && driveErrors > 0 && len(vsRefusedDrives(in.Plan)) == driveErrors:
@@ -777,6 +780,9 @@ func rdyGate(res rdyResult, reviewed string) error {
 	if res.Decision == rdyBlocked {
 		names := []string{}
 		for _, c := range res.Checks {
+			if c.ID == "latest-sync" && c.Status == rdyFail && strings.HasPrefix(c.Fix, "End the test") {
+				return errors.New("a test VM runs from the copies. End the test, wait for the next round, then cut over")
+			}
 			if c.Required && (c.Status == rdyFail || c.Status == rdyUnknown || c.Status == rdyStale) {
 				names = append(names, strings.ToLower(c.Title)+" ("+strings.TrimSuffix(c.Detail, ".")+")")
 			}
@@ -1159,4 +1165,18 @@ func (s *rdyStore) partsOf(revision string) map[string]string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.seen[revision]
+}
+
+// rdyHeldText says why the target keeps the copies as they are.
+func rdyHeldText(st replJobStatus) string {
+	return replHeldMessage(errors.New(st.LastError))
+}
+
+// rdyHeldFix names what releases the copies; the message of a move that was
+// prepared or made already says it.
+func rdyHeldFix(st replJobStatus) string {
+	if strings.Contains(st.LastError, bhHoldReason) || strings.Contains(st.LastError, "the production VM ") {
+		return "Roll back the move, then wait for the next round."
+	}
+	return "End the test, then wait for the next round."
 }
