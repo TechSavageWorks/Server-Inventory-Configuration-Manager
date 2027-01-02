@@ -67,6 +67,8 @@ type cutWin struct {
 	liveText    *ui.Label
 	shutdown    *ui.Checkbox
 	self        *ui.Checkbox
+	left        *ui.Checkbox // drives the new server does not get (rule 743)
+	leftKey     string
 	restart     *ui.Checkbox
 	rehLink     *ui.LinkButton
 	rehNote     *ui.Label
@@ -332,6 +334,8 @@ func (w *cutWin) build(j RpJob) {
 	w.liveText = formHelp("")
 	w.shutdown = ui.NewCheckbox("Shut down the source server after the final copy succeeds", true, func(bool) { w.sync(); w.loadEstimate(); w.drawReview(w.reviewEntry) })
 	w.self = ui.NewCheckbox("I will shut down the source server before the target takes over", false, func(bool) { w.sync() })
+	w.left = ui.NewCheckbox("", false, func(bool) { w.sync() })
+	w.left.Hidden = true
 	w.restart = ui.NewCheckbox("Restart the target server when the copy is ready", false, func(bool) { w.sync(); w.loadEstimate(); w.drawReview(w.reviewEntry) })
 	vb := ui.VBox(6, ui.Text("Final copy and check", 12.5, ui.WeightSemibold, ui.ToneText))
 	for _, v := range cutVerify {
@@ -347,7 +351,7 @@ func (w *cutWin) build(j RpJob) {
 	vb.Children = append(vb.Children, w.verifyHelp)
 	w.rehNote = formHelp("")
 	w.rehLink = ui.NewLinkButton("Rehearsal options…", w.openRehearsal)
-	w.live = ui.VBox(8, w.liveText, w.shutdown, formHelp("Once the old server is asked to shut down, a roll back means turning it on again."), w.self, w.restart, w.recompare, vb, ui.HBox(8, w.rehLink), w.rehNote)
+	w.live = ui.VBox(8, w.liveText, w.left, w.shutdown, formHelp("Once the old server is asked to shut down, a roll back means turning it on again."), w.self, w.restart, w.recompare, vb, ui.HBox(8, w.rehLink), w.rehNote)
 
 	w.est = ui.VBox(6)
 	w.at = whenInput(0)
@@ -504,6 +508,7 @@ func (w *cutWin) sync() {
 			w.rehNote.Text = ""
 		}
 		w.liveText.Text = t
+		w.leftSync(j, pl)
 		for i, o := range w.verifyOpts {
 			o.On = cutVerify[i].Value == w.verify
 			if o.On {
@@ -1081,6 +1086,9 @@ func (w *cutWin) doCut() {
 		return
 	}
 	if pl != nil {
+		if w.leftMissing(j, pl) {
+			return
+		}
 		down, restart := w.shutdown.Checked, w.restart.Checked
 		src, tName := r.cutHosts(w.agent, j, pl)
 		// Rule 337: continuing a cutover whose old server was already shut
@@ -1167,6 +1175,68 @@ func (w *cutWin) doByHand() {
 	})
 }
 
+// leftPairs is rpCutLeftPairs: the drives that the new server does not get.
+func (w *cutWin) leftPairs(j RpJob, pl *VSPlan) []string {
+	if w.rehearse {
+		return nil
+	}
+	if cv := w.r.rpLiveCutoverFor(w.agent, w.job); cv != nil {
+		for _, s := range cv.Steps {
+			if s.ID == "shutdown" && s.State == "done" {
+				return nil
+			}
+		}
+	}
+	disks := 0
+	if !j.Spec.FilesOnly {
+		disks = len(j.Spec.Disks)
+	}
+	var out []string
+	for _, p := range pl.Pairs {
+		if p.Dest == "" && !(p.System && pl.SystemMethod == "vhdx" && disks > 0) && (disks < 2 || p.LeftOut) {
+			out = append(out, strings.TrimSuffix(p.Letter, ":")+":")
+		}
+	}
+	return out
+}
+
+// leftSync is rpCutLeftSync: the tick counts only for the drives it names.
+func (w *cutWin) leftSync(j RpJob, pl *VSPlan) []string {
+	names := w.leftPairs(j, pl)
+	if key := strings.Join(names, ","); key != w.leftKey {
+		w.leftKey, w.left.Checked = key, false
+	}
+	w.left.Hidden = len(names) == 0
+	if len(names) > 0 {
+		is, its, it := " is", "Its", "it"
+		if len(names) > 1 {
+			is, its, it = " are", "Their", "them"
+		}
+		t := strings.Join(names, ", ") + is + " not copied. " + its + " files stay on the old server"
+		if !j.Spec.FilesOnly && len(j.Spec.Disks) > 0 {
+			t += ", unless a disk of this job holds " + it + "."
+		} else {
+			t += ", and the new server does not get them."
+		}
+		w.left.Text = t
+	}
+	return names
+}
+
+// leftMissing is rpCutLeftMissing.
+func (w *cutWin) leftMissing(j RpJob, pl *VSPlan) bool {
+	names := w.leftSync(j, pl)
+	if len(names) == 0 || w.left.Checked {
+		return false
+	}
+	stay, goes := " stays", "it goes."
+	if len(names) > 1 {
+		stay, goes = " stay", "they go."
+	}
+	w.say("Tick that "+strings.Join(names, ", ")+stay+" on the old server, or close this window and choose under Change where "+goes, true)
+	return true
+}
+
 // scheduleLive is rpScheduleLive (rule 386): the target keeps the time of a
 // live move and cuts over whole, the last copy of the drives included.
 func (w *cutWin) scheduleLive(j RpJob, pl *VSPlan, at time.Time, when string) {
@@ -1175,6 +1245,9 @@ func (w *cutWin) scheduleLive(j RpJob, pl *VSPlan, at time.Time, when string) {
 	restart, tid := w.restart.Checked, r.cutTargetID(j)
 	if !w.shutdown.Checked {
 		w.say("Tick Shut down source server "+src+" first. At a set time nobody may be there to shut it down, and two servers must never use the same name and IP address.", true)
+		return
+	}
+	if w.leftMissing(j, pl) {
 		return
 	}
 	extra := map[string]any{"at": at.UTC().Format(time.RFC3339), "typed": j.Spec.Name, "finalVerify": w.verifyValue()}

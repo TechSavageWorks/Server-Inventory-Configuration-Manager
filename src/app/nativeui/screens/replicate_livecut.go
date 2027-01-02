@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -68,6 +69,7 @@ type LcStep struct {
 	Warnings        *struct {
 		Count int      `json:"count"`
 		Items []string `json:"items"`
+		Files []string `json:"files"` // every late file, where Items name a few (rule 742)
 	} `json:"warnings"`
 	Reused []struct {
 		Check  string `json:"check"`
@@ -543,6 +545,35 @@ func askDialog(x *ui.Ctx, title string, text []string, button string, _ bool, fn
 	cfmAskAlert(x, title, "", text, button, fn)
 }
 
+// rpLateWords points to the cutover's warnings, which name every late file;
+// the agent's own words name only the last drive's (rule 742).
+const rpLateWords = "Some files were saved on the old server too late for the copy. The warnings of the cutover name them, for every drive."
+
+var rpLateSaid = regexp.MustCompile(`Saved on this server after [\s\S]*?This server still has it\.`)
+
+// rpLateSteps: the job's cutover lists the late files itself.
+func (r *Replicate) rpLateSteps(agent, job string) bool {
+	cv := r.rpLiveCutoverFor(agent, job)
+	if cv == nil || cv.Job != job {
+		return false
+	}
+	for _, s := range cv.Steps {
+		if s.ID == "shutdown" && s.Warnings != nil && s.Warnings.Count > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// jobMessage is rpJobMessage with the late files named where they all are.
+func (r *Replicate) jobMessage(a RpAgentRow, j RpJob) string {
+	m := rpJobMessage(a, j, r.Now())
+	if rpLateSaid.MatchString(m) && r.rpLateSteps(a.ID, j.Spec.ID) {
+		m = strings.TrimSpace(rpLateSaid.ReplaceAllLiteralString(m, rpLateWords))
+	}
+	return m
+}
+
 // lcOpts is lcTimeline's o.
 type lcOpts struct {
 	Agent, Job     string
@@ -810,7 +841,7 @@ func (r *Replicate) lcTimeline(cv *LcView, o lcOpts) ui.Widget {
 		}
 		chip := r.lcWarnChip(st, o.Agent, cv.Job)
 		row := ui.HBox(6, chip, lcNote(lcShort(st)+": "+first))
-		if w.Count > 1 { // the others open from beside the first (rule 732)
+		if w.Count > 1 || len(w.Files) > 5 { // the others open from beside the first (rules 732 and 742)
 			row.Children = append(row.Children, ui.NewLinkButton("Show all", chip.open))
 		}
 		row.Align = ui.AlignStart
@@ -981,6 +1012,11 @@ func (r *Replicate) lcWarnChip(st LcStep, agent, job string) *chipLink {
 		list := ui.VBox(5)
 		for _, t := range w.Items {
 			list.Children = append(list.Children, rdyText(t, ui.ToneText))
+		}
+		if len(w.Files) > 0 {
+			l := ui.Text(strings.Join(w.Files, "\n"), 12, ui.WeightNormal, ui.ToneText)
+			l.Wrap, l.Mono = true, true
+			list.Children = append(list.Children, rdyText(rpPlural(int64(len(w.Files)), "file")+" in full:", ui.ToneText), l)
 		}
 		var foot []ui.Widget
 		if agent != "" {

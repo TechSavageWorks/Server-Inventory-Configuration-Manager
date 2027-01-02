@@ -1210,7 +1210,11 @@ func rpNum(f *ui.TextField, min, max int, msg string) (int, error) {
 }
 
 // saveJob is saveRpJob.
-func (e *rpEditor) saveJob() {
+func (e *rpEditor) saveJob() { e.saveJobs(false) }
+
+// saveJobs saves the job; leave says that the question about the drives of an
+// unticked disk was answered (rule 743).
+func (e *rpEditor) saveJobs(leave bool) {
 	r := e.r
 	if e.reading || e.readFailed || e.disks == nil {
 		return
@@ -1332,6 +1336,22 @@ func (e *rpEditor) saveJob() {
 		e.openChecks()
 		e.say(c.Detail, true)
 		e.d.Reveal(e.r.ctx, e.checks.link)
+		return
+	}
+	if gone := e.untickedPairs(); len(gone) > 0 {
+		var names []string
+		for _, p := range gone {
+			names = append(names, p.Letter+":")
+		}
+		if leave {
+			e.leaveOut(gone, names)
+			return
+		}
+		r.ask("Leave "+strings.Join(names, ", ")+" out of this job?", leaveOutText(names), "Leave out", false, func() {
+			if !e.closed {
+				e.saveJobs(true)
+			}
+		})
 		return
 	}
 	agent, isNew, draft := e.agent, e.job == nil, e.cutover

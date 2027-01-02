@@ -71,6 +71,7 @@ type VSPair struct {
 	Base               int64  `json:"base"`
 	ShadowStorageBytes int64  `json:"shadowStorageBytes"`
 	Dest               string `json:"dest"`
+	LeftOut            bool   `json:"leftOut"` // set to "Not copied" after it was copied (rule 743)
 	DestUsed           int64  `json:"destUsed"`
 	State              string `json:"state"`
 	Step               string `json:"step"`

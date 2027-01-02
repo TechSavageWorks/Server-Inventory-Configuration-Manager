@@ -449,7 +449,7 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 			items = append(items, PairItem(p, agentErr, pl, r.jobDest(j), r.Now()))
 		}
 	}
-	msg := rpJobMessage(a, j, r.Now())
+	msg := r.jobMessage(a, j)
 	head := append([]ui.Widget{jobHeadChip(j, items)}, r.lcStopHead(agentID, jobID)...)
 	r.pane.SetHead(title, msg, head...)
 	if msg != "" && msg == rpAwayText(a) && (rpCanStart(a) || rpKeyWrong(a)) {

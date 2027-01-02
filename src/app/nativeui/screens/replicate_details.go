@@ -263,7 +263,7 @@ func (r *Replicate) openJobDetails(agent, id string) (*ui.Drawer, func() []strin
 		head := ui.HBox(8, ivTitle("Status & progress"), ui.Spacer(), ui.NewChip(rpStateText(j), rpChipTone[t]))
 		head.Align = ui.AlignCenter
 		sk := []ui.Widget{head}
-		if m := rpJobMessage(a, j, r.Now()); m != "" {
+		if m := r.jobMessage(a, j); m != "" {
 			sk = append(sk, formHelp(m))
 		}
 		hero := r.rpHeroTiles(a, j, tr, offline, plan)

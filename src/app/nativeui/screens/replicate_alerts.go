@@ -25,6 +25,9 @@ func (r *Replicate) openAlertItems() []rpAlertItem {
 	for _, a := range r.agents() {
 		for _, al := range a.Live.Alerts {
 			if !al.Cleared {
+				if al.Kind == "late-changes" && al.Job != "" && r.rpLateSteps(a.ID, al.Job) {
+					al.Text = rpLateWords
+				}
 				items = append(items, rpAlertItem{a, al})
 			}
 		}

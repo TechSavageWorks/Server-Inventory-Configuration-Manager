@@ -310,12 +310,8 @@ func (e *rpEditor) formPlan() *VSPlan {
 	return nil
 }
 
-// filesPair is rpFilesPair: the drive copy of one of this disk's volumes.
-func (e *rpEditor) filesPair(d RpSrcDisk) *VSPair {
-	pl := e.editPlan()
-	if pl == nil {
-		return nil
-	}
+// mountLetters are the drive letters on a disk.
+func mountLetters(d RpSrcDisk) map[string]bool {
 	letters := map[string]bool{}
 	for _, v := range d.Volumes {
 		for _, m := range v.Mounts {
@@ -325,6 +321,16 @@ func (e *rpEditor) filesPair(d RpSrcDisk) *VSPair {
 			}
 		}
 	}
+	return letters
+}
+
+// filesPair is rpFilesPair: the drive copy of one of this disk's volumes.
+func (e *rpEditor) filesPair(d RpSrcDisk) *VSPair {
+	pl := e.editPlan()
+	if pl == nil {
+		return nil
+	}
+	letters := mountLetters(d)
 	for i := range pl.Pairs {
 		p := &pl.Pairs[i]
 		if p.System == d.System && letters[strings.ToUpper(p.Letter)] {
@@ -332,6 +338,84 @@ func (e *rpEditor) filesPair(d RpSrcDisk) *VSPair {
 		}
 	}
 	return nil
+}
+
+// diskPairs is rpDiskPairs: the drives on a data disk that the job copies as
+// files (rule 743).
+func (e *rpEditor) diskPairs(d RpSrcDisk) []*VSPair {
+	pl := e.editPlan()
+	if pl == nil || d.System {
+		return nil
+	}
+	letters := mountLetters(d)
+	var out []*VSPair
+	for i := range pl.Pairs {
+		if p := &pl.Pairs[i]; !p.System && letters[strings.ToUpper(p.Letter)] {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// untickedPairs is rpUntickedPairs: drives of unticked disks that the target
+// still copies.
+func (e *rpEditor) untickedPairs() []*VSPair {
+	var out []*VSPair
+	for _, d := range e.disks {
+		if p := e.picks[d.ID]; p == nil || p.On {
+			continue
+		}
+		for _, p := range e.diskPairs(d) {
+			if p.Dest != "" {
+				out = append(out, p)
+			}
+		}
+	}
+	return out
+}
+
+// leaveOutText is vsLeaveOutText.
+func leaveOutText(names []string) []string {
+	s, it, drives := " stays", "it", "drive"
+	if len(names) > 1 {
+		s, it, drives = " stay", "them", "drives"
+	}
+	return []string{
+		strings.Join(names, ", ") + s + " on the old server: the app stops copying " + it + ", and the cutover does not bring " + it + " over.",
+		"Files that were already copied stay on the new server. If you choose the " + drives + " again later, the copy starts with a full comparison.",
+	}
+}
+
+// leaveOut ends the file copies of the unticked disks' drives, one after the
+// other, and then saves the job.
+func (e *rpEditor) leaveOut(gone []*VSPair, names []string) {
+	letter, tid, api := gone[0].Letter, e.tid(), e.r.api
+	e.save.Disabled = true
+	e.say("Leaving "+strings.Join(names, ", ")+" out…", false)
+	go func() {
+		ctx, c := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer c()
+		err := api.Post(ctx, vsURL(tid, ""), map[string]any{"action": "set", "letter": letter, "dest": ""}, nil)
+		e.r.onUI(func() {
+			if e.closed {
+				return
+			}
+			e.sync()
+			if err != nil {
+				e.say(names[0]+" is still copied. "+err.Error(), true)
+				return
+			}
+			if pl := e.editPlan(); pl != nil {
+				for i := range pl.Pairs {
+					if pl.Pairs[i].Letter == letter {
+						pl.Pairs[i].Dest, pl.Pairs[i].LeftOut = "", true
+					}
+				}
+			}
+			e.fv.load(tid, false)
+			e.saveJobs(true)
+		})
+	}()
 }
 
 // filesDefault is rpFilesDefault: whether a disk starts as its files.
@@ -343,6 +427,15 @@ func (e *rpEditor) filesDefault(d RpSrcDisk, saved bool) bool {
 	if d.System {
 		p := e.filesPair(d)
 		return e.job != nil && !saved && pl != nil && pl.SystemMethod == "files" && p != nil && p.Dest != ""
+	}
+	if own := e.diskPairs(d); e.job != nil && len(own) > 0 {
+		left := true
+		for _, p := range own {
+			left = left && p.LeftOut
+		}
+		if left {
+			return false
+		}
 	}
 	if e.job != nil {
 		return !saved && ((pl != nil && pl.Job != "" && pl.Job == e.job.Spec.ID) || e.filesPair(d) != nil)
@@ -963,6 +1056,14 @@ func (f *rpFiles) destChanged(p VSPair, v string, st *VSState) {
 			f.askSeed(p.Letter, v)
 			return
 		}
+	}
+	if v == "" && p.Dest != "" && vsCopiedBefore(p) {
+		e.r.ask("Leave "+p.Letter+": out of this job?", append(leaveOutText([]string{p.Letter + ":"}), "This counts at once, before you choose Save."), "Leave out", false, func() {
+			if !e.closed {
+				f.postTo(tid, map[string]any{"action": "set", "letter": p.Letter, "dest": ""}, nil)
+			}
+		})
+		return
 	}
 	f.post(map[string]any{"action": "set", "letter": p.Letter, "dest": v}, nil)
 }
