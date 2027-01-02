@@ -1102,7 +1102,9 @@ func mhReplRoundToSyncRun(agentID, jobID string, rec replRoundRecord, backfilled
 	var errs []mhError
 	for _, d := range rec.Disks {
 		dStatus := "ok"
-		if d.Error != "" {
+		if rec.Status == "stopped" {
+			dStatus = "stopped"
+		} else if d.Error != "" {
 			dStatus = "failed"
 		} else if rec.Status == "canceled" {
 			dStatus = "canceled"
