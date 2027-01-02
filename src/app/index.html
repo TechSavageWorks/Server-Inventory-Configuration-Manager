@@ -25991,6 +25991,12 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   }
   // A cutover resumes a paused job itself, so its row and details never offer
   // Resume meanwhile (rule 675).
+  // Rule 749: the old server's part is done (cut-over), the new server's isn't: 'running', 'stopped' or ''.
+  function rpCutPart(j){
+    if(!j||!j.spec||(j.status||{}).state!=='cut-over'){return '';}
+    var a=rpAgentOfJob(j),cv=a&&lcRowView(a.id,j);
+    return !cv||cv.restartName||lcDone(cv)?'':cv.running?'running':cv.error?'stopped':'';
+  }
   function rpCutRunsJob(j){return !!j&&vmArr(rpState&&rpState.agents).some(function(a){if(!vmArr(a.live&&a.live.jobs).some(function(x){return x===j||x.spec&&j.spec&&x.spec.id===j.spec.id;})){return false;}var cv=lcRowView(a.id,j);return !!cv&&cv.running;});}
   function rpFileHold(j,ds){
     if(rpCutRunsJob(j)){return null;}
@@ -26012,6 +26018,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function rpStateText(j){
     var st=j.status||{},fs=rpFilesSummary(j);
     var hold=rpFileHold(j,fs||rpHybridDriveSummary(j));
+    var part=rpCutPart(j);if(part){return part==='running'?'Cutting over':'Cutover stopped';}
     if(rpCutAsked(j)){return 'Preparing the cutover';}
     if(hold){return hold.label;}
     if(st.state==='error'){return 'Failed';}
@@ -26289,8 +26296,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var copying=st.state==='syncing'||!!(ds&&ds.state==='syncing'),half=!!rpHalfText(ds);
     var s0=seeded?'done':(err?(hardErr?'failed':'warn'):'current');
     var s1=!seeded?'todo':(cut||cutting?'done':(err?(hardErr?'failed':'warn'):(copying?'current':(half||rpJobBucket(j)==='behind'||st.state==='paused'&&rpCopyOld(j)?'warn':'done'))));
-    var s2=cut||cutting?'skip':'todo',s3=cut?'done':(cutting?'current':'todo');
-    var next=stale?'Waiting for the agent to answer':cut?'Cut over':cutting?'Cutting over now':rpCutAsked(j)?'Preparing the cutover':err?(hardErr?'Drive copy failed':rpRoomOnly(ds)?'Free up or add room':'Files in use on old server'):half?'Finish the copy':copying?(seeded?'Copying changes':'Finishing the first copy'):seeded?(fs?'Cut over':'Test failover or cut over'):'Finishing the first copy';
+    var s2=cut||cutting?'skip':'todo',part=rpCutPart(j),s3=part?(part==='running'?'current':'failed'):cut?'done':(cutting?'current':'todo');
+    var next=stale?'Waiting for the agent to answer':part?(part==='running'?'Cutting over now':'Cutover stopped'):cut?'Cut over':cutting?'Cutting over now':rpCutAsked(j)?'Preparing the cutover':err?(hardErr?'Drive copy failed':rpRoomOnly(ds)?'Free up or add room':'Files in use on old server'):half?'Finish the copy':copying?(seeded?'Copying changes':'Finishing the first copy'):seeded?(fs?'Cut over':'Test failover or cut over'):'Finishing the first copy';
     return statusTrack([s0,s1,s2,s3,'todo'],next,stale==='pending'?'Checking the agent':stale?'Agent not answering':rpStateText(j));
   }
   function rpLocalVsState(){
@@ -28971,7 +28978,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       d.sub.appendChild(el('span','rp-card-badge tone-danger',vmPlural(failedCount,'drive')+' needs attention'));
     }else{
       var st=(j.status||{}),fs=rpFilesSummary(j),ds=fs||rpHybridDriveSummary(j),eff=fs?fs.state:(ds&&st.state==='idle'?ds.state:st.state);
-      var tone=eff==='error'?(ds&&(ds.failedCount===0||rpRoomOnly(ds))?'warning':'danger'):(eff==='syncing'?'active':{'cut-over':'good',paused:'',held:''}[eff]);
+      var tone=eff==='error'?(ds&&(ds.failedCount===0||rpRoomOnly(ds))?'warning':'danger'):(eff==='syncing'?'active':{'cut-over':{running:'active',stopped:'danger'}[rpCutPart(j)]||'good',paused:'',held:''}[eff]);
       d.sub.appendChild(el('span','rp-chip '+(tone===undefined?(rpJobBucket(j)==='behind'?'warning':rpAway(j,rpAgentOfJob(j))?'':'good'):tone),rpStateText(j)));
     }
     if(msgText){
@@ -29562,7 +29569,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var effState=fs?fs.state:(ds&&st.state==='idle'?ds.state:st.state);
     growShow('rpGrow',!!growJobInfo(rpDetail.agent,rpDetail.id));
     byId('rpDetailsTitle').textContent=spec.name+' on '+(a.name||a.address);
-    var chip=byId('rpHeroState'),tone=effState==='error'?(ds&&(ds.failedCount===0||rpRoomOnly(ds))?'warning':'danger'):(effState==='syncing'?'active':{'cut-over':'good',paused:'',held:''}[effState]);
+    var chip=byId('rpHeroState'),tone=effState==='error'?(ds&&(ds.failedCount===0||rpRoomOnly(ds))?'warning':'danger'):(effState==='syncing'?'active':{'cut-over':{running:'active',stopped:'danger'}[rpCutPart(j)]||'good',paused:'',held:''}[effState]);
     chip.className='rp-chip '+(tone===undefined?(rpJobBucket(j)==='behind'?'warning':rpAway(j,rpAgentOfJob(j))?'':'good'):tone);chip.textContent=rpStateText(j);
     var msgInfo=rpJobStatusMessage(j,rpDetail.agent),msgText=msgInfo.msgText,jobTgt=msgInfo.target;
     var msgEl=byId('rpDetailsMessage');
@@ -30031,7 +30038,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(j){rpcoRefreshJob(j,postCutover);}
 
     // Rule 746: Delete job keeps its place and is off while a cutover is prepared or runs, so no other task moves under the pointer.
-    byId('rpDelete').disabled=rpBusy||!j||busy||asked;byId('rpDelete').classList.toggle('hidden',!j);offWhy(byId('rpDelete'),j&&(busy||asked)?'The job is cutting over. Cancel the cutover first.':'');
+    var cutOn=busy||asked||!!(lvMine&&lvCv.running);byId('rpDelete').disabled=rpBusy||!j||cutOn;byId('rpDelete').classList.toggle('hidden',!j);offWhy(byId('rpDelete'),j&&cutOn?'The job is cutting over. Cancel the cutover first.':'');
     var rvDone=done||!!(j&&rpTime(j.failedOverAt));byId('rpReverse').disabled=rpBusy||!j||!rvDone;offWhy(byId('rpReverse'),j&&!rvDone?'Protect in reverse is offered once this job is cut over.':'');byId('rpReverse').classList.toggle('hidden',!j||!rvDone||!hasBlock);
     byId('rpReceiverLog').disabled=rpBusy;byId('rpReceiverLog').classList.toggle('hidden',!j||!hasBlock||!hasLocalRecv);
     byId('rpFinishByHand').disabled=rehearsal||rpBusy||!j||done||busy||!canCut||!typed||st.state==='syncing';
@@ -31751,7 +31758,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var fixNow=mine&&cv.error&&!cv.running&&rpDetail?lcFix(rpDetail.agent,cv.job).id:'',lost=mine&&rpDetail?lcAway(rpDetail.agent,cv):null,lcSig=mine?JSON.stringify([cv,fixNow,lost,rpDetail?[lcRestartOf(rpDetail.agent,cv),!!lcRestarting[lcStopKey(rpDetail.agent,cv)]]:0,rpDetail?lcStopSay(rpDetail.agent,cv):null,lost?!!lcAsking[rpDetail.agent+'|'+cv.job]:cv.running?Math.floor(Date.now()/1000):0]):'';
     // Nothing to finish while the last copy isn't done (rule 709).
     var lcCopying=!!(mine&&!lcDone(cv)&&vmArr(cv.steps).some(function(x){return x.id==='drives'&&x.state!=='done'&&x.state!=='skipped';}));
-    document.querySelectorAll('[data-rp-fm]').forEach(function(b){if(rpDetail&&b.getAttribute('data-rp-fm')===rpDetail.agent+'|'+rpDetail.id){b.classList.toggle('hidden',lcCopying);}});
+    document.querySelectorAll('[data-rp-fm]').forEach(function(b){if(rpDetail&&b.getAttribute('data-rp-fm')===rpDetail.agent+'|'+rpDetail.id){b.classList.toggle('hidden',lcCopying||rpCutPart(rpJob(rpDetail.agent,rpDetail.id))==='running');}});
     if(list.getAttribute('data-sig')!==lcSig){list.setAttribute('data-sig',lcSig);list.textContent='';if(mine){list.appendChild(lcTimeline(cv,{agent:rpDetail.agent}));}}
     var cutSteps=byId('rpCutSteps'),showCut=!!(mine&&cv.error&&!cv.running&&!cv.done);cutSteps.classList.toggle('hidden',!showCut);
     if(cutSteps.getAttribute('data-sig')!==(showCut?lcSig:'')){cutSteps.setAttribute('data-sig',showCut?lcSig:'');cutSteps.textContent='';if(showCut){cutSteps.appendChild(lcTimeline(cv,{compact:true,noFix:true}));}}
