@@ -214,6 +214,7 @@ func (r *Replicate) attachDrives() {
 			j := &a.Live.Jobs[k]
 			j.files, j.mixed = nil, nil
 			j.calledOff = r.rpLiveCutoverFor(a.ID, j.Spec.ID).calledOff()
+			j.cutPart = r.cutPart(a.ID, *j)
 			sum := rpPlanDrives(r.vsPlan(a.ID, j.Spec.ID), j.Status.State, r.Now())
 			sum.dest = r.jobDest(*j)
 			if rpIsFilesOnly(*j) {
@@ -256,6 +257,12 @@ func rpTone(j RpJob) string {
 	case "syncing":
 		return "active"
 	case "cut-over":
+		switch j.cutPart {
+		case "running":
+			return "active"
+		case "stopped":
+			return "danger"
+		}
 		return "good"
 	case "paused", "held":
 		return ""

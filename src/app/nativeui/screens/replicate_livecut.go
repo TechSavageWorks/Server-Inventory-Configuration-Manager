@@ -1818,6 +1818,22 @@ func (r *Replicate) lcRowView(agent string, j RpJob) *LcView {
 	return nil
 }
 
+// cutPart is rpCutPart, for RpJob.cutPart.
+func (r *Replicate) cutPart(agent string, j RpJob) string {
+	if j.Status.State != "cut-over" {
+		return ""
+	}
+	cv := r.lcRowView(agent, j)
+	switch {
+	case cv == nil || lcDone(cv):
+	case cv.Running:
+		return "running"
+	case cv.Error != "" && r.lcRestartOf(agent, cv) == "":
+		return "stopped"
+	}
+	return ""
+}
+
 // lcCopiedSince is lcCopiedSince: a cutover that stopped leaves its job
 // paused. Once the job copied again after that, a later pause is the
 // person's, not the cutover's (rule 670).

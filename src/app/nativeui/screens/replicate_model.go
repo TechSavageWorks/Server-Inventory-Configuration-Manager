@@ -188,6 +188,9 @@ type RpJob struct {
 	offline bool
 	// calledOff: its failover ended as the old server came back (rule 710).
 	calledOff bool
+	// cutPart is rpCutPart: the old server's part of the move is done and the
+	// new server's is not: "running", "stopped" or "" (rule 749).
+	cutPart string
 	// cutRuns: a cutover runs, which resumes a paused job itself, so nothing
 	// offers Resume meanwhile (rpCutRunsJob, rule 675).
 	cutRuns bool
@@ -466,6 +469,12 @@ func rpJobBucketOf(j RpJob) string {
 
 // rpStateText is rpStateText.
 func rpStateText(j RpJob) string {
+	switch j.cutPart {
+	case "running":
+		return "Cutting over"
+	case "stopped":
+		return "Cutover stopped"
+	}
 	st := j.Status
 	if rpCutAsked(j) {
 		return "Preparing the cutover"
@@ -659,9 +668,19 @@ func rpJobTrack(j RpJob, stale bool) (states []string, next string) {
 	} else if cutting {
 		s3 = trkCurrent
 	}
+	switch j.cutPart {
+	case "running":
+		s3 = trkCurrent
+	case "stopped":
+		s3 = trkFailed
+	}
 	switch {
 	case stale:
 		next = "Waiting for the agent to answer"
+	case j.cutPart == "running":
+		next = "Cutting over now"
+	case j.cutPart == "stopped":
+		next = "Cutover stopped"
 	case cut:
 		next = "Cut over"
 	case cutting:

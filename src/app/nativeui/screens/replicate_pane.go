@@ -634,7 +634,7 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 			r.openFailover()
 		}})
 	}
-	if cut && !r.lvCopying(agentID, jobID, j) {
+	if cut && !r.lvCopying(agentID, jobID, j) && j.cutPart != "running" {
 		fin := "Finish the move…"
 		if st.MoveFinish != nil && st.MoveFinish.Result == "pass" {
 			fin = "Move finished"
@@ -683,8 +683,8 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 		r.tasks.Also = append(r.tasks.Also, &ui.Task{Text: "Finish the rollback…", Icon: "rollback", Tooltip: untoldTip, OnClick: func() { r.openRollback(agentID, jobID) }})
 	}
 	// Off, never away, while a cutover is prepared or runs (rule 746).
-	del := &ui.Task{Text: "Delete job", Icon: "delete", Disabled: off || iso != nil || held || busy || asked, OnClick: func() { r.askDelete(agentID, jobID, spec.Name) }}
-	if busy || asked {
+	del := &ui.Task{Text: "Delete job", Icon: "delete", Disabled: off || iso != nil || held || busy || asked || lvRunning, OnClick: func() { r.askDelete(agentID, jobID, spec.Name) }}
+	if busy || asked || lvRunning {
 		del.Tooltip = "The job is cutting over. Cancel the cutover first."
 	}
 	r.tasks.Danger = append(r.tasks.Danger, del)
