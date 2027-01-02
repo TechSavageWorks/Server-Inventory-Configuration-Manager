@@ -17,7 +17,7 @@ const state={
   byId:id=>id==='vsWatch'?state.input:state.hint,vmArr:a=>a||[],
   vsPost:(body,done,target)=>{state.request={body,done,target};},
   notice:message=>{state.message=message;},
-  rpTime:t=>t&&!/^0001-/.test(t)?t:'',rpWhen:t=>t,rpAge:s=>s+' s',
+  rpTime:t=>t&&!/^0001-/.test(t)?t:'',rpWhen:t=>t,rpAge:s=>s+' s',xferDuration:s=>s+' s',vsHalfText:()=>'',
   rpIsFilesOnly:j=>j.spec.filesOnly,vmPlural:(n,x)=>n+' '+x+(n===1?'':'s'),
   formatBytesShort:n=>n+' B'
 };
@@ -198,6 +198,11 @@ console.log('method options checks passed');
   assert.equal(ctx.vsLiveState(pair({mode:'pending',pending:3,since:ago(12),checkedAt:ago(2)}),plan).text,'Live, 12 s behind');
   assert.equal(ctx.vsLiveState(pair({mode:'deferred',pending:3,since:ago(12),checkedAt:ago(2)}),plan).text,'In sync');
   assert.equal(ctx.vsLiveState(pair({mode:'idle',pending:0,checkedAt:ago(500)}),plan).text,'In sync','A stale check is not live');
+  // Rule 757: quick copies that rest say when the drive is copied next, also with an old check.
+  const rest={...pair({mode:'deferred',pending:-1,checkedAt:ago(400)}),lastPass:ago(60)},due=s=>new Date(Date.parse(rest.lastPass)+s*1000).toISOString();
+  assert.equal(ctx.vsLiveState(rest,plan).text,'Next copy '+due(120));rest.snapFiles=['a'];assert.equal(ctx.vsLiveState(rest,plan).text,'Next copy '+due(300));
+  rest.lastPass=ago(900);assert.equal(ctx.vsLiveState(rest,plan).text,'Next copy soon');
+  rest.watchStatus.observed=5;assert.equal(ctx.vsLiveState(rest,plan).text,'In sync','Quick copies that go on are not resting');
   assert.equal(ctx.vsLiveState(pair({mode:'idle',pending:0,checkedAt:ago(5)}),{agent:'a',job:'j',watchOff:true}),null);
   console.log('PASS: live drive rows say how far behind they are');
 }

@@ -19,6 +19,27 @@ var sfChecking struct {
 	running bool
 }
 
+// sfCheckWait is the longest a regular copy of the Windows drive waits for a
+// running swap check, which holds the copied registry open (rule 755).
+const sfCheckWait = 3 * time.Minute
+
+// sfWaitCheck waits until no swap check runs; a check never waits for a copy.
+func sfWaitCheck(ctx context.Context, most time.Duration) {
+	for end := time.Now().Add(most); time.Now().Before(end); {
+		sfChecking.Lock()
+		running := sfChecking.running
+		sfChecking.Unlock()
+		if !running {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Second):
+		}
+	}
+}
+
 func (a *application) sfCheckPath() string {
 	return filepath.Join(a.update.appDataRoot, "Replication", "swapcheck.json")
 }

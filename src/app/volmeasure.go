@@ -24,7 +24,11 @@ type vsMeasured struct {
 
 const (
 	vsMeasureAbandon = 2 * time.Minute // nobody asked for the count any more
-	vsMeasureKeep    = 10 * time.Minute
+	// vsMeasureKeep only has to outlast one console's questions: a count kept
+	// longer answered for files that were there before (rule 758).
+	vsMeasureKeep = 30 * time.Second
+	// vsCountFirst is how long a first copy waits for its count.
+	vsCountFirst = 15 * time.Second
 	// vsMeasureFresh is how long a copy that can't fit waits on its count.
 	// After that it starts again and the drive is counted again.
 	vsMeasureFresh = time.Hour

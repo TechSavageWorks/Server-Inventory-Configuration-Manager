@@ -2,6 +2,22 @@
 
 This repository starts with 3.6.105. Links here and in the other notes to earlier releases, runs, commits, issues and pull requests lead to the repository before it and no longer open. Their numbers are kept as a record, and a number may now belong to something else.
 
+## 3.6.207 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.207](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.207) | [53331211204](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/53331211204) | `89e72acf3030f8c16b4a723ea5f5dcde06efab47efe3ddecf34b248ebbc227b5` |
+
+3.6.207 was published 2027-01-02 at 17:31 UTC from commit `39c5992` (55,514,928 bytes). The update feed gave the version and the downloaded file had the checksum above. The run used 3 signatures, for the three programs; no script was signed again.
+
+## 3.6.206 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.206](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.206) | [53326414422](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/53326414422) | `52a470bd88f5d0a69dff55fcbf682741e52484881fcecbb88e3f9d81cdfdc259` |
+
+3.6.206 was published 2027-01-02 at 16:51 UTC from commit `29fcc8e` (55,489,840 bytes). The update feed gave the version and the downloaded file had the checksum above. The run used 3 signatures, for the three programs; no script was signed again.
+
 ## 3.6.205 published verification
 
 | Version | Release run | SHA-256 |

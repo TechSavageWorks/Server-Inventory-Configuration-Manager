@@ -57,8 +57,21 @@ func (a *application) vsWatchSweep(parent context.Context) {
 					if err != nil {
 						status.Mode, status.Detail = "unavailable", "The source journal could not be read. The regular schedule still applies."
 					} else {
+						full, named, wait := vsWatchNamed(ctx, reader, p, reply, &status)
+						if wait {
+							status.Mode, status.Detail = "waiting", "Some changes need the complete list, which is read once a minute."
+							if prev := p.WatchStatus; prev != nil && prev.Mode == "deferred" {
+								status.Mode, status.Detail = prev.Mode, prev.Detail
+							}
+							a.vsWatchKeepStatus(plan, p, status)
+							return
+						}
+						reply = full
 						reply.Changes = vsDropAliasChanges(reply.Changes, vsAliasOn(`\\`+plan.Source+`\`+p.Letter+`$`, p))
 						selection := vsWatchSelect(p, reply, &status)
+						if named {
+							vsWatchHold(&status)
+						}
 						if status.Mode == "pending" || status.Mode == "idle" {
 							selection.files, selection.over = vsWatchBatch(status.Again, append(selection.files, selection.over...))
 							if len(selection.files) > 0 {
@@ -72,15 +85,54 @@ func (a *application) vsWatchSweep(parent context.Context) {
 					}
 				}
 			}
-			a.volsync.mu.Lock()
-			defer a.volsync.mu.Unlock()
-			if q := a.vsWatchMatchLocked(plan, p); q != nil && !a.vsActiveLocked(p.Letter) {
-				q.WatchStatus = &status
-				a.vsSaveLocked()
-			}
+			a.vsWatchKeepStatus(plan, p, status)
 		}(pair)
 	}
 	wg.Wait()
+}
+
+func (a *application) vsWatchKeepStatus(plan *vsPlan, p vsPair, status vsWatchStatus) {
+	a.volsync.mu.Lock()
+	defer a.volsync.mu.Unlock()
+	if q := a.vsWatchMatchLocked(plan, p); q != nil && !a.vsActiveLocked(p.Letter) {
+		q.WatchStatus = &status
+		a.vsSaveLocked()
+	}
+}
+
+// vsWatchNamed asks for the complete list of changes when the short answer
+// gave up on one it could not name: a file in a folder deleted since, or a
+// new hard link, which Windows makes at every restart. Without it the quick
+// copies stood still until the next regular copy (rule 756). wait says that
+// the last such list is too recent.
+func vsWatchNamed(ctx context.Context, reader any, p vsPair, reply vsJournalReply, status *vsWatchStatus) (full vsJournalReply, named, wait bool) {
+	from := vsWatchPosition(p)
+	if reply.Incremental || reply.Short || reply.Cursor.ID != from.ID || reply.Cursor.Next < from.Next {
+		return reply, false, false
+	}
+	final, ok := reader.(vsFinalJournalReader)
+	if !ok {
+		return reply, false, false
+	}
+	if status.CheckedAt.Sub(status.NamedAt) < vsWatchNamedEvery {
+		return reply, false, true
+	}
+	status.NamedAt = status.CheckedAt
+	from.Scope = ""
+	all, err := final.fileJournalFinal(ctx, vsJournalRequest{Drive: p.Letter, Since: from})
+	if err != nil || all.Error != "" || !all.Final || !all.Incremental {
+		return reply, false, false
+	}
+	return all, true, false
+}
+
+// vsWatchHold leaves the confirmed position where it is: the next regular
+// copy still settles everything the complete list named.
+func vsWatchHold(status *vsWatchStatus) {
+	status.Pending, status.PendingBytes, status.BytesKnown = -1, 0, false
+	if status.Since.IsZero() {
+		status.Since = status.CheckedAt
+	}
 }
 
 func (a *application) vsCuttingOver(plan *vsPlan) bool {

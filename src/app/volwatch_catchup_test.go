@@ -65,6 +65,15 @@ func TestVSCatchUpDue(t *testing.T) {
 	if ok, _ := vsCatchUpDue(plan, open, now); ok {
 		t.Fatal("shadow copies for open files every few minutes")
 	}
+	// Rule 756: not while no quick copies run beside the passes at all.
+	open.LastPass, open.LastOK = now.Add(-6*time.Minute), now.Add(-6*time.Minute)
+	if ok, _ := vsCatchUpDue(plan, open, now); !ok {
+		t.Fatal("a drive without quick copies waited for 15 minutes")
+	}
+	open.WatchStatus = &vsWatchStatus{Mode: "deferred", Observed: 20}
+	if ok, _ := vsCatchUpDue(plan, open, now); ok {
+		t.Fatal("quick copies go on, so the shadow copy can wait")
+	}
 	open.LastPass, open.LastOK = now.Add(-16*time.Minute), now.Add(-16*time.Minute)
 	if ok, _ := vsCatchUpDue(plan, open, now); !ok {
 		t.Fatal("open files never caught up")

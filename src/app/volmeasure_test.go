@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -145,4 +146,72 @@ func TestADriveGoesOnOnceThereIsRoom(t *testing.T) {
 	if why := vsTooLarge(d, used, total-used, total); !strings.Contains(why, "Free up 3.7 GB or extend the drive by ") {
 		t.Error(why)
 	}
+}
+
+// Rules 758 and 759 (fault 439, lab): the text named 1.5 GB, and nothing went
+// on with more than that free.
+func TestADriveThatWaitsNamesWhatIsReallyNeeded(t *testing.T) {
+	mb, gb := int64(vsGiB)/1024, int64(vsGiB)
+	plan := &vsPlan{Agent: "a", Job: "j"}
+	now := time.Now()
+	p := vsPair{Letter: "D", Dest: `S:\`, State: "waiting", Full: true, LastPass: now}
+	for _, total := range []int64{2 * gb, 4 * gb, 20 * gb, 400 * gb, 9000 * gb} {
+		free := int64(spaceReserve(uint64(total))) - 10*mb
+		why := vsRoomWait(p, total-free, total)
+		var start, up, add float64
+		i := strings.Index(why, "once ")
+		if i < 0 {
+			t.Fatal(why)
+		}
+		if _, err := fmt.Sscanf(why[i:], "once %f GB is free. Free up %f GB or extend the drive by %f GB.", &start, &up, &add); err != nil {
+			t.Fatal(why, err)
+		}
+		named := func(v float64) int64 { return int64(v*10+0.5) * gb / 10 }
+		if !vsRoomDue(plan, p, total-named(start), total, now) || !vsRoomDue(plan, p, total-free-named(up), total, now) || !vsRoomDue(plan, p, total-free, total+named(add), now) {
+			t.Errorf("%d GB: the named amount is not enough: %s", total/gb, why)
+		}
+		if vsRoomDue(plan, p, total-named(start)+gb/5, total, now) {
+			t.Errorf("%d GB: much less is enough: %s", total/gb, why)
+		}
+	}
+	p.Measured = 32 * gb / 10
+	if why := vsRoomWait(p, 3*gb, 4*gb); !strings.Contains(why, "almost full") || !strings.Contains(why, "The files of D: take 3.2 GB") || strings.Contains(why, "Sync now") || !strings.HasSuffix(why, "The copy goes on by itself then.") {
+		t.Error(why)
+	}
+	if !vsDiskFull("2027/01/02 12:00:00 ERROR 112 (0x00000070) Copying File") || vsDiskFull("ERROR 5 (0x00000005)") {
+		t.Error("error 112")
+	}
+}
+
+// Fault 438: the count of ten minutes ago answered for a drive whose files had
+// changed since.
+func TestACountIsNotKeptForLaterFiles(t *testing.T) {
+	root := t.TempDir()
+	var m vsMeasurer
+	count := func(now time.Time) int64 {
+		for {
+			if got := m.Ask(root, false, now); got.Done {
+				return got.Files
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+	if count(time.Now()) != 0 {
+		t.Fatal("empty")
+	}
+	if err := os.WriteFile(filepath.Join(root, "a"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if count(time.Now().Add(20*time.Second)) != 0 {
+		t.Fatal("the same console asks a few times for one count")
+	}
+	later := time.Now().Add(time.Minute)
+	m.Ask(root, false, later)
+	for i := 0; i < 1000; i++ {
+		if m.Ask(root, false, time.Now()).Files == 1 {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("the old count still answers")
 }

@@ -24,7 +24,7 @@ func (a *application) vsMeasureBeside(ctx context.Context, p vsPair, done <-chan
 	if !ok {
 		return
 	}
-	for misses := 0; misses < 5; {
+	for misses, asked := 0, 0; misses < 5; asked++ {
 		got, err := client.measureDrive(ctx, p.Letter, p.System)
 		switch {
 		case err != nil:
@@ -45,12 +45,16 @@ func (a *application) vsMeasureBeside(ctx context.Context, p vsPair, done <-chan
 		default:
 			misses = 0
 		}
+		pause := 5 * time.Second
+		if asked < 20 && misses == 0 {
+			pause = 500 * time.Millisecond
+		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-done:
 			return
-		case <-time.After(5 * time.Second):
+		case <-time.After(pause):
 		}
 	}
 }

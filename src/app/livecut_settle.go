@@ -16,6 +16,26 @@ func (v *lcView) tookOver() bool {
 	return v != nil && v.Done && v.RolledBack.IsZero()
 }
 
+// lcLastCopiesOver says that drives of the plan still count as finished for
+// good because of cutover v, although v ended without taking over or was
+// rolled back (or has to be settled now). A last copy made later, by a person,
+// is left alone.
+func lcLastCopiesOver(plan *vsPlan, v *lcView) bool {
+	if plan == nil || v == nil || v.Job != plan.Job || v.Running || v.Paused != nil {
+		return false
+	}
+	end := v.Finished
+	if v.RolledBack.After(end) {
+		end = v.RolledBack
+	}
+	for _, p := range plan.Pairs {
+		if p.Dest != "" && p.State != "running" && (p.FinalOK || p.LastFinal) && !p.LastPass.After(end) {
+			return true
+		}
+	}
+	return false
+}
+
 // lcPrepStale says whether a preparation of this computer is older than the
 // last copy of a drive it was made after: Prepare runs only once every drive
 // had its last copy, so it belongs to an earlier cutover.

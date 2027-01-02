@@ -903,7 +903,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	waitWhy := ""
 	if used, total, ok := vsSpace(p.Dest); ok {
 		if spaceLow(uint64(total-used), uint64(total)) {
-			waitWhy = spaceLowText("The drive "+p.Dest+" copies into", uint64(total-used), uint64(total))
+			waitWhy = vsRoomWait(p, used, total)
 		} else if !final && trigger != "manual" && time.Since(p.MeasuredAt) < vsMeasureFresh {
 			waitWhy = vsTooLarge(p, vsLessBase(p, used), total-used, total) // rule 737
 		}
@@ -998,14 +998,17 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	startUsed, _, _ := vsPairSpace(p)
 	done := make(chan struct{})
 	go func() {
-		ticker := time.NewTicker(10 * time.Second)
+		// The space every second: a fast copy takes more than the reserve in
+		// the ten seconds between two samples (rule 758).
+		ticker := time.NewTicker(time.Second)
 		defer ticker.Stop()
-		for {
+		for n := 1; ; n++ {
 			select {
 			case <-done:
 				return
 			case <-ticker.C:
-				if used, total, ok := vsPairSpace(p); ok {
+				if n%10 != 0 {
+				} else if used, total, ok := vsPairSpace(p); ok {
 					if pid := copier.Load(); pid != 0 && !vsHadWholeCopy(p) {
 						used = vsCopiedNow(startUsed, vsWrittenBy(int(pid)), used)
 					}
@@ -1020,11 +1023,22 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	}()
 	var tooLarge atomic.Value // why the rest can't fit (rule 737)
 	if vsMeasureWanted(p, final, time.Now()) {
-		go a.vsMeasureBeside(ctx, p, done, func(why string) {
-			tooLarge.Store(why)
-			full.Store(true)
-			stopFull()
-		})
+		counted := make(chan struct{})
+		go func() {
+			defer close(counted)
+			a.vsMeasureBeside(ctx, p, done, func(why string) {
+				tooLarge.Store(why)
+				full.Store(true)
+				stopFull()
+			})
+		}()
+		// A small drive is counted before its copy starts, which could be over
+		// before the answer (rule 758).
+		select {
+		case <-counted:
+		case <-ctx.Done():
+		case <-time.After(vsCountFirst):
+		}
 	}
 	var missed atomic.Bool // the old server was silent at least once
 	go a.vsWatchAnswer(p.Letter, source, done, &missed)
@@ -1076,9 +1090,15 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		}
 		mark, incremental, journalFinal = fin.Mark, fin.Applied, fin.Applied
 	case forceWalk:
+		if p.System {
+			sfWaitCheck(ctx, sfCheckWait)
+		}
 		mark = a.vsJournalMark(ctx, source, p, links)
 		a.vsSetPair(p.Letter, func(q *vsPair) { q.Note = "Comparing every file before the cutover." })
 	default:
+		if p.System {
+			sfWaitCheck(ctx, sfCheckWait)
+		}
 		mark, heldNow, incremental = a.vsTryJournal(ctx, source, p, final, links)
 	}
 	var err error
@@ -1340,11 +1360,16 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 			}
 		}
 	}
+	if !vsPassOK(code) && ctx.Err() == nil && vsDiskFull(judged) {
+		if u, t, ok := vsSpace(p.Dest); ok && spaceLow(uint64(t-u), uint64(t)) {
+			full.Store(true) // the drive was full before it was looked at again
+		}
+	}
 	fullHit := full.Load() && parent.Err() == nil
 	fullNote := ""
 	if fullHit {
 		u, t, _ := vsSpace(p.Dest)
-		fullNote = spaceLowText("The drive "+p.Dest+" copies into", uint64(t-u), uint64(t))
+		fullNote = vsLowWait(p, u, t)
 		if why, ok := tooLarge.Load().(string); ok {
 			fullNote = why
 		}

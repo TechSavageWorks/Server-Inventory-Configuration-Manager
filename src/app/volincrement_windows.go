@@ -377,6 +377,7 @@ func (a *application) vsCopyHashRoot(plan *vsPlan, source string, p vsPair, link
 }
 
 func vsJournalScope(plan *vsPlan, source string, p vsPair, dest string, links bool) string {
+	source = strings.TrimRight(source, `\`) + `\` // one drive, however its path is written (rule 754)
 	return fmt.Sprintf("%s|%s|%s|%s|%s|%t|%t", plan.Agent, plan.Job, source, p.Dest, dest, p.System, links)
 }
 
@@ -408,6 +409,9 @@ func (a *application) vsTryJournal(ctx context.Context, source string, p vsPair,
 		req.Since = p.Journal
 	}
 	reply, err := reader.fileJournal(ctx, req)
+	if ctx.Err() != nil {
+		return vsCursor{}, nil, false // stopped, which says nothing about the journal
+	}
 	if err != nil || len(reply.Cursor.ID) != 25 || !strings.HasPrefix(reply.Cursor.ID, sourceID[:9]) || reply.Cursor.Next < 0 {
 		why := "its answer does not belong to this drive"
 		if err != nil {

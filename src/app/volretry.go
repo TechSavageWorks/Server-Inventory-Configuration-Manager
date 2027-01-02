@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"syscall"
 	"time"
@@ -96,9 +97,45 @@ func vsFailedRetryDue(plan *vsPlan, p vsPair, now time.Time) bool {
 // with what its target holds now, or "" (rule 744).
 func vsRoomWait(p vsPair, used, total int64) string {
 	if spaceLow(uint64(total-used), uint64(total)) {
-		return spaceLowText("The drive "+p.Dest+" copies into", uint64(total-used), uint64(total))
+		return vsLowWait(p, used, total)
 	}
 	return vsTooLarge(p, vsLessBase(p, used), total-used, total)
+}
+
+// vsRoomStart is the free space at which a drive that waited goes on: a
+// quarter more than its reserve, or it would stop and start every half minute.
+func vsRoomStart(total int64) int64 {
+	reserve := int64(spaceReserve(uint64(total)))
+	return reserve + reserve/4
+}
+
+// vsLowWait says that a drive has less free than its reserve: what the files
+// still need where that is known, and when the copy goes on (rule 759).
+func vsLowWait(p vsPair, used, total int64) string {
+	free := total - used
+	text := fmt.Sprintf("The drive %s copies into is almost full (%s free of %s).", p.Dest, vmFormatBytes(free), vmFormatBytes(total))
+	if why := vsTooLarge(p, vsLessBase(p, used), free, total); why != "" {
+		why, _, _ = strings.Cut(why, " To copy anyway,")
+		return text + " " + why + " The copy goes on by itself then."
+	}
+	add := int64(0)
+	for i := 0; i < 64; i++ { // its reserve grows with it (fault 427)
+		if next := vsRoomStart(total+add) - free; next > add {
+			add = next
+		}
+	}
+	return text + fmt.Sprintf(" The copy goes on by itself once %s is free. Free up %s or extend the drive by %s.", vsGBUp(vsRoomStart(total)), vsGBUp(vsRoomStart(total)-free), vsGBUp(add))
+}
+
+// vsGBUp is vsGB rounded up, so that the named amount is enough.
+func vsGBUp(b int64) string {
+	step := int64(vsGiB) / 10
+	return vsGB((b + step) / step * step)
+}
+
+// vsDiskFull says whether robocopy named a full drive (error 112).
+func vsDiskFull(output string) bool {
+	return strings.Contains(output, " 112 (0x00000070)")
 }
 
 // vsRoomDue: a drive that waits for room copies again as soon as there is
@@ -113,6 +150,5 @@ func vsRoomDue(plan *vsPlan, p vsPair, used, total int64, now time.Time) bool {
 	if vsRoomWait(p, used, total) != "" {
 		return false
 	}
-	reserve := int64(spaceReserve(uint64(total)))
-	return total-used >= reserve+reserve/4 || now.Sub(p.LastPass) >= vsRetryEvery
+	return total-used >= vsRoomStart(total) || now.Sub(p.LastPass) >= vsRetryEvery
 }
