@@ -15591,6 +15591,15 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await page.locator('#rpRecvCode').fill('K7QMZ-2RT4X-9WBNP-H3VDA');
   await page.locator('#rpChecks > summary').click();await page.locator('#rpRecheck').click();
   await page.waitForSelector('#rpJobDisks select[data-rp-target="0"]');
+  // An open "Goes to" list stays open while the disks are read again (rule 735).
+  await page.waitForTimeout(500);
+  const held=await page.evaluate(async()=>{
+    const q=()=>document.querySelector('#rpJobDisks select[data-rp-target="0"]'),wait=ms=>new Promise(r=>setTimeout(r,ms)),list=q();
+    list.focus();list.dispatchEvent(new MouseEvent('mousedown',{bubbles:true}));
+    document.querySelector('#rpRecheck').click();await wait(900);const open=q()===list;
+    list.blur();await wait(600);return {open,after:q()!==list,same:q().value===list.value};
+  });
+  assert.deepEqual(held,{open:true,after:true,same:true});
   await p.locator('#pfRead').click();
   await p.locator('#pfCard').getByText('SQL Writer',{exact:true}).waitFor();
   const card=p.locator('#pfCard'),detail=await card.textContent();

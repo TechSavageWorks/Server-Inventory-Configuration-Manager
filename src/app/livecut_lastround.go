@@ -77,3 +77,9 @@ func (a *replAgent) lastRoundAgainLocked(job *replJob) error {
 	}
 	return nil
 }
+
+// lcDisksNew says whether the old server's disks are sent yet another time
+// before its shutdown: its agent names something new, and there is time.
+func lcDisksNew(j replJobView, done int, spent time.Duration) bool {
+	return j.Status.Late != nil && j.Status.Late.Count > 0 && done < lcLookRounds && spent < lcLookWait
+}
