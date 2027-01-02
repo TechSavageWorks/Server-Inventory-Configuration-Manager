@@ -130,6 +130,10 @@ func (v *vsReview) compareShares(src, staged vsShares) error {
 		default:
 			one := vsShares{map[string][]string{name: def}, map[string]string{key: src.Permissions[key]}}
 			paths, e := vsSharePaths(v.plan, one, one)
+			if e == nil && len(paths) == 0 {
+				v.record("Shares", label, "Not copied", "Its drive stays on the old server.", nil)
+				continue
+			}
 			if e != nil || len(paths) != 1 {
 				v.record("Shares", label, "Not checked", "Share is outside the mapped volumes.", nil)
 				continue

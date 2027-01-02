@@ -347,3 +347,39 @@ func TestLiveRoleStoreKeepsReadingsAndAddedStops(t *testing.T) {
 		t.Fatal("another job's reading")
 	}
 }
+
+// Rule 750: a data drive set to "Not copied" takes its shares with it. They
+// are named, and neither the start nor the checks after the move fail on them.
+func TestSharesOnADriveThatStaysBehind(t *testing.T) {
+	f := &lrFacts{Computer: "FILES01", Shares: []lrShare{{Name: "Apps", Path: `C:\Apps`, ShareACL: "a", RootACL: "r"}, {Name: "Finance", Path: `D:\Finance`, ShareACL: "b", RootACL: "s"}}}
+	plan := lrLivePlan("C", "D")
+	plan.Pairs[0].System, plan.Pairs[1].Dest = true, ""
+	spec := replJobSpec{ID: "j", FilesOnly: true}
+	checks := lrReadiness(lrInput{Facts: f, Spec: spec, Plan: plan, Now: lrNow})
+	if c := lrFind(t, checks, "role-file"); c.Status != rdyWarn || c.Required || !strings.Contains(c.Detail, "will not have Finance: its folder is on a drive that is not copied") {
+		t.Fatalf("%+v", c)
+	}
+	if err := lrGateError(checks, false); err != nil {
+		t.Fatal(err)
+	}
+	before := lrWithoutLeft(f, lrLeftOut(plan, spec))
+	if len(before.Shares) != 1 || len(f.Shares) != 2 || len(before.SharesLeft) != 1 {
+		t.Fatalf("%+v", before)
+	}
+	after := *f
+	after.Shares = []lrShare{f.Shares[0], {Name: "Finance", Path: `D:\Finance`, ShareACL: "b"}}
+	pass, warn := false, false
+	for _, r := range lrAfter(before, &after, nil) {
+		pass = pass || r.ID == "role:file" && r.Result == "pass"
+		warn = warn || r.ID == "role:file-left" && r.Result == "warn" && strings.Contains(r.Evidence, "Finance")
+	}
+	if !pass || !warn {
+		t.Fatalf("%+v", lrAfter(before, &after, nil))
+	}
+	// A drive the plan doesn't know still stops the start, and so does SQL
+	// Server with its files on a drive that stays behind.
+	plan.Pairs = plan.Pairs[:1]
+	if c := lrFind(t, lrReadiness(lrInput{Facts: f, Spec: spec, Plan: plan, Now: lrNow}), "role-file"); c.Status != rdyFail {
+		t.Fatalf("%+v", c)
+	}
+}

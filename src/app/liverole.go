@@ -146,6 +146,7 @@ type lrFacts struct {
 	GenIDRead    bool        `json:"genIdRead,omitempty"`
 	Services     []lrService `json:"services,omitempty"`
 	Shares       []lrShare   `json:"shares,omitempty"`
+	SharesLeft   []string    `json:"sharesLeft,omitempty"` // shares of drives that stay behind (rule 750)
 	DFSRoots     []string    `json:"dfsRoots,omitempty"`
 	DFSRGroups   []string    `json:"dfsrGroups,omitempty"`
 	Shadow       []string    `json:"shadowSchedules,omitempty"`
@@ -375,13 +376,71 @@ func lrLetters(in lrInput) map[string]bool {
 	if in.Plan == nil || len(in.Plan.Pairs) == 0 {
 		return nil
 	}
-	out := map[string]bool{}
+	out, left := map[string]bool{}, lrLeftOut(in.Plan, in.Spec)
 	for _, p := range in.Plan.Pairs {
-		if l := strings.ToUpper(strings.TrimSpace(p.Letter)); l != "" {
+		if l := strings.ToUpper(strings.TrimSpace(p.Letter)); l != "" && !left[l[:1]] {
 			out[l[:1]] = true
 		}
 	}
 	return out
+}
+
+// lrLeftOut are the letters of the data drives set to "Not copied" while
+// other drives are copied (rule 750). The person chose that and ticks it
+// before the cutover, so a share there is named and never stops a move.
+func lrLeftOut(plan *vsPlan, spec replJobSpec) map[string]bool {
+	names := rdyLeftOut(plan, spec)
+	if len(names) == 0 || len(names) == len(plan.Pairs) {
+		return nil
+	}
+	out := map[string]bool{}
+	for _, n := range names {
+		out[n[:1]] = true
+	}
+	for _, p := range plan.Pairs {
+		if p.System && p.Letter != "" {
+			delete(out, strings.ToUpper(p.Letter[:1]))
+		}
+	}
+	return out
+}
+
+// lrSharesLeft are the shares a client uses on those drives.
+func lrSharesLeft(f *lrFacts, left map[string]bool) []lrShare {
+	var out []lrShare
+	if f != nil && len(left) > 0 {
+		for _, s := range f.lrUserShares() {
+			if left[lrLetterOf(s.Path)] {
+				out = append(out, s)
+			}
+		}
+	}
+	return out
+}
+
+func lrShareNames(shares []lrShare) []string {
+	var out []string
+	for _, s := range shares {
+		out = append(out, s.Name)
+	}
+	return out
+}
+
+// lrWithoutLeft is the reading the moved server is compared with: it cannot
+// have the shared folders of a drive that stays behind.
+func lrWithoutLeft(f *lrFacts, left map[string]bool) *lrFacts {
+	gone := lrSharesLeft(f, left)
+	if len(gone) == 0 {
+		return f
+	}
+	out := *f
+	out.Shares, out.SharesLeft = nil, lrShareNames(gone)
+	for _, s := range f.Shares {
+		if vmRoleShareSkip[strings.ToLower(s.Name)] || !left[lrLetterOf(s.Path)] {
+			out.Shares = append(out.Shares, s)
+		}
+	}
+	return &out
 }
 
 func lrLetterOf(path string) string {
@@ -517,7 +576,7 @@ func lrReadiness(in lrInput) []rdyCheck {
 		}
 	}
 	if has[vmRoleFile] {
-		add(lrFileCheck(f, letters))
+		add(lrFileCheck(f, letters, lrLeftOut(in.Plan, in.Spec)))
 		if len(f.DFSRoots) > 0 {
 			add(rdyCheck{ID: "role-dfsn", Title: "DFS namespaces", Status: rdyWarn, Detail: "This server holds namespace roots " + lrList(f.DFSRoots) + ". They move with it and keep its name.", Fix: "After the move open \\\\" + orText(f.Domain, f.Computer) + "\\<namespace> from a client; record an exception once checked."})
 		}
@@ -704,12 +763,16 @@ func lrOtherDCs(f *lrFacts) []string {
 }
 
 // lrFileCheck checks the shares a client uses.
-func lrFileCheck(f *lrFacts, letters map[string]bool) rdyCheck {
+func lrFileCheck(f *lrFacts, letters, left map[string]bool) rdyCheck {
 	c := rdyCheck{ID: "role-file", Title: "File shares"}
 	shares := f.lrUserShares()
 	var off, unread []string
 	hidden := 0
+	behind := lrShareNames(lrSharesLeft(f, left))
 	for _, s := range shares {
+		if left[lrLetterOf(s.Path)] {
+			continue
+		}
 		if len(lrUncopied(letters, []string{s.Path})) > 0 {
 			off = append(off, s.Name+" ("+s.Path+")")
 		}
@@ -726,6 +789,8 @@ func lrFileCheck(f *lrFacts, letters map[string]bool) rdyCheck {
 		c.Status, c.Detail, c.Fix = rdyFail, "Shares on drives this job does not copy: "+lrList(off)+". They would point at missing folders on the moved server.", "Add those drives to the job, or remove the shares first."
 	case len(unread) > 0:
 		c.Status, c.Detail, c.Fix = rdyWarn, "The permissions of "+lrList(unread)+" could not be read, so they cannot be compared after the move.", "Check again; record an exception if it stays."
+	case len(behind) > 0:
+		c.Status, c.Detail, c.Fix = rdyWarn, "The new server will not have "+lrList(behind)+": "+map[bool]string{true: "its folder is", false: "their folders are"}[len(behind) == 1]+" on a drive that is not copied.", "If users still need "+map[bool]string{true: "it", false: "them"}[len(behind) == 1]+", choose where the drive goes under Change."
 	default:
 		c.Status = rdyPass
 		c.Detail = fmt.Sprintf("%d shares (%d hidden) with their share and folder permissions; links inside them are kept as links. Each is opened and its permissions compared after the move.", len(shares), hidden)
@@ -911,6 +976,9 @@ func lrAfter(before, after *lrFacts, ports map[string]bool) []acCheck {
 			add("file", "Shares recreated", "fail", "Permissions differ from the old server on "+lrList(perms)+".")
 		case n > 0:
 			add("file", "Shares recreated", "pass", fmt.Sprintf("All %d shares exist with the same folders and the same share and folder permissions.", n))
+		}
+		if len(before.SharesLeft) > 0 {
+			add("file-left", "Shares that stayed behind", "warn", lrList(before.SharesLeft)+" cannot be opened on the new server, because the drive was not copied, as chosen before the cutover.")
 		}
 	}
 	if has[vmRoleSQL] {

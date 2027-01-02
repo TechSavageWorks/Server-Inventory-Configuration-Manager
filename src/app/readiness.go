@@ -78,6 +78,8 @@ type rdyCheck struct {
 	ObservedAt time.Time `json:"observedAt,omitempty"`
 	ExpiresAt  time.Time `json:"expiresAt,omitempty"`
 	Fix        string    `json:"fix,omitempty"`
+	// Shares are the shared folders on drives that stay behind (rule 750).
+	Shares []string `json:"shares,omitempty"`
 	// Action names the one fix button the page shows for the check
 	// (handleReplReadiness runs it): swapcheck, swapdrivers.
 	Action string `json:"action,omitempty"`
@@ -542,7 +544,11 @@ func rdyEvaluate(in rdyInput) rdyResult {
 
 	// A drive that stays behind is the person's choice, never a silent one.
 	if text := rdyLeftOutText(in.Plan, spec); text != "" && len(rdyLeftOut(in.Plan, spec)) < len(in.Plan.Pairs) {
-		add(rdyCheck{ID: "left-out", Title: "Drives that stay behind", Source: "The paired target's drive plan", ObservedAt: observed, Status: rdyWarn, Detail: text, Fix: "If they should move, choose where they go under Change."})
+		behind := rdyCheck{ID: "left-out", Title: "Drives that stay behind", Source: "The paired target's drive plan", ObservedAt: observed, Status: rdyWarn, Detail: text, Fix: "If they should move, choose where they go under Change."}
+		if in.Roles != nil {
+			behind.Shares = lrShareNames(lrSharesLeft(in.Roles.Facts, lrLeftOut(in.Plan, spec)))
+		}
+		add(behind)
 	}
 
 	// 6. Service plan (advisory). An empty list is not a reviewed decision.

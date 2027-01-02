@@ -929,3 +929,5 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [747](rules/741-750.md#rule-747) | A cancel that comes too late says what to do instead |
 | [748](rules/741-750.md#rule-748) | Words of a cutover that were not true |
 | [749](rules/741-750.md#rule-749) | "Cut over" is shown only when the whole cutover is done |
+| [750](rules/741-750.md#rule-750) | A drive that stays behind takes its shares with it, named and never in the way |
+| [751](rules/751-760.md#rule-751) | A quick copy that was cut off is taken again by the next ones |
