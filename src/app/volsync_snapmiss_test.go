@@ -64,6 +64,21 @@ func TestFilesInUseAreCopiedAgainOnceTheAgentAnswers(t *testing.T) {
 	}
 }
 
+// Rule 733: an agent update that ended the reading of files in use is over when
+// the agent answers with another version; the drive is copied again at once.
+func TestAnUpdateDuringAPassIsNotAFailureForLong(t *testing.T) {
+	p := vsPair{SnapMissed: true, SnapMissAgent: "3.6.190"}
+	for version, want := range map[string]bool{"": false, "3.6.190": false, "3.6.198": true} {
+		if vsSnapMissUpdated(p, version) != want {
+			t.Errorf("version %q", version)
+		}
+	}
+	p.SnapMissed = false
+	if vsSnapMissUpdated(p, "3.6.198") || vsSnapMissUpdated(vsPair{SnapMissed: true}, "3.6.198") {
+		t.Error("retried without a miss, or without knowing the version before")
+	}
+}
+
 func TestVolSyncMatchesIPAgentsAndResealsHeldPassword(t *testing.T) {
 	plan := &vsPlan{
 		Source: "OLDSRV",

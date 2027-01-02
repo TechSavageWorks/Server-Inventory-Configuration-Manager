@@ -820,6 +820,21 @@ func (a *application) vsAgentAnswers() bool {
 	return ok && live
 }
 
+// vsAgentVersion is the version of the plan's agent, or "" while it is silent.
+func (a *application) vsAgentVersion() string {
+	plan := a.vsPlanCopy()
+	if plan == nil || plan.Agent == "" {
+		return ""
+	}
+	a.mu.Lock()
+	console := a.replConsoleLocked()
+	a.mu.Unlock()
+	if console == nil {
+		return ""
+	}
+	return console.LiveVersion(plan.Agent)
+}
+
 func (a *application) vsSnapReader() (replSnapReader, string) {
 	plan := a.vsPlanCopy()
 	if plan == nil || plan.Agent == "" {
@@ -914,6 +929,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	passStarted := time.Now().UTC()
 	passPlan := a.vsPlanCopy()
 	passStartMono := time.Now()
+	agentVersion := a.vsAgentVersion()
 	srcUsed, srcTotal, srcSpaceOK := vsSpace(source)
 	if errors.Is(context.Cause(ctx), errVSJobPaused) {
 		a.vsSetPair(p.Letter, func(q *vsPair) { vsRestorePausedPair(q, p) })
@@ -1426,7 +1442,10 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		q.FailedDetails = outcome.FailedDetails
 		q.SnapError = outcome.SnapError
 		q.Full = outcome.Full
-		q.SnapMissed, q.SnapMissDown = outcome.SnapMissed, missDown
+		q.SnapMissed, q.SnapMissDown, q.SnapMissAgent = outcome.SnapMissed, missDown, ""
+		if outcome.SnapMissed {
+			q.SnapMissAgent = agentVersion
+		}
 		if ctx.Err() == nil && code >= 0 {
 			q.Slow = vsHasTransient(judged)
 		}
@@ -1605,7 +1624,7 @@ func (a *application) volSyncSchedulerCtx(stopCtx context.Context) {
 			go a.lcSettleRecord(stopCtx, a.vsPlanCopy()) // an old server that is off answers slowly
 		}
 		a.vsMarkRecompare()
-		answers := a.vsAgentAnswers()
+		answers, agentVersion := a.vsAgentAnswers(), a.vsAgentVersion()
 		a.volsync.mu.Lock()
 		plan := a.vsLoadLocked()
 		if !check.allowedLocked(&a.volsync) || stopCtx.Err() != nil {
@@ -1643,6 +1662,9 @@ func (a *application) volSyncSchedulerCtx(stopCtx context.Context) {
 					upgrades = append(upgrades, fmt.Sprintf("Data drives: %s %s.", p.Letter+":", why))
 					due = append(due, p.Letter)
 					continue
+				}
+				if vsSnapMissUpdated(p, agentVersion) {
+					p.SnapMissDown = true
 				}
 				if vsSnapRetryDue(p, answers, time.Now()) {
 					// The old reason (the agent did not answer) is no longer true.

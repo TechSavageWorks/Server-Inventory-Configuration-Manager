@@ -109,6 +109,7 @@ func (a *application) handleReplAfterCut(response http.ResponseWriter, request *
 	checks = append(fixRow, checks...)
 	checks = append(checks, a.lrAfterChecks(ctx, console, input.Agent, input.Job, acTarget(facts), facts)...)
 	checks = append(checks, acAcceptedRows(cut, input.Agent, input.Job)...)
+	checks = append(checks, acLateRows(console.Seen(input.Agent, input.Job).Late)...)
 	appsReady := acAppsReady(facts, spec.StopServices)
 	if appsReady {
 		// The first time the applications answer after a cutover measures
