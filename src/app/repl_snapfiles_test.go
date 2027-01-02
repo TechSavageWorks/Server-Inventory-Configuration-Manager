@@ -1080,3 +1080,37 @@ func TestAStoppedAgentEndsTheShadowCopyList(t *testing.T) {
 		t.Fatalf("a short silence lost files: %+v", result.Failed)
 	}
 }
+
+// cutSnap is an agent whose connection ends in the middle of each of the first
+// answers.
+type cutSnap struct {
+	snapFake
+	cuts int
+	err  error
+}
+
+func (f *cutSnap) SnapFile(ctx context.Context, id, rel string, hashes []byte, apply func(int64, []byte) error) (int64, time.Time, error) {
+	if f.cuts > 0 {
+		f.cuts--
+		return 0, time.Time{}, f.err
+	}
+	return f.snapFake.SnapFile(ctx, id, rel, hashes, apply)
+}
+
+// Rule 713: a connection that ends before or in the middle of a file is made
+// again; only one that always ends fails the file.
+func TestAShadowCopyGoesOnAfterItsConnectionEnded(t *testing.T) {
+	source := t.TempDir()
+	os.WriteFile(filepath.Join(source, "a.mdf"), []byte("all of it"), 0600)
+	for _, err := range []error{errReplSnapCut, fmt.Errorf("Post: %w", &net.OpError{Op: "read", Net: "tcp", Err: errors.New("wsarecv: no answer")})} {
+		dest := t.TempDir()
+		copied := vsSnapCopyWithID(context.Background(), &cutSnap{snapFake: snapFake{root: source}, cuts: 4, err: err}, "s1", dest, t.TempDir(), []string{"a.mdf"}, func(string) {}, nil)
+		if raw, _ := os.ReadFile(filepath.Join(dest, "a.mdf")); len(copied.Copied) != 1 || string(raw) != "all of it" {
+			t.Fatalf("%v: %+v %q", err, copied, raw)
+		}
+		failed := vsSnapCopyWithID(context.Background(), &cutSnap{snapFake: snapFake{root: source}, cuts: 1000, err: err}, "s1", t.TempDir(), t.TempDir(), []string{"a.mdf"}, func(string) {}, nil)
+		if len(failed.Failed) != 1 || len(failed.Copied) != 0 || !strings.Contains(failed.Failed[0], "ended again and again") {
+			t.Fatalf("%v: %+v", err, failed)
+		}
+	}
+}

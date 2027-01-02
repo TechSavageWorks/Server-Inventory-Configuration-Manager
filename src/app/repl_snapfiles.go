@@ -49,10 +49,18 @@ const (
 var (
 	replSnapDrive          = regexp.MustCompile(`^[A-Za-z]$`)
 	replSnapStreamIdle     = 5 * time.Minute
+	errReplSnapCut         = errors.New("the copy from the shadow copy was cut off")
 	errReplSnapGone        = errors.New("the file is no longer on the old server")
 	errReplSnapIdleTimeout = errors.New("the copy from the shadow copy timed out after receiving no data")
 	errReplSnapNoOffset    = errors.New("the old server's agent did not confirm the resume offset")
 )
+
+// replSnapKeepAlive is how often Windows asks whether the old server still
+// has this connection while nothing arrives on it. After ten questions without
+// an answer (40 seconds) the connection ends. A network that went away and came
+// back left one that only the five minutes of replSnapStreamIdle ended, with
+// the services of a cutover down (rule 713). A busy agent still answers them.
+const replSnapKeepAlive = 4 * time.Second
 
 // replSnapRelPath accepts only a path inside the drive: relative, no "..",
 // no colon (alternate streams, drives), no device or UNC prefix.
@@ -619,6 +627,7 @@ func (c *replAgentClient) snapClient() *http.Client {
 		}
 		clone := transport.Clone()
 		clone.ResponseHeaderTimeout = 0
+		clone.DialContext = replDialAny((&net.Dialer{Timeout: 30 * time.Second, KeepAlive: replSnapKeepAlive}).DialContext, net.DefaultResolver.LookupIPAddr, time.Second)
 		c.snapHTTP = &http.Client{Transport: clone}
 	})
 	return c.snapHTTP
@@ -829,7 +838,7 @@ func replSnapReadStreamAt(response *http.Response, onHeader func(replSnapStreamM
 			if errors.Is(err, errReplSnapIdleTimeout) {
 				return meta, errReplSnapIdleTimeout
 			}
-			return meta, errors.New("the copy from the shadow copy was cut off")
+			return meta, errReplSnapCut
 		}
 		offset, length := binary.BigEndian.Uint64(frame[:8]), binary.BigEndian.Uint32(frame[8:])
 		if offset == replSnapEnd {
@@ -849,7 +858,7 @@ func replSnapReadStreamAt(response *http.Response, onHeader func(replSnapStreamM
 			if errors.Is(err, errReplSnapIdleTimeout) {
 				return meta, errReplSnapIdleTimeout
 			}
-			return meta, errors.New("the copy from the shadow copy was cut off")
+			return meta, errReplSnapCut
 		}
 		if err := apply(int64(offset), buffer[:length]); err != nil {
 			return meta, err
@@ -1253,6 +1262,17 @@ func vsSnapNoConnection(err error) bool {
 	return errors.As(err, &op) && op.Op == "dial"
 }
 
+// vsSnapCutOff reports a connection that ended in the middle of a request.
+func vsSnapCutOff(err error) bool {
+	var op *net.OpError
+	return errors.Is(err, errReplSnapCut) || errors.As(err, &op) && op.Op != "dial"
+}
+
+const vsSnapCutText = "the connection to the old server ended again and again, so this file waits for the next copy"
+
+// vsSnapCuts is how often one file goes on after its connection ended.
+const vsSnapCuts = 5
+
 // vsSnapCopyProgress is vsSnapCopy that reports its progress as it goes.
 func vsSnapCopyProgress(ctx context.Context, reader replSnapReader, letter, dest, cacheDir string, files []string, log func(string), progress func(vsSnapProgress)) vsSnapResult {
 	var result vsSnapResult
@@ -1347,7 +1367,7 @@ func vsSnapCopyWithID(ctx context.Context, reader replSnapReader, id, dest, cach
 		var ferr error
 		destPath := replSnapJoin(dest, rel)
 		var silent time.Time
-		for attempt := 0; attempt < 2; attempt++ {
+		for attempt, cuts := 0, 0; attempt < 2; attempt++ {
 			asked := time.Now()
 			n, sz, copyErr := vsSnapCopyFileDetailed(ctx, reader, id, rel, destPath, cacheDir, report)
 			sent += n
@@ -1375,6 +1395,12 @@ func vsSnapCopyWithID(ctx context.Context, reader replSnapReader, id, dest, cach
 				continue
 			}
 			silent, at.Waiting = time.Time{}, false
+			if vsSnapCutOff(ferr) && ctx.Err() == nil && cuts < vsSnapCuts {
+				// What arrived is kept; the next request goes on after it.
+				cuts++
+				attempt--
+				continue
+			}
 			if ferr == nil || ctx.Err() != nil || errors.Is(ferr, errReplSnapGone) || n == 0 {
 				break
 			}
@@ -1389,8 +1415,12 @@ func vsSnapCopyWithID(ctx context.Context, reader replSnapReader, id, dest, cach
 		case errors.Is(ferr, errReplSnapGone):
 			result.Gone = append(result.Gone, rel)
 		case ferr != nil:
-			result.Failed = append(result.Failed, rel+": "+ferr.Error())
 			log(fmt.Sprintf("%s: %v", rel, ferr))
+			why := ferr.Error()
+			if vsSnapCutOff(ferr) {
+				why = vsSnapCutText
+			}
+			result.Failed = append(result.Failed, rel+": "+why)
 		default:
 			if fileSize <= 0 {
 				if st, serr := os.Stat(destPath); serr == nil && !st.IsDir() {

@@ -380,6 +380,15 @@ func TestVSWatchQuickDeletesAndRenames(t *testing.T) {
 	if _, err := vsApplySelection(context.Background(), nil, src, vsPair{Dest: dst}, s, false, run); err == nil {
 		t.Fatal("a folder removed by a file's name")
 	}
+	// Rule 714: a server that is gone reads like a deleted file to Go.
+	lost, before := `\\no-such-server.invalid\share`, len(removed)
+	s.files = []vsChange{{"new.txt", 0x80002000, false}}
+	if _, err := vsApplySelection(context.Background(), nil, lost, vsPair{Dest: dst}, s, false, run); err == nil || len(removed) != before {
+		t.Fatal("removed a file because the old server was gone", err, removed)
+	}
+	if _, err := os.Stat(filepath.Join(dst, "new.txt")); err != nil {
+		t.Fatal(err)
+	}
 	s.files, s.remove = []vsChange{{"gone.txt", 0x80000200, false}}, nil
 	if _, err := vsApplySelection(context.Background(), nil, src, vsPair{Dest: dst}, s, false, run); err == nil {
 		t.Fatal("removed without the quick remover")

@@ -144,3 +144,21 @@ func TestAStoppedFirstCopyCountsTowardItsTime(t *testing.T) {
 		}
 	}
 }
+
+// A job changed from files to disks doesn't keep saying that this server has
+// nothing to send until its next round.
+func TestAChangedChoiceReplacesTheOldRoundsWords(t *testing.T) {
+	_, _, _, receiver, _ := replTestSetup(t)
+	disks := replTestSpec(receiver)
+	files := disks
+	files.Disks, files.FilesOnly = nil, true
+	old := &replJob{spec: files, status: replJobStatus{State: replStateIdle, Rounds: 1, Message: "this server has nothing to send"}}
+	if m := replStagedJob(old, disks).status.Message; !strings.Contains(m, "copies what is missing") {
+		t.Fatalf("to disks: %q", m)
+	}
+	same := files
+	same.IntervalMinutes = 15
+	if m := replStagedJob(old, same).status.Message; m != old.status.Message {
+		t.Fatalf("another interval: %q", m)
+	}
+}

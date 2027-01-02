@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/windows"
 )
@@ -120,4 +121,46 @@ func TestABusyWindowsDriveIsCopiedByName(t *testing.T) {
 	if _, err := a.vsFinalApply(context.Background(), reader, "", "", source, p, ops, false, &vsFinalRun{}); err == nil {
 		t.Error("the final copy took a file that is not there for copied")
 	}
+	// Rule 713: with a shadow copy the final copy removes here what vanished
+	// there, and takes a newer shadow copy for a file made after the first.
+	put(dest, `Windows\vanished.txt`, "stale")
+	put(dest, `Windows\no such folder\x.txt`, "stale")
+	put(dest, `Windows\gone.etl`, "stale")
+	put(root, `Windows\late.etl`, "late")
+	shadow := t.TempDir()
+	put(shadow, `Windows\held.log`, "from the newer shadow copy")
+	ops.Files = append(ops.Files, vsChange{`Windows\held.log`, 1, false})
+	missing := &lateSnap{snapFake: snapFake{root: shadow}, without: `windows\held.log`}
+	res, err = a.vsFinalApply(context.Background(), missing, "s0", "", source, p, ops, false, &vsFinalRun{})
+	if err != nil || len(res.gone) != 3 || res.snapID != "s1" || len(res.snapped) != 1 {
+		t.Errorf("final: gone %q snapped %q id %q err %v", res.gone, res.snapped, res.snapID, err)
+	}
+	for _, rel := range []string{`Windows\vanished.txt`, `Windows\no such folder`} {
+		if vsExists(filepath.Join(dest, rel)) {
+			t.Errorf("%s is still here", rel)
+		}
+	}
+	if raw, _ := os.ReadFile(filepath.Join(dest, `Windows\held.log`)); string(raw) != "from the newer shadow copy" {
+		t.Errorf("held.log: %q", raw)
+	}
+	// A drive that is not the old one, or no drive, removes nothing.
+	if err := vsFinalDropGone(source, id+"x", dest, []string{`Windows\gone.etl`}); err == nil || !vsExists(filepath.Join(dest, `Windows\gone.etl`)) {
+		t.Error("removed a file although the old drive did not answer")
+	}
+	if err := vsFinalDropGone(source, id, dest, []string{`Windows\late.etl`}); err == nil {
+		t.Error("took a file that is there for deleted")
+	}
+}
+
+// lateSnap is an agent whose first shadow copy is older than one file.
+type lateSnap struct {
+	snapFake
+	without string
+}
+
+func (f *lateSnap) SnapFile(ctx context.Context, id, rel string, hashes []byte, apply func(int64, []byte) error) (int64, time.Time, error) {
+	if id == "s0" && strings.EqualFold(rel, f.without) {
+		return 0, time.Time{}, errReplSnapGone
+	}
+	return f.snapFake.SnapFile(ctx, id, rel, hashes, apply)
 }

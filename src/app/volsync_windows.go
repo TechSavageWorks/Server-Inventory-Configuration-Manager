@@ -920,7 +920,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		return
 	}
 	a.vsSetPair(p.Letter, func(q *vsPair) {
-		q.State, q.Step, q.Error, q.Failed, q.FailedFiles, q.FailedDetails, q.SnapError, q.Resume, q.Note, q.Full, q.NoAnswer = "running", kind, "", 0, nil, nil, "", false, "", false, time.Time{}
+		q.State, q.Step, q.Error, q.Failed, q.FailedFiles, q.FailedDetails, q.SnapError, q.Resume, q.Note, q.Full, q.NoAnswer, q.Silenced = "running", kind, "", 0, nil, nil, "", false, "", false, time.Time{}, false
 		q.StartedAt, q.Rate, q.SnapNow = passStarted, 0, nil
 		vsHalfBegin(q, passStarted)
 		if srcSpaceOK && srcTotal > 0 {
@@ -1012,6 +1012,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	command.Stdout, command.Stderr = &output, &output
 	var mark vsCursor
 	incremental, journalFinal := false, false
+	away := false        // the last copy waited for the old server in vain
 	var heldNow []string // in use, found by a copy by name (rule 699)
 	a.volsync.mu.Lock()
 	finalMode := a.volsync.finalMode
@@ -1023,12 +1024,23 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		// The live cutover's final copy reads the change journal from the
 		// last complete pass's checkpoint (rule 294); anything uncertain
 		// compares every file, as before.
-		fin := a.vsFinalJournal(ctx, source, p, links, finalMode)
-		if !fin.Applied && ctx.Err() == nil && (missed.Load() || !vsHostAnswers(source)) && vsStillThere(ctx, source, vsFinalAnswerWait) && ctx.Err() == nil {
-			// The network went, not the journal: read it again instead of
-			// comparing the whole drive while the services are down (rule 709).
-			a.vsLog("Data drives: %s the old server answers again; its changes are read once more.", p.Letter+":")
+		host := vsShareHost(source)
+		var fin vsFinalOutcome
+		if vsSilent.Left(host, vsFinalAnswerWait, time.Now()) < vsFinalAnswerWait && !vsHostAnswers(source) {
+			// Another drive's copy just ended on this silence (rule 715).
+			fin.Silent = true
+			a.vsFinalSetRun(p, vsFinalRun{Phase: "reading", Reason: vsSilentReason, StartedAt: time.Now().UTC()})
+		} else {
 			fin = a.vsFinalJournal(ctx, source, p, links, finalMode)
+		}
+		if !fin.Applied && ctx.Err() == nil && (fin.Silent || missed.Load() || !vsHostAnswers(source)) {
+			if away = !vsStillThere(ctx, source, vsSilent.Left(host, vsFinalAnswerWait, time.Now())); !away && ctx.Err() == nil {
+				// The network went, not the journal: read it again instead of
+				// comparing the whole drive while the services are down (rule 709).
+				a.vsLog("Data drives: %s the old server answers again; its changes are read once more.", p.Letter+":")
+				fin = a.vsFinalJournal(ctx, source, p, links, finalMode)
+				away = fin.Silent
+			}
 		}
 		mark, incremental, journalFinal = fin.Mark, fin.Applied, fin.Applied
 	case forceWalk:
@@ -1038,7 +1050,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		mark, heldNow, incremental = a.vsTryJournal(ctx, source, p, final, links)
 	}
 	var err error
-	gone := !incremental && ctx.Err() == nil && !vsStillThere(ctx, source, 0)
+	gone := !incremental && ctx.Err() == nil && (away || !vsStillThere(ctx, source, 0))
 	if gone {
 		a.vsLog("Data drives: %s the old server does not answer, so the drive is not compared with it.", p.Letter+":")
 		err = errVSSilent
@@ -2457,7 +2469,7 @@ func (a *application) vsWatchAnswer(letter, source string, done <-chan struct{},
 	show := func(since time.Time) {
 		if !since.Equal(shown) {
 			shown = since
-			a.vsSetPair(letter, func(q *vsPair) { q.NoAnswer = since })
+			a.vsSetPair(letter, func(q *vsPair) { q.NoAnswer, q.Silenced = since, q.Silenced || !since.IsZero() })
 		}
 	}
 	defer func() { show(time.Time{}) }()
@@ -2472,6 +2484,9 @@ func (a *application) vsWatchAnswer(letter, source string, done <-chan struct{},
 		answered := vsHostAnswers(source)
 		if !answered {
 			missed.Store(true)
+			ticker.Reset(vsSilenceAgain)
+		} else {
+			ticker.Reset(vsAnswerEvery)
 		}
 		select {
 		case <-done:
@@ -2489,6 +2504,7 @@ func vsHostAnswers(source string) bool {
 		return true
 	}
 	connection, err := net.DialTimeout("tcp", net.JoinHostPort(host, "445"), vsAnswerLimit)
+	vsSilent.Note(host, err == nil, time.Now())
 	if err != nil {
 		return false
 	}
