@@ -28,6 +28,8 @@ func TestFilesJobShowsItsDrives(t *testing.T) {
 	again.State = "running"
 	failed := pair("E", "failed")
 	failed.Error = "The network path was not found"
+	full := failed
+	full.State, full.Full, full.Error, full.Note = "waiting", true, "", "D: of TGT01 needs 12 GB more."
 	inUse := done
 	inUse.Letter, inUse.LastOK, inUse.Failed = "E", "", 1
 	inUse.FailedDetails = []VSFailedFile{{Path: `E:\app\data.db`, Reason: "in use by a program on the old server", Code: "32"}}
@@ -46,6 +48,7 @@ func TestFilesJobShowsItsDrives(t *testing.T) {
 		{"copied", "idle", VSPlan{Pairs: []VSPair{done}}, "healthy", "In sync", "Ready to cut over", "good", "", true},
 		{"late", "idle", VSPlan{Pairs: []VSPair{stale}}, "behind", "Behind", "Ready to cut over", "warning", "The oldest copied drive is ", true},
 		{"failed", "idle", VSPlan{Pairs: []VSPair{failed, copying}}, "failing", "Failed · copying", "Drive copy failed · copying", "danger", "Error: The network path was not found. One or more drives did not finish copying. Another drive is still copying.", false},
+		{"no room", "idle", VSPlan{Pairs: []VSPair{full, copying}}, "failing", "Waiting for room", "Waiting for room", "warning", "D: of TGT01 needs 12 GB more.", false},
 		{"in use", "idle", VSPlan{Pairs: []VSPair{inUse}}, "failing", "Files in use", "1 file in use", "warning", "1 file held open on the old server", false},
 		{"no plan", "idle", VSPlan{}, "behind", "Waiting", "Waiting for the first copy", "warning", "Waiting for the first file copy", false},
 		{"pausing", "paused", VSPlan{Paused: true, Pairs: []VSPair{copying}}, "paused", "Pausing", "Pausing", "", "Paused. Open the job", false},

@@ -579,6 +579,35 @@ func (e *rpEditor) howSelect(d RpSrcDisk, pk *rpDiskPick, saved bool) (*ui.Selec
 	return sel, why
 }
 
+// sysShort is rpSysShort: the files of the Windows drive don't fit, and no
+// copy of them was ever complete (rule 745).
+func sysShort(pl *VSPlan) bool {
+	if pl == nil || pl.SystemMethod != "files" {
+		return false
+	}
+	for _, p := range pl.Pairs {
+		if p.System {
+			return rpTime(p.LastOK) == "" && (p.Full || pl.SystemShort)
+		}
+	}
+	return false
+}
+
+// sysOffer is rpSysOffer: the whole disk is one button away then, or nil.
+func (e *rpEditor) sysOffer(d RpSrcDisk, pk *rpDiskPick) ui.Widget {
+	pl := e.formPlan()
+	if e.job != nil {
+		pl = e.editPlan()
+	}
+	if !d.System || !sysShort(pl) {
+		return nil
+	}
+	b := ui.SecondaryButton("Copy the whole disk instead", "", func() { e.fv.sysChoose(pk, "vhdx") })
+	b.Tooltip = "Sends the Windows disk block by block. It takes the space in use, without extra copies of compressed files."
+	b.Disabled = e.fv.checkSys || e.reading || e.readFailed
+	return b
+}
+
 // sysChoose is rpSysPost: the system drive's choice is sent to the target,
 // which checks space and existing Windows files; a refused choice goes back
 // and says why under the choice.

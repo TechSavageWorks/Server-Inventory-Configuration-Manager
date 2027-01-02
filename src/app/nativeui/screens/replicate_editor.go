@@ -1112,6 +1112,9 @@ func (e *rpEditor) renderDisks() {
 				why.Base().Hidden = why.Text == ""
 				parts = append(parts, why)
 			}
+			if b := e.sysOffer(d, pk); b != nil {
+				parts = append(parts, ui.HBox(0, b))
+			}
 			goes.Children = append(parts, field)
 		}
 		goes.Style.Padding = ui.Insets{Top: 2, Bottom: 4.2}

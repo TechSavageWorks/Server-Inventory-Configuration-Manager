@@ -27,6 +27,7 @@ type rpDrives struct {
 	oldestSec               int64
 	running, waiting        int
 	failed, inUse, issues   int
+	full                    int // failed ones that only wait for room
 	failedFiles             int64
 	firstError              string
 	comparing               *VSPair
@@ -36,6 +37,12 @@ type rpDrives struct {
 	at   time.Time
 	dest string
 }
+
+// roomOnly is rpRoomOnly: every drive with a problem only waits for room on
+// its target (rule 744).
+func (d *rpDrives) roomOnly() bool { return d != nil && d.failed > 0 && d.full == d.failed }
+
+const roomWord = "Waiting for room"
 
 func (d *rpDrives) count() int { return len(d.pairs) }
 
@@ -125,6 +132,9 @@ func rpPlanDrives(pl *VSPlan, state string, now time.Time) *rpDrives {
 		switch {
 		case hard:
 			out.failed++
+			if full {
+				out.full++
+			}
 			out.issues++
 			out.failedFiles += fails
 			if out.firstError == "" {
@@ -239,7 +249,7 @@ func (j RpJob) effState() string {
 func rpTone(j RpJob) string {
 	switch s := j.effState(); s {
 	case "error":
-		if d := j.drives(); d != nil && d.failed == 0 {
+		if d := j.drives(); d != nil && (d.failed == 0 || d.roomOnly()) {
 			return "warning"
 		}
 		return "danger"
@@ -304,6 +314,9 @@ func filesStateText(j RpJob) string {
 	if d := j.files; d != nil && st != "cut-over" && st != "cutting-over" && st != "paused" && st != "held" {
 		switch d.state {
 		case "error":
+			if d.roomOnly() {
+				return roomWord
+			}
 			s := "Files in use"
 			if d.failed > 0 {
 				s = "Failed"
@@ -331,6 +344,9 @@ func filesStateText(j RpJob) string {
 	if d := j.mixed; d != nil && (st == "idle" || st == "new") {
 		switch d.state {
 		case "error":
+			if d.roomOnly() {
+				return roomWord
+			}
 			if d.failed == 0 {
 				return "Files in use"
 			}
@@ -386,6 +402,8 @@ func filesMessage(j RpJob) string {
 	d := j.files
 	at := "on " + d.dest + "."
 	switch {
+	case d.state == "error" && d.roomOnly():
+		return d.firstError
 	case d.state == "error" && d.failed > 0:
 		s := "One or more drives failed to copy " + at
 		if d.running > 0 {
@@ -420,6 +438,9 @@ func filesAdvice(j RpJob, bucket, password string, ended bool) string {
 	d := j.files
 	switch bucket {
 	case "failing":
+		if d.roomOnly() {
+			return d.firstError
+		}
 		if d.failed == 0 {
 			return rpPlural(d.failedFiles, "file") + " held open on the old server could not be copied while running. Open the job to inspect or retry the shadow copy."
 		}
@@ -463,7 +484,7 @@ func filesProgress(j RpJob) (p rpProgress, ok bool) {
 		return p, false
 	}
 	b := func(v int64) string { return BytesShort(float64(v)) }
-	run, bad, hard := d.running > 0 || d.state == "syncing", d.state == "error", d.state == "error" && d.failed > 0
+	run, bad, hard := d.running > 0 || d.state == "syncing", d.state == "error", d.state == "error" && d.failed > 0 && !d.roomOnly()
 	half, comparison := d.half(), ""
 	stop := !run && !bad && j.calledOff // rule 711
 	if d.comparing != nil {
@@ -506,6 +527,8 @@ func filesProgress(j RpJob) (p rpProgress, ok bool) {
 		p.Line = "Files in use"
 		if hard {
 			p.Line = "Failed"
+		} else if d.roomOnly() {
+			p.Line = roomWord
 		}
 		if d.firstError != "" {
 			p.Line += ": " + d.firstError
@@ -550,6 +573,8 @@ func filesProgress(j RpJob) (p rpProgress, ok bool) {
 		p.Word = "Drive copy failed · copying"
 	case hard:
 		p.Word = "Drive copy failed"
+	case bad && d.roomOnly():
+		p.Word = roomWord
 	case bad:
 		p.Word = rpPlural(d.failedFiles, "file") + " in use"
 	case run && d.silent != nil:

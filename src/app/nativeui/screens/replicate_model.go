@@ -623,6 +623,8 @@ func rpJobTrack(j RpJob, stale bool) (states []string, next string) {
 	bad, badNext := trkFailed, "Drive copy failed"
 	if st.State != "error" && ds != nil && ds.failed == 0 {
 		bad, badNext = trkWarn, "Files in use on old server"
+	} else if st.State != "error" && ds.roomOnly() {
+		bad, badNext = trkWarn, "Free up or add room"
 	}
 	s0 := trkCurrent
 	if seeded {
