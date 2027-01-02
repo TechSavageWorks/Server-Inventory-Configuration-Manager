@@ -40,6 +40,18 @@ type vsSelection struct {
 // folder, still go to the pass that mirrors the folder.
 const vsQuickNameReasons = 0x200 | 0x1000 | 0x2000
 
+// vsSurelyGone says that a file is no longer on the old drive, which still
+// answers. Go's ErrNotExist is also what a lost network path gives, and a file
+// just saved over by a rename was then removed here while the old server was
+// gone (rule 714).
+func vsSurelyGone(source, rel string) bool {
+	if kind, err := vsFinalKind(filepath.Join(source, rel)); err != nil || kind != vsEntryNone {
+		return false
+	}
+	_, err := vsFileIdentity(source)
+	return err == nil
+}
+
 func vsQuickNameChange(c vsChange) bool {
 	return !c.Directory && c.Reason&vsQuickNameReasons != 0 && c.Reason&(0x10000|0x100000) == 0
 }
@@ -152,6 +164,9 @@ func vsApplySelection(ctx context.Context, reader replSnapReader, source string,
 			// The name is gone on the source: deleted, or renamed away.
 			// Remove only a plain file of that name on the target; a folder,
 			// link or anything else waits for the scheduled pass.
+			if !vsSurelyGone(source, c.Path) {
+				return counts, errVSJournal
+			}
 			d, e := os.Lstat(dst)
 			if e == nil && !d.Mode().IsRegular() {
 				return counts, errVSJournal

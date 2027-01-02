@@ -46,3 +46,36 @@ func TestASilentServerIsNoRobocopyFault(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 }
+
+func TestTheWaitCountsFromTheFirstMissedAnswer(t *testing.T) {
+	var s vsSilences
+	at := time.Unix(1000, 0)
+	left := func(after time.Duration) time.Duration { return s.Left("SRV-A", 2*time.Minute, at.Add(after)) }
+	if left(0) != 2*time.Minute {
+		t.Fatal("a server that answers has the whole wait")
+	}
+	for _, d := range []time.Duration{0, 20 * time.Second, 105 * time.Second} {
+		s.Note("srv-a", false, at.Add(d))
+	}
+	if got := left(105 * time.Second); got != 15*time.Second {
+		t.Fatalf("left %v after 105 seconds of silence", got)
+	}
+	if got := left(3 * time.Minute); got != 0 {
+		t.Fatalf("left %v for the next drive", got)
+	}
+	if got := left(10 * time.Minute); got != 2*time.Minute {
+		t.Fatalf("left %v for a Retry much later", got)
+	}
+	s.Note("Srv-A", true, at.Add(106*time.Second))
+	if left(107*time.Second) != 2*time.Minute {
+		t.Fatal("an answer ends the silence")
+	}
+}
+
+func TestACopyThatEndedOnSilenceIsNotRepeated(t *testing.T) {
+	r := vsJudgePass(vsPassInput{Letter: "D", Final: true, Code: -1, RunErr: errVSSilent})
+	plan := &vsPlan{Pairs: []vsPair{{Letter: "C", Dest: `E:\C`, State: "done", FinalOK: true}, {Letter: "D", Dest: `E:\D`, State: r.State, Error: r.Error}, {Letter: "F", Dest: `E:\F`, State: "failed", Error: "3 files could not be copied."}}}
+	if !vsEndedSilent(plan, []string{"D"}) || vsEndedSilent(plan, []string{"C", "F"}) {
+		t.Fatal("only a drive that ended on the silence counts")
+	}
+}
