@@ -1393,7 +1393,7 @@ func vsDue(p vsPair, every int, now time.Time) bool {
 	if vsStillFilling(p, now) || vsRetryHeld(p, now) {
 		return false
 	}
-	if p.Resume {
+	if p.Resume && !p.Full { // a full drive waits for room: vsRoomDue
 		return true
 	}
 	return every > 0 && now.Sub(p.LastPass) >= time.Duration(every)*time.Minute

@@ -25926,7 +25926,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       if(live){out.runningCount++;out.rate+=vsPairRate(p);out.writeRate+=Number(p.rate)||0;}
       else if(p.state==='waiting'&&!p.full){out.waitingCount++;}
       if(isHardFailed){
-        out.failedCount++;out.issueCount++;out.allInUseOnly=false;out.failedFilesTotal+=failNum;
+        out.failedCount++;if(isFull){out.fullCount=(out.fullCount||0)+1;}out.issueCount++;out.allInUseOnly=false;out.failedFilesTotal+=failNum;
         if(!out.firstError){out.firstError=p.error||p.snapError||(isFull?(p.note||'Destination drive is almost full.'):(p.snapMissed?'Shadow copy could not read open files or Windows links.':(failNum>0?(vmPlural(failNum,'file')+' not copied on '+p.letter+':.'):'Drive copy failed on '+p.letter+':.')));}
       }else if(isInUsePending){
         out.inUseDriveCount++;out.issueCount++;out.failedFilesTotal+=failNum;
@@ -26017,7 +26017,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(st.state==='cut-over'&&st.moveFinish){var mf=st.moveFinish;if(mf.running){return 'Finishing the move';}if(mf.result==='pass'){return 'Move finished';}}
     if(j.recovery&&st.state==='idle'&&(j.recovery.stale||j.recovery.clockError)){return j.recovery.clockError?'Check clocks':'Last known';}
     if(fs&&st.state!=='cut-over'&&st.state!=='cutting-over'&&st.state!=='paused'&&st.state!=='held'){
-      if(fs.state==='error'){return fs.failedCount>0?(fs.runningCount>0?'Failed \u00b7 copying':'Failed'):(fs.runningCount>0?'Files in use \u00b7 copying':'Files in use');}
+      if(fs.state==='error'){return rpRoomOnly(fs)?'Waiting for room':fs.failedCount>0?(fs.runningCount>0?'Failed \u00b7 copying':'Failed'):(fs.runningCount>0?'Files in use \u00b7 copying':'Files in use');}
       if(fs.state==='syncing'){return 'Copying';}
       if(fs.state==='waiting'){return 'Waiting';}
       if(rpHalfText(fs)){return 'Copy not finished';}
@@ -26025,7 +26025,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     }
     var ds=rpHybridDriveSummary(j);
     if(ds&&(st.state==='idle'||st.state==='new')){
-      if(ds.state==='error'){return ds.failedCount>0?(ds.runningCount>0?'Failed \u00b7 copying':'Failed'):'Files in use';}
+      if(ds.state==='error'){return rpRoomOnly(ds)?'Waiting for room':ds.failedCount>0?(ds.runningCount>0?'Failed \u00b7 copying':'Failed'):'Files in use';}
       if(ds.state==='syncing'){return 'Copying';}
       if(ds.state==='waiting'){return 'Waiting';}
       if(rpHalfText(ds)){return 'Copy not finished';}
@@ -26081,6 +26081,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(st.state==='paused'&&rpCutAt(j)){return 'Paused. The cutover on '+rpWhen(rpCutAt(j))+' resumes it and copies what changed first.';}
     if(fs){
       if(b==='failing'){
+        if(rpRoomOnly(fs)){return fs.firstError;}
         if(fs.failedCount>0){return (fs.firstError?'Error: '+fs.firstError+(fs.firstError.slice(-1)==='.'?' ':'. '):'')+'One or more drives did not finish copying.'+(fs.runningCount>0?' Another drive is still copying.':'')+' Open the job to see which drive needs attention.';}
         return vmPlural(fs.failedFilesTotal,'file')+' held open on the old server could not be copied while running. Open the job to inspect or retry the shadow copy.';
       }
@@ -26279,14 +26280,16 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // row for its server (rule 137), with the selected job or server in the
   // pinned details pane and its actions in the pane's Tasks column.
   var rpPick='';
+  // Rule 744: every drive with a problem only waits for room on its target.
+  function rpRoomOnly(d){return !!d&&d.failedCount>0&&d.fullCount===d.failedCount;}
   function rpJobTrack(j,stale){
     var st=j.status||{},fs=rpFilesSummary(j),ds=fs||rpHybridDriveSummary(j),seeded=rpSeeded(j),cut=st.state==='cut-over',cutting=st.state==='cutting-over';
-    var err=st.state==='error'||!!(ds&&ds.state==='error'),hardErr=st.state==='error'||!!(ds&&ds.failedCount>0);
+    var err=st.state==='error'||!!(ds&&ds.state==='error'),hardErr=st.state==='error'||!!(ds&&ds.failedCount>0&&!rpRoomOnly(ds));
     var copying=st.state==='syncing'||!!(ds&&ds.state==='syncing'),half=!!rpHalfText(ds);
     var s0=seeded?'done':(err?(hardErr?'failed':'warn'):'current');
     var s1=!seeded?'todo':(cut||cutting?'done':(err?(hardErr?'failed':'warn'):(copying?'current':(half||rpJobBucket(j)==='behind'||st.state==='paused'&&rpCopyOld(j)?'warn':'done'))));
     var s2=cut||cutting?'skip':'todo',s3=cut?'done':(cutting?'current':'todo');
-    var next=stale?'Waiting for the agent to answer':cut?'Cut over':cutting?'Cutting over now':rpCutAsked(j)?'Preparing the cutover':err?(hardErr?'Drive copy failed':'Files in use on old server'):half?'Finish the copy':copying?(seeded?'Copying changes':'Finishing the first copy'):seeded?(fs?'Cut over':'Test failover or cut over'):'Finishing the first copy';
+    var next=stale?'Waiting for the agent to answer':cut?'Cut over':cutting?'Cutting over now':rpCutAsked(j)?'Preparing the cutover':err?(hardErr?'Drive copy failed':rpRoomOnly(ds)?'Free up or add room':'Files in use on old server'):half?'Finish the copy':copying?(seeded?'Copying changes':'Finishing the first copy'):seeded?(fs?'Cut over':'Test failover or cut over'):'Finishing the first copy';
     return statusTrack([s0,s1,s2,s3,'todo'],next,stale==='pending'?'Checking the agent':stale?'Agent not answering':rpStateText(j));
   }
   function rpLocalVsState(){
@@ -27268,7 +27271,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
           var isHv0=local0&&(local0.hyperV||local0.isHyperV);
           how.value=previous[d.id]&&previous[d.id].how?previous[d.id].how:(pl0&&pl0.systemSet?(pl0.systemMethod==='files'?'sysfiles':'vhdx'):(isHv0?'vhdx':'auto'));
           wrap.appendChild(how);field.classList.toggle('hidden',rpSysFiles(how.value));
-          var why=el('div','vm-note rp-sys-why');why.setAttribute('data-rp-sys-why','');why.textContent=pl0&&pl0.systemWhy?pl0.systemWhy:'';wrap.appendChild(why);
+          var why=el('div','vm-note rp-sys-why');why.setAttribute('data-rp-sys-why','');why.textContent=pl0&&pl0.systemWhy?pl0.systemWhy:'';wrap.appendChild(why);rpSysOffer(how,why,pl0);
         }else{
         var ov=el('option','','A copy of the disk (VHDX)');ov.value='vhdx';how.appendChild(ov);
         var fp=rpFilesPair(d),of=el('option','',fp&&fp.dest?'Its files, copied into '+fp.dest+' of '+targetLabel:'Its files, into a volume of '+targetLabel+' (below)');of.value='files';how.appendChild(of);
@@ -27352,6 +27355,17 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       }
       rpSysSync();syncRpButtons();
     },tid);}
+  // Rule 745: the files of the Windows drive don't fit, and no copy of them was ever complete: the whole disk may.
+  function rpSysShort(pl){var p=pl&&vmArr(pl.pairs).filter(function(x){return x.system;})[0];return !!p&&pl.systemMethod==='files'&&!rpTime(p.lastOk)&&(!!p.full||!!pl.systemShort);}
+  function rpSysOffer(h,why,pl){
+    var b=h.parentNode.querySelector('[data-rp-sys-disk]'),on=!!why&&rpSysShort(pl)&&!!h.querySelector('option[value="vhdx"]');
+    if(!on){if(b){b.remove();}return;}
+    if(b){return;}
+    b=el('button','secondary-button','Copy the whole disk instead');b.type='button';b.setAttribute('data-rp-sys-disk','');
+    b.title='Sends the Windows disk block by block. It takes the space in use, without extra copies of compressed files.';
+    b.addEventListener('click',function(e){e.preventDefault();h.value='vhdx';h.dispatchEvent(new Event('change',{bubbles:true}));});
+    why.parentNode.insertBefore(b,why.nextSibling);
+  }
   function rpSysSync(){var h=null;Array.prototype.forEach.call(document.querySelectorAll('#rpJobDisks [data-rp-how]'),function(x){if(x.querySelector('option[value="auto"]')){h=x;}});if(!h){return;}var pl=rpFormPlan(),auto=h.querySelector('option[value="auto"]');var box=byId('rpJobDisks'),id=h.getAttribute('data-rp-how'),check=box.querySelector('[data-rp-disk="'+id+'"]');
     h.disabled=!!(rpEditing&&(rpEditing.checkingSystem||rpEditing.readingDisks||rpEditing.readFailed));
     if(h.disabled){var note=h.parentNode.querySelector('[data-rp-sys-why]');if(note){note.textContent=rpEditing.readFailed?'Refresh disks to confirm this choice.':rpEditing.readingDisks?'Checking the disk list…':'Checking available space and existing Windows files…';}return;}
@@ -27359,7 +27373,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(spec&&disk&&disk.system&&check&&!box.hasAttribute('data-touched')&&!box.querySelector('[data-rp-disk-new],[data-rp-disk-changed]')&&!vmArr(spec.disks).some(function(x){return String(x.source)===id;})&&rpFilesDefault(disk,spec,{})){
       check.checked=true;if(pl&&pl.systemSet){h.value='sysfiles';}
     }
-    auto.textContent=rpSysAutoText(pl);if(rpSysErr.indexOf('Read the old server')===0&&pl&&vmArr(pl.pairs).some(function(p){return p.system;})){rpSysWhy('');}var why=h.parentNode.querySelector('[data-rp-sys-why]');if(why&&!rpSysErr){why.textContent=pl&&pl.systemWhy?pl.systemWhy:'';}var t=byId('rpJobDisks').querySelector('[data-rp-target="'+h.getAttribute('data-rp-how')+'"]');if(t){t.classList.toggle('hidden',rpSysFiles(h.value));}
+    auto.textContent=rpSysAutoText(pl);if(rpSysErr.indexOf('Read the old server')===0&&pl&&vmArr(pl.pairs).some(function(p){return p.system;})){rpSysWhy('');}var why=h.parentNode.querySelector('[data-rp-sys-why]');if(why&&!rpSysErr){why.textContent=pl&&pl.systemWhy?pl.systemWhy:'';}rpSysOffer(h,why,pl);var t=byId('rpJobDisks').querySelector('[data-rp-target="'+h.getAttribute('data-rp-how')+'"]');if(t){t.classList.toggle('hidden',rpSysFiles(h.value));}
     rpDiskFields();
   }
   function vsShowBlock(){
@@ -28032,7 +28046,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var hold=rpFileHold(j,fs||rpHybridDriveSummary(j));
     if(hold&&(fs||st.state==='paused')){td.title=hold.message;td.appendChild(el('span','rp-progress-text',short?hold.label:hold.message));return td;}
     if(fs&&st.state!=='cut-over'&&st.state!=='cutting-over'&&st.state!=='paused'&&st.state!=='held'){
-      var fRun=fs.runningCount>0||fs.state==='syncing',fErr=fs.state==='error',fHard=fErr&&fs.failedCount>0;
+      var fRun=fs.runningCount>0||fs.state==='syncing',fErr=fs.state==='error',fHard=fErr&&fs.failedCount>0&&!rpRoomOnly(fs);
       var stage=fs.comparing,fHalf=rpHalfText(fs);
       var comparison=stage?(stage.state==='running'?'Comparing files':'Comparison pending'):'';
       var fStop=!fRun&&!fErr&&rpCalledOffJob(j);
@@ -28046,7 +28060,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       var fEta=(!stage&&fRun&&!fs.seeded&&fs.writeRate>=1024&&fs.used>fs.copied)?xferDuration((fs.used-fs.copied)/fs.writeRate):'';
       var fLine;
       if(fErr){
-        fLine=(fHard?'Failed':'Files in use')+(fs.firstError?': '+fs.firstError:'')+(fs.runningCount>0?' ('+vmPlural(fs.runningCount,'other drive')+' copying, '+fs.pct+'%)':'');
+        fLine=(rpRoomOnly(fs)?'Waiting for room':fHard?'Failed':'Files in use')+(fs.firstError?': '+fs.firstError:'')+(fs.runningCount>0?' ('+vmPlural(fs.runningCount,'other drive')+' copying, '+fs.pct+'%)':'');
       }else if(stage){
         fLine=stage.letter+': '+comparison+'. '+formatBytesShort(stage.destUsed||0)+' already staged. The comparison skips matching files.';
       }else if(fRun&&fs.silent){
@@ -28064,7 +28078,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       }
       if(short){
         var fCell=el('div','dp-cell');fBar.classList.add('rp-bar-thin');fCell.appendChild(fBar);
-        var fWord=fErr?(fHard?(fs.runningCount>0?'Drive copy failed \u00b7 copying':'Drive copy failed'):(vmPlural(fs.failedFilesTotal,'file')+' in use')):(fRun?(!fs.seeded?'Initial copy':(fs.rate>=1024?'Syncing changes':'Checking changes')):(fHalf?'Copy not finished':fStop?'Copies stopped':fs.seeded?(rpUnproven(j)?'Needs a comparison':'Ready to cut over'):'Waiting for the first copy'));
+        var fWord=fErr?(rpRoomOnly(fs)?'Waiting for room':fHard?(fs.runningCount>0?'Drive copy failed \u00b7 copying':'Drive copy failed'):(vmPlural(fs.failedFilesTotal,'file')+' in use')):(fRun?(!fs.seeded?'Initial copy':(fs.rate>=1024?'Syncing changes':'Checking changes')):(fHalf?'Copy not finished':fStop?'Copies stopped':fs.seeded?(rpUnproven(j)?'Needs a comparison':'Ready to cut over'):'Waiting for the first copy'));
         if(fRun&&!fErr&&fs.silent){fWord='No answer';}
         else if(stage&&!fErr){fWord=fSnap>=0?'Copying open files':comparison;}
         var fKeep=[];if(stage&&!fErr){if(fSnap>=0){fKeep.push('file '+formatCount(Math.max(1,Number(stage.snapNow.file)||1))+' of '+formatCount(stage.snapNow.files));}if(Number(stage.destUsed)>0){fKeep.push(formatBytesShort(stage.destUsed)+' there');}}if(fRun){if(!stage){fKeep.push(fs.pct+'%');if(fs.used){fKeep.push(fs.seeded?(formatBytesShort(fs.copied)+' verified'):(formatBytesShort(fs.copied)+' of '+formatBytesShort(fs.used)));}}if(fs.rate>=1024){fKeep.push(formatBytesShort(fs.rate)+'/s');}if(fEta){fKeep.push(fEta+' left');}}
@@ -28956,7 +28970,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       d.sub.appendChild(el('span','rp-card-badge tone-danger',vmPlural(failedCount,'drive')+' needs attention'));
     }else{
       var st=(j.status||{}),fs=rpFilesSummary(j),ds=fs||rpHybridDriveSummary(j),eff=fs?fs.state:(ds&&st.state==='idle'?ds.state:st.state);
-      var tone=eff==='error'?(ds&&ds.failedCount===0?'warning':'danger'):(eff==='syncing'?'active':{'cut-over':'good',paused:'',held:''}[eff]);
+      var tone=eff==='error'?(ds&&(ds.failedCount===0||rpRoomOnly(ds))?'warning':'danger'):(eff==='syncing'?'active':{'cut-over':'good',paused:'',held:''}[eff]);
       d.sub.appendChild(el('span','rp-chip '+(tone===undefined?(rpJobBucket(j)==='behind'?'warning':rpAway(j,rpAgentOfJob(j))?'':'good'):tone),rpStateText(j)));
     }
     if(msgText){
@@ -29443,7 +29457,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(hold){msgText=hold.message;}
     else if(fs){
       if(fs.state==='error'){
-        msgText=fs.failedCount>0?('One or more drives failed to copy '+tgtPlace+'.'+(fs.runningCount>0?' Another drive is still copying.':'')):'Some files held open on the old server could not be copied yet.';
+        msgText=rpRoomOnly(fs)?fs.firstError:fs.failedCount>0?('One or more drives failed to copy '+tgtPlace+'.'+(fs.runningCount>0?' Another drive is still copying.':'')):'Some files held open on the old server could not be copied yet.';
       }else if(fs.state==='syncing'){
         msgText=fs.seeded?(fs.rate>=1024?'Syncing changed files '+tgtPlace+'.':'Checking drives for changes '+tgtPlace+'.'):'Copying drives as files '+tgtPlace+'.';
       }else if(fs.seeded){
@@ -29547,7 +29561,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var effState=fs?fs.state:(ds&&st.state==='idle'?ds.state:st.state);
     growShow('rpGrow',!!growJobInfo(rpDetail.agent,rpDetail.id));
     byId('rpDetailsTitle').textContent=spec.name+' on '+(a.name||a.address);
-    var chip=byId('rpHeroState'),tone=effState==='error'?(ds&&ds.failedCount===0?'warning':'danger'):(effState==='syncing'?'active':{'cut-over':'good',paused:'',held:''}[effState]);
+    var chip=byId('rpHeroState'),tone=effState==='error'?(ds&&(ds.failedCount===0||rpRoomOnly(ds))?'warning':'danger'):(effState==='syncing'?'active':{'cut-over':'good',paused:'',held:''}[effState]);
     chip.className='rp-chip '+(tone===undefined?(rpJobBucket(j)==='behind'?'warning':rpAway(j,rpAgentOfJob(j))?'':'good'):tone);chip.textContent=rpStateText(j);
     var msgInfo=rpJobStatusMessage(j,rpDetail.agent),msgText=msgInfo.msgText,jobTgt=msgInfo.target;
     var msgEl=byId('rpDetailsMessage');
