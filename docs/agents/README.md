@@ -903,3 +903,5 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [721](rules/721-730.md#rule-721) | After the wait for a silent server, nothing else waits for it |
 | [722](rules/721-730.md#rule-722) | After the last copy, the folders' permissions come as one list |
 | [723](rules/721-730.md#rule-723) | Small truths: a missing name, a taken name, a stale error |
+| [724](rules/721-730.md#rule-724) | A new server that is starting is waited for, and an error nobody asked for does not stay |
+| [725](rules/721-730.md#rule-725) | What changes until the old server goes off is copied or named |

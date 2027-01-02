@@ -37,10 +37,7 @@ func (a *application) startHVRemoteConnect(host, user, password, auto string, wh
 	idle := a.vmwareIdleStatus()
 	key := vcRememberKey(host)
 	a.mu.Lock()
-	before := ""
-	if a.vmware.inventory != nil {
-		before = a.vmware.message
-	}
+	before, above := a.vmware.message, a.vmware.inventory != nil
 	a.vmware.cancel = cancel
 	a.vmware.status = "hvconnecting"
 	a.vmware.message = "Connecting to Hyper-V host " + host + "."
@@ -94,6 +91,16 @@ func (a *application) startHVRemoteConnect(host, user, password, auto string, wh
 			}
 			password = ""
 			a.vmwareLog("%s", err.Error())
+			if auto != "" {
+				// Nobody asked for this try, and the plans that wait for the
+				// host say why themselves. Left in the line every VM tool
+				// shows, the error stayed there for good (rule 724).
+				a.mu.Lock()
+				a.vmware.message = before
+				a.mu.Unlock()
+				a.finishVMwareAction(idle, "")
+				return
+			}
 			a.finishVMwareAction(idle, "Connecting to Hyper-V host "+host+" failed: "+err.Error())
 			return
 		}
@@ -112,7 +119,7 @@ func (a *application) startHVRemoteConnect(host, user, password, auto string, wh
 		}
 		message := "Connected to Hyper-V host " + name + ". " + info.Support
 		a.vmwareLog("%s", message)
-		if before != "" {
+		if above && before != "" {
 			// Virtualization Platforms shows this line above the inventory it
 			// has open, which is not this host's.
 			message = before

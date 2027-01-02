@@ -83,6 +83,7 @@ var lcStageLabels = map[string]string{
 	"permissions": "Check permissions",
 	"shares":      "Check shares",
 	// Shut down.
+	"last-look":   "Copy the last changes",
 	"request-off": "Ask it to shut down",
 	"wait-off":    "Wait until it is off",
 	// Prepare.
@@ -119,6 +120,7 @@ var lcStageWaits = map[string]string{
 	"verifying":    "Checking the copied files against the old server.",
 	"permissions":  "Comparing ownership, access and auditing with the old server.",
 	"shares":       "Comparing the old server's shares with the copy.",
+	"last-look":    "Reading what changed on the old server since its last copy.",
 	"request-off":  "Asking the old server to shut down.",
 	"wait-off":     "Waiting until nothing of the old server answers.",
 	"guard":        "Making sure the old server is off.",
@@ -193,6 +195,9 @@ func lcStageDefs(id string, plan *vsPlan) []lcStageItem {
 		names := []string{"roles"}
 		if files {
 			names = append(names, "swap")
+		}
+		if vsDriveNames(plan) != "" {
+			names = append(names, "last-look") // rule 725
 		}
 		return lcItems(append(names, "request-off", "wait-off")...)
 	case "prepare":

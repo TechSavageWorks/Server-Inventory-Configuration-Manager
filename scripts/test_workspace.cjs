@@ -7737,7 +7737,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   const items=(names,at)=>names.map((n,i)=>({name:n[0],label:n[1],state:i<at?'done':i===at?'running':'pending'}));
   const CUT=[['preflight',"Check the old server's drives can be read"],['swap','Check the Windows swap'],['roles',"Check the server's roles"],['request','Ask the old server to stop'],['services','Stop services'],['end','End replication']];
   const DRV=[['snapshot','Take snapshots'],['reading','Read changes'],['copying','Copy changes'],['verifying','Check the copy'],['permissions','Check permissions'],['shares','Check shares']];
-  const OFF=[['roles',"Check the server's roles"],['swap','Check the Windows swap'],['request-off','Ask it to shut down'],['wait-off','Wait until it is off']];
+  const OFF=[['roles',"Check the server's roles"],['swap','Check the Windows swap'],['last-look','Copy the last changes'],['request-off','Ask it to shut down'],['wait-off','Wait until it is off']];
   const PREP=[['check','Check the copy'],['drivers',"Copy this computer's drivers"],['guestdrivers','Add platform drivers'],['adddrivers','Add drivers'],['bootdrivers','Drive letters and boot drivers'],['stage','IP settings and start-up fix-up'],['recovery','Build the swap image'],['boot','Add the boot entry']];
   const base=()=>[
    {id:'cutover',title:"Stop the old server's services and end its replication",state:'pending',stages:items(CUT,-1)},
@@ -7756,8 +7756,9 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
    [1,3,{name:'verifying',label:'Check the copy',detail:'Checking the copied files of E: against the old server. 1 of 2 drives finished.',done:30,total:120,unit:'files'},{count:'30 of 120 files'}],
    [1,4,{name:'permissions',label:'Check permissions',detail:'Permissions on E: 1,234,567 of about 3,000,000 folders checked, 2,300 a second, 9 minutes so far, about 13 minutes left, 12 fixed automatically.',done:1234567,total:3000000,unit:'folders',ratePerSec:2300,etaSec:780},{count:'1,234,567 of 3,000,000 folders',rate:'2,300 folders a second',eta:'about 13 min left',warn:3}],
    [1,5,{name:'shares',label:'Check shares',detail:"Comparing the old server's shares with the copy."},{busy:true}],
-   [2,2,{name:'request-off',label:'Ask it to shut down',detail:'The old server did not answer the shutdown request (timeout). Sending it again in 10 seconds, attempt 2 of 3.',done:1,total:3,unit:'attempts',etaSec:10},{count:'1 of 3 attempts',eta:'10 s left'}],
-   [2,3,{name:'wait-off',label:'Wait until it is off',detail:'Still answering: file sharing on 192.0.2.10 (7 checks so far); up to 18 minutes left of the 20 minutes limit.',done:0,total:3,unit:'quiet checks'},{count:'0 of 3 quiet checks'}],
+   [2,2,{name:'last-look',label:'Copy the last changes',detail:'Reading what changed on the old server since its last copy.'},{busy:true}],
+   [2,3,{name:'request-off',label:'Ask it to shut down',detail:'The old server did not answer the shutdown request (timeout). Sending it again in 10 seconds, attempt 2 of 3.',done:1,total:3,unit:'attempts',etaSec:10},{count:'1 of 3 attempts',eta:'10 s left'}],
+   [2,4,{name:'wait-off',label:'Wait until it is off',detail:'Still answering: file sharing on 192.0.2.10 (7 checks so far); up to 18 minutes left of the 20 minutes limit.',done:0,total:3,unit:'quiet checks'},{count:'0 of 3 quiet checks'}],
    [3,4,{name:'bootdrivers',label:'Drive letters and boot drivers',detail:'Writing drive letters and boot drivers into the copy.'},{busy:true}],
    [3,6,{name:'recovery',label:'Build the swap image',detail:"Making the one-time swap from this computer's Windows Recovery image."},{busy:true}],
    [4,0,{name:'restart',label:'Restart into the moved server',detail:'Asking Windows to restart in 30 seconds.'},{busy:true}]];
@@ -16121,6 +16122,9 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   // Rule 700: a job whose copy has no known age isn't ready, and the first disk of a job that only copied files is not up to date.
   const word=w=>p.waitForFunction(x=>document.querySelector('#rpAgents tr[data-rp-row="ag1|jobA"] .rp-progress-text')?.textContent===x,w,{timeout:20000});
   await word('Ready to cut over');job.recovery={ageSeconds:-1,verifiedAgeSeconds:-1,hold:'Waiting for a complete copy of every required disk and drive.',summary:''};job.rpoSeconds=-1;f.repl.serial++;await word('Recovery point unknown');
+  // Adding a disk clears the job's recovery point; the disk that was copied still says so (rule 724).
+  const point=job.status.recoveryPoint;delete job.status.recoveryPoint;f.repl.serial++;
+  await p.waitForFunction(()=>/Copied before; the next round checks it/.test(document.querySelector('#rpDetails').textContent)&&/Not copied yet/.test(document.querySelector('#rpDetails').textContent),null,{timeout:20000});job.status.recoveryPoint=point;
   delete job.recovery;job.spec.disks=[job.spec.disks[1]];job.status={state:'idle',rounds:4,disks:[job.status.disks[1]]};f.repl.serial++;
   await p.waitForFunction(()=>!/Up to date|Healthy/.test(document.querySelector('#rpDetails').textContent),null,{timeout:20000});assert.match(await p.locator('#rpDetails').textContent(),/Not copied yet/);
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
