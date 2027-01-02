@@ -1048,11 +1048,18 @@ func rpNextRound(j RpJob, stale bool, now time.Time) string {
 // rpFilesSlow is rpFilesSlow: when a job that copies changes as they happen
 // copies next, and why. The drive that waits longest decides. The pauses are
 // those of volwatch.go (rule 684).
-func rpFilesSlow(pl *VSPlan) (due time.Time, why string) {
+func rpFilesSlow(pl *VSPlan, now time.Time) (due time.Time, why string) {
 	if pl == nil {
 		return
 	}
 	for _, p := range pl.Pairs {
+		// A drive whose last try failed has its own time for the next one.
+		if at, ok := vsParse(p.RetryAt); ok && p.Dest != "" && !p.FinalOK && p.State == "failed" && at.After(now) {
+			if at.After(due) {
+				due, why = at, p.Letter+": the last copy failed and is tried again then."
+			}
+			continue
+		}
 		last, err := time.Parse(time.RFC3339, p.LastPass)
 		if p.Dest == "" || p.FinalOK || p.State != "done" || err != nil || rpTime(p.LastPass) == "" {
 			continue
@@ -1065,6 +1072,9 @@ func rpFilesSlow(pl *VSPlan) (due time.Time, why string) {
 			wait, say = 15*time.Minute, "is compared in full every 15 minutes, because it has no change journal."
 		case p.Failed != 0 || p.SnapMissed:
 			wait, say = 15*time.Minute, "left files behind and copies them again 15 minutes later."
+			if p.Silenced {
+				wait, say = time.Minute, "left files behind and copies them again a minute later."
+			}
 		case p.WatchStatus != nil && p.WatchStatus.Mode == "deferred":
 			wait, say = 2*time.Minute, "has changes that need a full pass, which starts a few minutes after the last one."
 		default:
@@ -1079,7 +1089,7 @@ func rpFilesSlow(pl *VSPlan) (due time.Time, why string) {
 
 // rpFilesNext is rpFilesNext.
 func rpFilesNext(pl *VSPlan, now time.Time) string {
-	due, _ := rpFilesSlow(pl)
+	due, _ := rpFilesSlow(pl, now)
 	switch {
 	case due.IsZero():
 		return "Within seconds"
@@ -1098,7 +1108,7 @@ func rpNextWhy(j RpJob, stale bool) string {
 		st == "paused" || st == "cut-over" || rpCutAt(j) != "" {
 		return ""
 	}
-	_, why := rpFilesSlow(j.files.plan)
+	_, why := rpFilesSlow(j.files.plan, j.files.at)
 	return why
 }
 

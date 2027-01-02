@@ -115,6 +115,10 @@ type VSPair struct {
 	Half          *VSHalf        `json:"half"`
 	// NoAnswer is since when the old server is silent while this drive copies (rule 708).
 	NoAnswer string `json:"noAnswer"`
+	// RetryAt is when a failed drive is tried again (rule 712). Silenced: the
+	// old server was silent in the last pass (rule 713).
+	RetryAt  string `json:"retryAt"`
+	Silenced bool   `json:"silenced"`
 }
 
 // VSCompare is vsSeedCompare: a restored copy compared with the old drive.
@@ -1139,6 +1143,9 @@ func PairItem(p VSPair, agentErr string, pl *VSPlan, dest string, now time.Time)
 		if p.LastFinal {
 			it.Last += " (final)"
 		}
+	}
+	if p.State == "failed" && rpTime(p.LastOK) == "" {
+		it.Last = "No copy has finished yet"
 	}
 	it.Sub = it.Where
 	switch {
