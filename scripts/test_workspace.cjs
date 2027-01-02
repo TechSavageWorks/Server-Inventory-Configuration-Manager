@@ -16293,7 +16293,10 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await go.click();await p.locator('#cfmDialog[open]').waitFor();assert.equal(asked.length,0,'nothing restarts before the confirmation');
   await p.locator('#cfmDialogGo').click();await p.waitForFunction(()=>/The old server answers again/.test(document.body.textContent),null,{timeout:10000});
   // Rule 702: after a failover the job of the dead server stays as it was last heard, and the restart is the one button everywhere.
-  cut.steps.shift();delete cut.downSince;job.status.state='idle';f.repl.serial++;
+  // The cutover's record and the job's state are read one by one, so the record comes first: a failover never had a last copy.
+  cut.steps.shift();delete cut.downSince;f.repl.serial++;
+  await p.waitForFunction(()=>!/Final copy/.test(document.querySelector('#rpLiveSteps').textContent),null,{timeout:20000});await p.waitForTimeout(1500);
+  job.status.state='idle';f.repl.serial++;
   const inRow=p.locator('#rpAgents tr[data-rp-row="ag1|jobA"] [data-lc-restart-go]');
   await p.waitForFunction(()=>document.querySelector('#rpSync').classList.contains('hidden'),null,{timeout:20000});
   for(const id of ['#rpSync','#rpPause','#rpEdit']){assert(await p.locator(id).evaluate(n=>n.classList.contains('hidden')),id);}
