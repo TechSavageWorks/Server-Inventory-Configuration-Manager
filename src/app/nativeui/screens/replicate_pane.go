@@ -517,6 +517,10 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 	asked := rpCutAsked(j)
 	r.cutSaidSync(agentID, jobID, done && !resume, busy || asked || lvRunning)
 	r.soonSync(j.Status.State)
+	calledOff := r.cutOff(agentID, jobID)
+	if calledOff && r.note == rmFailing {
+		r.note = ""
+	}
 	kids = append(kids, r.noteLine()...)
 	kids = append(kids, r.planReadLine(agentID, jobID, j)...)
 	r.body.Children = kids
@@ -528,7 +532,11 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 	// that is cut over: none comes back there (rule 509).
 	r.tasks.Flow = st.State == "cut-over" || done && !cut
 	var losing *ui.Task
-	if canCut && !r.cutOff(agentID, jobID, j) && (!done || resume) && !busy && !asked && !lvRunning {
+	if calledOff && r.copiesEnded(agentID, j) && r.oldTarget(j) == nil {
+		// rpGoOn stands where Cut over… was (rule 717).
+		r.tasks.Primary = &ui.Task{Text: r.copiesFix(j), Icon: "sync", Disabled: off, Tooltip: "Goes on copying from the old server, and removes what the failover prepared.", OnClick: func() { r.startCopies(agentID, jobID) }}
+	}
+	if canCut && !calledOff && (!done || resume) && !busy && !asked && !lvRunning {
 		t := &ui.Task{Text: cutText, Icon: "cutover", Disabled: off || isoLock || held, OnClick: func() { r.openCutForm(agentID, jobID) }}
 		if cutText == cutLosing {
 			losing = t

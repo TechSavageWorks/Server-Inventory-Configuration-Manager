@@ -187,10 +187,13 @@ func (r *Replicate) rmFailAsk(agent, job string) {
 		paras = append(paras, where, "Keep the original isolated until you have checked both roles.")
 		r.confirmWith("Fail over "+j.Spec.Name, "Fail over now", paras, "I confirm the original cannot accept writes", "/api/repl/monitor",
 			map[string]any{"action": "failover", "agent": agent, "job": job, "isolated": true, "confirmation": v.Confirmation, "expected": key, "confirm": j.Spec.Name}, func() {
-				r.setNote("Failing over. Each step shows here.", false)
+				r.setNote(rmFailing, false)
 			})
 	})
 }
+
+// rmFailing is RM_FAILING: it goes once the failover was called off.
+const rmFailing = "Failing over. Each step shows here."
 
 // rmWatchAgain is Watch again, asking first when both roles need review.
 func (r *Replicate) rmWatchAgain(agent, job string) {

@@ -921,14 +921,13 @@ func (r *Replicate) canOpenCut(agent, job string, j RpJob) bool {
 	done, busy := j.Status.State == "cut-over" || carries, j.Status.State == "cutting-over" && !carries
 	can, _ := r.canCutNow(agent, job, j)
 	_, resume := r.cutOpenText(agent, job, j)
-	return can && !r.cutOff(agent, job, j) && (!done || resume) && !busy && !r.busy && !rpCutAsked(j) && !r.lvRunning(agent, job, j)
+	return can && !r.cutOff(agent, job) && (!done || resume) && !busy && !r.busy && !rpCutAsked(j) && !r.lvRunning(agent, job, j)
 }
 
 // cutOff hides Cut over after a failover that the old server called off:
-// going on would lose what it wrote since (rule 710).
-func (r *Replicate) cutOff(agent, job string, j RpJob) bool {
-	cv, pl := r.rpLiveCutoverFor(agent, job), r.net.livePlanFor(agent, j)
-	return cv.calledOff() && pl != nil && cv.Job == pl.Job && rpTime(cv.StartedAgain) != ""
+// the next step is to go on copying (rules 710, 717).
+func (r *Replicate) cutOff(agent, job string) bool {
+	return r.rpLiveCutoverFor(agent, job).calledOff()
 }
 
 // lvRunning says this job's own live cutover runs now.
