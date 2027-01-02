@@ -31155,7 +31155,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function lcShort(st){var t=LC_SHORT[st.id];if(t){return t;}t=String(st.title||st.id||'Step');return t.length>24?t.slice(0,23).replace(/\s+\S*$/,'')+'…':t;}
   function lcClock(sec){sec=Math.max(0,Math.round(Number(sec)||0));var h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),s=sec%60,p=function(n){return (n<10?'0':'')+n;};return h?h+':'+p(m)+':'+p(s):m+':'+p(s);}
   function lcStepSecs(st){var a=Date.parse(rpTime(st.startedAt)||''),b=Date.parse(rpTime(st.finishedAt)||'');if(st.state==='running'){return a?(Date.now()-a)/1000:-1;}if(st.durationSeconds>0){return st.durationSeconds;}return a&&b&&b>=a?(b-a)/1000:-1;}
-  function lcDriveFrac(d){if(d.state==='done'){return 1;}if(d.bytesTotal>0){return Math.min(1,(d.bytesDone||0)/d.bytesTotal);}if(d.filesTotal>0){return Math.min(1,(d.filesChecked||0)/d.filesTotal);}return 0;}
+  function lcDriveFrac(d){if(d.state==='done'){return 1;}if(d.bytesTotal>0){return Math.min(1,(d.bytesDone||0)/d.bytesTotal);}if(d.bytesDone>0&&d.filesChanged>0){return Math.min(1,(d.filesCopied||0)/d.filesChanged);}if(d.filesTotal>0){return Math.min(1,(d.filesChecked||0)/d.filesTotal);}return 0;}
   // lcProgress: the overall share done and the final copy's time left (the
   // only step whose length is measured while it runs); -1 when unknown.
   function lcProgress(cv){
@@ -31186,7 +31186,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var card=el('div','lc-drive '+(d.state||'pending'));card.setAttribute('data-lc-drive',d.letter||'');
     var head=el('div','lc-drive-head');head.appendChild(el('strong','',String(d.letter||'?').toUpperCase()+':'));
     var walk=d.method==='walk',mute=!d.method&&!!(d.reason||rpTime(d.noAnswer)),badge=el('span','mp-chip '+(walk||mute?'warning':'good'),walk?'Full check':mute?'No answer':'Change journal');badge.title=walk?'Every file is compared'+(d.reason?': '+d.reason:'.'):mute?'The old server does not answer, so nothing can be read from it.':'Only the files Windows recorded as changed are read.';head.appendChild(badge);
-    head.appendChild(el('span','mp-chip'+({done:' good',failed:' danger'}[d.state]||''),d.kept?'Kept':{done:'Done',failed:'Failed',running:'Copying',snapshot:'Taking a snapshot',reading:'Reading changes',copying:'Copying',verifying:'Checking'}[d.state]||'Waiting'));card.appendChild(head);
+    head.appendChild(el('span','mp-chip'+({done:' good',failed:' danger'}[d.state]||''),d.kept?'Kept':d.state!=='done'&&d.state!=='failed'&&rpTime(d.noAnswer)?'Waiting':{done:'Done',failed:'Failed',running:'Copying',snapshot:'Taking a snapshot',reading:'Reading changes',copying:'Copying',verifying:'Checking'}[d.state]||'Waiting'));card.appendChild(head);
     // Rule 296: a final copy kept from an earlier attempt says when it was
     // made and why it still counts; a drive copied again says why.
     var copiedAt=Date.parse(rpTime(d.copiedAt)||'');

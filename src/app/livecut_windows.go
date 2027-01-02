@@ -237,6 +237,41 @@ func (o *lcWindowsOps) SendAgain() error {
 	return o.waitCut(false, false)
 }
 
+// lastDisks has the old server send the disks it copies itself once more right
+// before it is asked to shut down (rule 731): their last round ended before the
+// data drives got their final copy. A round that fails starts the services
+// again and stops the cutover, as the first one does.
+func (o *lcWindowsOps) lastDisks() error {
+	if o.plan == nil || !o.plan.Shutdown || vsFilesSystem(o.plan) || o.a.livecut.ShutdownTried() || o.Prepared() {
+		return nil
+	}
+	j, err := o.statusRetry(lcAgentRetryWait)
+	if err != nil {
+		return err
+	}
+	again, left := lcDisksAgain(j, time.Now())
+	if left != "" {
+		o.a.jobLog(o.job, "%s", left)
+		o.warn(left)
+	}
+	if !again {
+		return nil
+	}
+	o.stageName("last-look", "Sending what changed on the old server's copied disks since "+uiClock(j.Status.RecoveryPoint)+".")
+	o.a.jobLog(o.job, "The old server's disks are sent once more before its shutdown: their last round is from %s.", uiClock(j.Status.RecoveryPoint))
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	err = o.client.Action(ctx, o.job, replActLastRound)
+	cancel()
+	if err != nil && strings.Contains(err.Error(), "unknown action") {
+		o.a.jobLog(o.job, "The old server's agent is too old to send its disks again, so what was saved on them after %s is not on this computer.", uiClock(j.Status.RecoveryPoint))
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return o.waitCut(false, false)
+}
+
 func (o *lcWindowsOps) Cutover() (err error) {
 	// Re-read both endpoints before asking the source to stop any services.
 	if o.plan == nil || lcBinding(o.a.vsPlanCopy()) != lcBinding(o.plan) {
@@ -957,6 +992,9 @@ func (o *lcWindowsOps) Shutdown() error {
 	o.loadPrepareAhead()
 	if !r.ShutdownAccepted() {
 		var actionErr error
+		if err := o.lastDisks(); err != nil {
+			return err
+		}
 		looked, err := o.lastLook()
 		if err != nil {
 			return err

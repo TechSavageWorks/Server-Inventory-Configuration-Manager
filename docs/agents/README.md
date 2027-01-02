@@ -909,3 +909,5 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [727](rules/721-730.md#rule-727) | The same computer goes on with its cutover under a new key |
 | [728](rules/721-730.md#rule-728) | Continue sends the old server's disks once more |
 | [729](rules/721-730.md#rule-729) | A drive without a journal is compared again, and what was left behind stays in sight |
+| [730](rules/721-730.md#rule-730) | An amount over its total is not shown |
+| [731](rules/731-740.md#rule-731) | The old server's disks are sent once more right before its shutdown |
