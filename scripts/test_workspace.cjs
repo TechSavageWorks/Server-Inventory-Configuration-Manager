@@ -7646,6 +7646,13 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   for(const sel of [tl+' [data-lc-step="drives"]',tl+' [data-lc-drive="D"]']){const b=await f.page.locator(sel).evaluate(e=>{const r=e.getBoundingClientRect(),p=document.querySelector('#rpLiveSteps').getBoundingClientRect();return r.left>=p.left-1&&r.right<=p.right+1;});assert(b,sel+' stays inside the panel');}
   // Rule 437: how long the services are down, also before this run.
   assert.match(await f.page.locator(tl+' [data-lc-down]').textContent(),/^The old server's services have been down for 1\d:\d\d, since \d{1,2}:\d\d(?: [AP]M)?\.$/);
+  // Rule 709: a silent old server is named, and nothing is estimated from it.
+  const gone=steps(),goneText='The old server has not answered since 3:04 PM. The copy waits for it.';gone[1].drives.forEach(x=>{if(x.letter==='D'){x.noAnswer=iso(now-60000);}});gone[1].stage={name:'reading',label:'Read changes',detail:goneText};
+  f.volsync.cutover={agent:'ag1',job:'job-files',running:true,done:false,started:iso(now-130000),steps:gone};
+  await f.page.waitForSelector(tl+' [data-lc-drive="D"] [data-lc-silent]',{timeout:15000});
+  assert.match(await f.page.locator(tl+' [data-lc-silent]').textContent(),/^Not answering since \d{1,2}:\d\d/);
+  assert.doesNotMatch(await f.page.locator(tl).textContent(),/about 10 min left/,'no time left while the old server is silent');
+  assert.equal(await f.page.locator(tl+' [data-lc-stage-detail]').textContent(),goneText);
   // The final pass without per-drive progress (an older target) still shows the step.
   const old=steps();delete old[1].drives;old[1].detail='Copying D: (1.0 GB of 4.0 GB)';
   f.volsync.cutover={agent:'ag1',job:'job-files',running:true,done:false,started:iso(now-130000),steps:old};
@@ -7660,6 +7667,12 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.match(fix,/^(Continue the cutover…|Roll back the move…|Check again)$/,fix);
   assert.match(await f.page.locator(tl+' [data-lc-step="drives"]').getAttribute('class'),/lc-failed/);
   assert.match(await f.page.locator('#rpLiveSteps [data-lc-now]').textContent(),/files are still in use/);
+  // Rule 709: there is nothing to finish before the last copy is done.
+  const shown=a=>f.page.evaluate(a=>[...document.querySelectorAll('['+a+'="ag1|job-files"]')].some(b=>!b.classList.contains('hidden')),a);
+  assert.equal(await shown('data-rp-lm'),true,'Roll back is offered');assert.equal(await shown('data-rp-fm'),false,'Finish the move is not');
+  const copied=steps();copied[1].state='done';delete copied[1].drives;copied[2].state='failed';copied[2].detail='It did not turn off.';
+  f.volsync.cutover=Object.assign({},f.volsync.cutover,{error:'It did not turn off.',steps:copied});
+  await f.page.waitForFunction(()=>{const b=document.querySelector('[data-rp-fm="ag1|job-files"]');return b&&!b.classList.contains('hidden');},null,{timeout:15000});
   // Rule 296: a check failed after the final copy. The drive whose copy is
   // kept says when it was copied; the one copied again says why; each check
   // says passed, failed or not run yet.
@@ -13589,7 +13602,7 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await f.page.locator('#rpAgents tr[data-rp-row="ag1|j-files"] td:first-child').click();
   await f.page.waitForFunction(()=>document.querySelector('#rmSummary')?.textContent.includes('D: never finished a whole copy')&&!document.querySelector('#rmSection').classList.contains('hidden'));
   assert(await f.page.locator('#rmFailNow').evaluate(e=>e.classList.contains('hidden')));
-  Object.assign(v,{kind:'here',kindWhy:'This computer starts as the old server from the files copied until 1:00 PM and restarts into it.',why:'',ready:true,canFailNow:true,failNowWhy:'',confirmation:'c1'});f.repl.serial++;
+  Object.assign(v,{kind:'here',kindWhy:'This computer starts as the old server from the files copied until 1:00 PM.',why:'',ready:true,canFailNow:true,failNowWhy:'',confirmation:'c1'});f.repl.serial++;
   await f.page.waitForFunction(()=>{const b=document.querySelector('#rmFailNow');return b&&!b.classList.contains('hidden')&&!b.disabled;},null,{timeout:12000});
   await f.page.evaluate(()=>document.querySelector('#rmOpen').click());await f.page.waitForSelector('#rmForm[open]');
   assert.equal(await f.page.locator('#rmMode').inputValue(),'oneclick');
@@ -13925,6 +13938,11 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   assert.equal(deltaSnap.rowPct,'100','job row progress stays at 100% during delta passes');
   assert(deltaSnap.tiles.includes('3.4 TB of 3.4 TB'),'Copied hero tile stays at verified copyable total during delta passes: '+deltaSnap.tiles);
   assert(Math.max(...deltaSnap.heights)-Math.min(...deltaSnap.heights)<=1,'drive cards keep equal heights: '+deltaSnap.heights.join(','));
+  // The old server went silent during the pass (rule 708): the card, the row and the details say so, and it goes when it answers.
+  f.volsync.plan.pairs[1].noAnswer=now;const dBadgeIs=t=>f.page.waitForFunction(t=>document.querySelector('#rpPane #rpCardsGrid .rp-card[data-drive-key="file:D"] .rp-card-badge')?.textContent===t,t,{timeout:15000});
+  await dBadgeIs('No answer');const silentRow=await f.page.locator('#rpAgents tr[data-rp-row="ag1|job-files"]').evaluate(r=>({text:r.textContent,titles:[...r.querySelectorAll('[title]')].map(x=>x.title).join(' | ')}));
+  assert.match(silentRow.text,/No answer/);assert.match(silentRow.titles,/The old server DEPOTMAINNEW has not answered since .*The copy of D: goes on by itself/);
+  delete f.volsync.plan.pairs[1].noAnswer;await dBadgeIs('Checking changes');
   // 2. Shadow-copy phase on D:: tracks real open-file progress (file 19 of 20, 78.6 GB of 90.0 GB -> 94%, never 27%), keeps raw filename off the card, and shows full path + per-file progress in Drive Inspector.
   Object.assign(f.volsync.plan.pairs[1],{snapNow:{file:19,files:20,name:'SQL\\P_ROD.mdf',fileDone:Math.round(78.6*GiB),fileSize:90*GiB,sent:Math.round(78.6*GiB),startedAt:now}});
   await f.page.waitForFunction(()=>{const c=document.querySelector('#rpPane #rpCardsGrid .rp-card[data-drive-key="file:D"]');return !!(c&&c.querySelector('.rp-card-badge')?.textContent==='Shadow copy'&&c.querySelector('.dp-pct')?.textContent==='94%');},null,{timeout:15000});

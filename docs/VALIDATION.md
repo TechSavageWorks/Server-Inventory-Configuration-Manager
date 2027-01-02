@@ -2,6 +2,16 @@
 
 This repository starts with 3.6.105. Links here and in the other notes to earlier releases, runs, commits, issues and pull requests lead to the repository before it and no longer open. Their numbers are kept as a record, and a number may now belong to something else.
 
+## 3.6.181 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.181](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.181) | [53219118737](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/53219118737) | `1caad4a5e477b2a368596ca39af24ef709ad16b91cd1a63597199cdf2888c6da` |
+
+3.6.181 was published 2027-01-02 at 00:02 UTC from commit `5bcf698` (55,235,888 bytes). The update feed gave the version and the downloaded file had the checksum above. The run used 4 signatures: the three programs and `Install-ReplicationAgent.ps1`, the one script that changed. Its changes were checked in automatic tests, not yet on real hosts.
+
+In the lab, the signed 3.6.180 named a large file that a network cut left half written, in all three cases: a normal copy, the first step of a cutover, and its last copy with the services stopped. Every file was whole after the retry (fault 402). During that last copy the cutover window showed "Running" for about ten minutes (fault 405, fixed in 3.6.183).
+
 ## 3.6.180 published verification
 
 | Version | Release run | SHA-256 |

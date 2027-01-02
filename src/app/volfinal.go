@@ -763,13 +763,24 @@ type lcDrive struct {
 	Again    string    `json:"again,omitempty"`
 	// Permissions is the drive's permission check after the final copy
 	// (rule 300): its state and the live count while it runs.
-	Permissions      string `json:"permissions,omitempty"`
-	PermissionsState string `json:"permissionsState,omitempty"`
+	Permissions string `json:"permissions,omitempty"`
+	// NoAnswer is since when the old server is silent (rule 709); nothing is
+	// estimated while it is.
+	NoAnswer         time.Time `json:"noAnswer,omitempty"`
+	PermissionsState string    `json:"permissionsState,omitempty"`
 }
 
 // lcDriveOf reads one drive's final copy from its pair; since is when the
 // cutover's drives step began, so an older run shows as waiting.
 func lcDriveOf(p vsPair, since, now time.Time) lcDrive {
+	d := lcDriveRead(p, since, now)
+	if p.State == "running" && !p.NoAnswer.IsZero() && d.State != "done" && d.State != "failed" {
+		d.NoAnswer, d.EtaSec, d.RateBps = p.NoAnswer, -1, 0
+	}
+	return d
+}
+
+func lcDriveRead(p vsPair, since, now time.Time) lcDrive {
 	d := lcDrive{Letter: strings.ToUpper(p.Letter), State: "waiting", EtaSec: -1}
 	f := p.FinalRun
 	if f == nil || (!since.IsZero() && f.StartedAt.Before(since)) {

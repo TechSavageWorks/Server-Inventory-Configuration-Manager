@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -919,7 +920,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		return
 	}
 	a.vsSetPair(p.Letter, func(q *vsPair) {
-		q.State, q.Step, q.Error, q.Failed, q.FailedFiles, q.FailedDetails, q.SnapError, q.Resume, q.Note, q.Full = "running", kind, "", 0, nil, nil, "", false, "", false
+		q.State, q.Step, q.Error, q.Failed, q.FailedFiles, q.FailedDetails, q.SnapError, q.Resume, q.Note, q.Full, q.NoAnswer = "running", kind, "", 0, nil, nil, "", false, "", false, time.Time{}
 		q.StartedAt, q.Rate, q.SnapNow = passStarted, 0, nil
 		vsHalfBegin(q, passStarted)
 		if srcSpaceOK && srcTotal > 0 {
@@ -993,6 +994,8 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 			}
 		}
 	}()
+	var missed atomic.Bool // the old server was silent at least once
+	go a.vsWatchAnswer(p.Letter, source, done, &missed)
 	linksCachePath := filepath.Join(a.update.appDataRoot, "Logs", "Data-Drives", "Hashes", p.Letter, "links.json")
 	if ctx.Err() == nil && p.System && !links {
 		vsPrepareStageLinksForRobocopy(p.Dest, linksCachePath)
@@ -1021,6 +1024,12 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		// last complete pass's checkpoint (rule 294); anything uncertain
 		// compares every file, as before.
 		fin := a.vsFinalJournal(ctx, source, p, links, finalMode)
+		if !fin.Applied && ctx.Err() == nil && (missed.Load() || !vsHostAnswers(source)) && vsStillThere(ctx, source, vsFinalAnswerWait) && ctx.Err() == nil {
+			// The network went, not the journal: read it again instead of
+			// comparing the whole drive while the services are down (rule 709).
+			a.vsLog("Data drives: %s the old server answers again; its changes are read once more.", p.Letter+":")
+			fin = a.vsFinalJournal(ctx, source, p, links, finalMode)
+		}
 		mark, incremental, journalFinal = fin.Mark, fin.Applied, fin.Applied
 	case forceWalk:
 		mark = a.vsJournalMark(ctx, source, p, links)
@@ -1029,7 +1038,11 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 		mark, heldNow, incremental = a.vsTryJournal(ctx, source, p, final, links)
 	}
 	var err error
-	if !incremental {
+	gone := !incremental && ctx.Err() == nil && !vsStillThere(ctx, source, 0)
+	if gone {
+		a.vsLog("Data drives: %s the old server does not answer, so the drive is not compared with it.", p.Letter+":")
+		err = errVSSilent
+	} else if !incremental {
 		// Whatever the moved server changed is copied again, also where size
 		// and time say that nothing did (rule 397).
 		touched, terr := a.vsRecopyTouched(ctx, p)
@@ -1327,7 +1340,9 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	}
 	// A pass the network ended is tried again soon, like a failed connection.
 	var lost error
-	if outcome.State == "failed" && !final {
+	if outcome.State == "failed" && !final && gone {
+		lost = syscall.Errno(1231)
+	} else if outcome.State == "failed" && !final {
 		if _, err := os.Stat(source); vsNoAnswer(err) {
 			lost = err
 		}
@@ -2422,4 +2437,75 @@ func (a *application) vsLeftovers(source, dest string, found func(pid uint32, ar
 		}
 		found(entry.ProcessID, args)
 	}
+}
+
+// vsWatchAnswer asks the old server's file sharing port while a pass runs,
+// and notes on the drive since when it has been silent (rule 708).
+func (a *application) vsWatchAnswer(letter, source string, done <-chan struct{}, missed *atomic.Bool) {
+	if vsShareHost(source) == "" {
+		return
+	}
+	var answers vsAnswers
+	shown := time.Time{}
+	show := func(since time.Time) {
+		if !since.Equal(shown) {
+			shown = since
+			a.vsSetPair(letter, func(q *vsPair) { q.NoAnswer = since })
+		}
+	}
+	defer func() { show(time.Time{}) }()
+	ticker := time.NewTicker(vsAnswerEvery)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-done:
+			return
+		case <-ticker.C:
+		}
+		answered := vsHostAnswers(source)
+		if !answered {
+			missed.Store(true)
+		}
+		select {
+		case <-done:
+			return
+		default:
+			show(answers.Note(answered, time.Now().UTC()))
+		}
+	}
+}
+
+// vsHostAnswers asks the old server's file sharing port once.
+func vsHostAnswers(source string) bool {
+	host := vsShareHost(source)
+	if host == "" {
+		return true
+	}
+	connection, err := net.DialTimeout("tcp", net.JoinHostPort(host, "445"), vsAnswerLimit)
+	if err != nil {
+		return false
+	}
+	connection.Close()
+	return true
+}
+
+// vsStillThere says whether the old server can be read, waiting for it that
+// long. Only a port that is silent and a share that can't be reached count as
+// gone: anything else is left to the copy itself.
+func vsStillThere(ctx context.Context, source string, wait time.Duration) bool {
+	if vsAwait(wait, vsFinalAnswerEvery, time.Now, func(d time.Duration) bool {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(d):
+			return true
+		}
+	}, func() bool { return vsHostAnswers(source) }) {
+		return true
+	}
+	if ctx.Err() != nil {
+		return true
+	}
+	_, err := os.Stat(source)
+	return !vsNoAnswer(err)
 }
