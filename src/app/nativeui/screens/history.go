@@ -169,6 +169,10 @@ func MhState(st string) (string, string) {
 		return "Paused", "neutral"
 	case "rolledback", "rolled-back":
 		return "Rolled back", "warning"
+	case "stopped":
+		return "Stopped", "neutral"
+	case "canceled":
+		return "Canceled", "neutral"
 	case "":
 		return "Waiting", "neutral"
 	}

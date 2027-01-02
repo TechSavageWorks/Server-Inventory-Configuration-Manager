@@ -871,6 +871,8 @@ func rpProgressOf(j RpJob, meter *RateMeter, now time.Time) rpProgress {
 			p.Line += " in " + rpAge(st.LastDuration)
 		}
 		p.Line += ". The copy matches the source as of the recovery point."
+	case rpFirstWaits(st):
+		p.Line = st.LastError
 	default:
 		p.Line = "Waiting for the first round."
 	}
@@ -891,6 +893,8 @@ func rpProgressOf(j RpJob, meter *RateMeter, now time.Time) rpProgress {
 		p.Word = "Cut over"
 	case j.away:
 		p.Word = "Not copying"
+	case j.calledOff:
+		p.Word = "Copies stopped"
 	case j.mixed.half() != "":
 		p.Word = halfWord
 	case rpSeeded(j) && j.Recovery != nil && j.Recovery.AgeSeconds < 0:
@@ -899,6 +903,8 @@ func rpProgressOf(j RpJob, meter *RateMeter, now time.Time) rpProgress {
 		p.Word = "Ready to cut over"
 	case st.Rounds > 0:
 		p.Word = "Last round " + BytesShort(float64(st.LastSent))
+	case rpFirstWaits(st):
+		p.Word = "Waiting for space"
 	default:
 		p.Word = "Waiting for the first round"
 	}
@@ -925,6 +931,14 @@ func rpProgressOf(j RpJob, meter *RateMeter, now time.Time) rpProgress {
 		}
 	}
 	return p
+}
+
+var rpFullRe = regexp.MustCompile(`(?i)almost full|waiting for space`)
+
+// rpFirstWaits is rpFirstWaits: the first copy waits for space, here or on
+// the target (rule 711).
+func rpFirstWaits(st RpStatus) bool {
+	return st.State == "idle" && st.Rounds == 0 && rpFullRe.MatchString(st.LastError)
 }
 
 // rpStallText is rpStallText: what a running round does while not moving.
@@ -1012,6 +1026,8 @@ func rpNextRound(j RpJob, stale bool, now time.Time) string {
 		switch pl := j.files.plan; {
 		case pl != nil && (pl.Paused || pl.JobUnavailable):
 			return "On hold"
+		case j.calledOff:
+			return "None"
 		case j.files.state == "syncing":
 			return "Now"
 		case pl != nil && pl.Every > 0:

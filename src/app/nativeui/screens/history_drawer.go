@@ -93,7 +93,7 @@ func OpenMigHistoryDrawer(x *ui.Ctx, api API, post func(func()), o MhOpts) *MhDr
 			if err != nil || out.Migration == nil {
 				w.D.SetSub(o.Name)
 				msg := "No history record is stored yet for " + map[bool]string{true: o.Name, false: "this item"}[o.Name != ""] + "."
-				if err != nil {
+				if err != nil && !strings.Contains(err.Error(), "record was not found") {
 					msg = "Could not load history: " + err.Error()
 				}
 				w.Body.Children = []ui.Widget{formHelp(msg)}

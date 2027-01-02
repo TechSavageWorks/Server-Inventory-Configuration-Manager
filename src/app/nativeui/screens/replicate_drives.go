@@ -427,6 +427,7 @@ func filesProgress(j RpJob) (p rpProgress, ok bool) {
 	b := func(v int64) string { return BytesShort(float64(v)) }
 	run, bad, hard := d.running > 0 || d.state == "syncing", d.state == "error", d.state == "error" && d.failed > 0
 	half, comparison := d.half(), ""
+	stop := !run && !bad && j.calledOff // rule 711
 	if d.comparing != nil {
 		comparison = "Comparison pending"
 		if d.comparing.State == "running" {
@@ -450,7 +451,7 @@ func filesProgress(j RpJob) (p rpProgress, ok bool) {
 		p.Tone = "warning"
 	case run:
 		p.Tone = "active"
-	case half != "" || rpJobBucket(j) == "behind":
+	case half != "" || stop || rpJobBucket(j) == "behind":
 		p.Tone = "warning"
 	default:
 		p.Tone = "good"
@@ -497,6 +498,8 @@ func filesProgress(j RpJob) (p rpProgress, ok bool) {
 		}
 	case half != "":
 		p.Line = half
+	case d.seeded && stop:
+		p.Line = "All " + plural(d.count(), "drive") + " copied. Their copies are stopped."
 	case d.seeded:
 		p.Line = "All " + plural(d.count(), "drive") + " copied. Ready to cut over."
 	default:
@@ -523,6 +526,8 @@ func filesProgress(j RpJob) (p rpProgress, ok bool) {
 		p.Word = "Checking changes"
 	case half != "":
 		p.Word = halfWord
+	case stop:
+		p.Word = "Copies stopped"
 	case d.seeded:
 		p.Word = "Ready to cut over"
 	default:
