@@ -848,6 +848,11 @@ func vsFinalETA(bytesDone, bytesTotal, filesDone, filesTotal int64, elapsed floa
 	if elapsed <= 0 {
 		return -1
 	}
+	// The first moments are mostly reading the changes, so the rate says
+	// nothing yet: 30 seconds of work were shown as over an hour.
+	if part := float64(bytesDone) / float64(bytesTotal); bytesTotal > 0 && bytesDone > 0 && part < 0.02 && elapsed < 60 {
+		return -1
+	}
 	if bytesTotal > 0 && bytesDone > 0 {
 		if bytesDone >= bytesTotal {
 			return 0

@@ -104,6 +104,8 @@ func (o *lcWindowsOps) lastLook() ([]lcLook, error) {
 		if at, ok := again[L]; ok && k.Why != "" {
 			o.permsAgain(k.Pair, k.Source)
 			o.a.vsLog("Data drives: %s was compared once more before the shutdown, from %s on, because %s. Changes after that can't be seen.", L, uiClock(at), k.Why)
+			o.a.livecut.dropUncompared(k.Pair.Letter)
+			o.warn(lcLookUnseen(k.Pair.Letter, at, k.Why))
 			continue
 		}
 		if k.Why != "" {
@@ -115,6 +117,9 @@ func (o *lcWindowsOps) lastLook() ([]lcLook, error) {
 		if k.Broken {
 			broken = fmt.Errorf("%s changed after its last copy, and copying that broke off: %s. Retry copies them again", lcLookNames(k.Pair.Letter, k.Left), k.LeftWhy)
 			continue
+		}
+		if len(k.Left) == 0 {
+			o.a.livecut.dropUncompared(k.Pair.Letter)
 		}
 		if len(k.Left) > 0 {
 			o.a.vsLog("Data drives: %s changed after its last copy and not copied (%s): %s", L, vmNonEmpty(k.LeftWhy, "in use"), strings.Join(k.Left, ", "))

@@ -2,13 +2,29 @@
 
 This repository starts with 3.6.105. Links here and in the other notes to earlier releases, runs, commits, issues and pull requests lead to the repository before it and no longer open. Their numbers are kept as a record, and a number may now belong to something else.
 
+## 3.6.197 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.197](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.197) | [53283973123](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/53283973123) | `6eb5764ae9fafb51318c162712e16acc3c95b521433a88c8baec58c9b5012662` |
+
+3.6.197 was published 2027-01-02 at 10:31 UTC from commit `6b73bf6` (55,395,120 bytes). The update feed gave the version and the downloaded file had the checksum above. The run used 3 signatures, for the three programs; no script was signed again.
+
+## 3.6.196 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.196](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.196) | [53280955026](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/53280955026) | `4673807706017ac21cf8be1da9ca68d00fea15985a6775d702cc2d7e1f17c353` |
+
+3.6.196 was published 2027-01-02 at 10:01 UTC from commit `5d907fa` (55,391,024 bytes). The update feed gave the version and the downloaded file had the checksum above. The run used 3 signatures, for the three programs; no script was signed again. In the lab, changes every 3 seconds arrived in full up to the shutdown request on a drive without a change journal too (fault 415), and the warnings of finished steps stayed in sight (fault 418). The virtual disk method was not tested yet.
+
 ## 3.6.195 published verification
 
 | Version | Release run | SHA-256 |
 | --- | --- | --- |
 | [3.6.195](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.195) | [53277293844](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/53277293844) | `aa6aef0898600bbccbefcc72aef868c40f360627284cfbe728ea4c64f5008409` |
 
-3.6.195 was published 2027-01-02 at 09:28 UTC from commit `1fc9c58` (55,373,104 bytes). The update feed gave the version and the downloaded file had the checksum above. The run used 3 signatures, for the three programs; no script was signed again.
+3.6.195 was published 2027-01-02 at 09:28 UTC from commit `1fc9c58` (55,373,104 bytes). The update feed gave the version and the downloaded file had the checksum above. The run used 3 signatures, for the three programs; no script was signed again. In the lab, files saved while a cutover stood stopped all arrived after Continue, with and without a change journal (fault 416), and a server added again on the same console could continue (fault 417).
 
 ## 3.6.194 published verification
 

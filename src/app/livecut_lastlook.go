@@ -137,3 +137,48 @@ func lcLookDrives(letters []string) string {
 	}
 	return strings.Join(out, ", ")
 }
+
+// lcUncompared ends the warning of a file that changed during the comparison
+// after the last copy.
+const lcUncompared = ": changed on the old server after its last copy started (a log or other file still written there), so it was not compared"
+
+// lcLookUnseen says from when on changes of a drive without a usable journal
+// can't be seen.
+func lcLookUnseen(letter string, at time.Time, why string) string {
+	return strings.ToUpper(letter) + ": changes after " + uiClock(at) + " can't be seen and can be missing here, because " + why + "."
+}
+
+// dropUncompared takes back a drive's warnings of files that were not compared
+// once the last look before the shutdown copied them (rule 732).
+func (r *lcRunner) dropUncompared(letter string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.view == nil {
+		return
+	}
+	for i := range r.view.Steps {
+		w := r.view.Steps[i].Warnings
+		if w == nil {
+			continue
+		}
+		var kept []string
+		for _, text := range w.Items {
+			if strings.HasSuffix(text, lcUncompared) && len(text) > 2 && strings.EqualFold(text[:2], letter+":") {
+				w.Count--
+				continue
+			}
+			kept = append(kept, text)
+		}
+		if len(kept) == len(w.Items) {
+			continue
+		}
+		if len(kept) == 0 && w.Count > 0 {
+			kept = []string{"The others are in the job's log."}
+		}
+		w.Items = kept
+		if len(kept) == 0 {
+			r.view.Steps[i].Warnings = nil
+		}
+	}
+	r.saveLocked()
+}
