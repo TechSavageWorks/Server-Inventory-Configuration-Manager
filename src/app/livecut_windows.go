@@ -920,6 +920,10 @@ func (o *lcWindowsOps) Shutdown() error {
 	o.loadPrepareAhead()
 	if !r.ShutdownAccepted() {
 		var actionErr error
+		looked, err := o.lastLook()
+		if err != nil {
+			return err
+		}
 		r.AskShutdown(time.Now())
 		for n := 0; n < lcShutdownTries; n++ {
 			if n > 0 {
@@ -959,6 +963,7 @@ func (o *lcWindowsOps) Shutdown() error {
 			return fmt.Errorf("the old server did not answer the shutdown request (%v), so it may still be on. This computer has not taken the old server's name or address yet. Make sure the old server is off (shut it down by hand if needed), then choose Continue the cutover: it checks that nothing of it answers before going on", actionErr)
 		}
 		r.AcceptShutdown()
+		defer o.watchWhileItStops(looked)()
 	}
 	// Rule 305: a window that ends while it still answers waits for a
 	// person (Keep waiting, Force power off, I turned it off myself, Roll
