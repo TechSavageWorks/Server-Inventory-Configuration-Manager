@@ -295,7 +295,7 @@ func (o *lcWindowsOps) lcPermFindings(ctx context.Context, plan *vsPlan, p vsPai
 		// processes outside the stop list run; it is logged, not paused on.
 		if f.Severity == cfMinor && !cutoff.IsZero() && pr.Rel != "" && (pr.Kind == "vanished" || (src != nil && src.Exists && src.Modified.After(cutoff))) {
 			settled++
-			o.warn(path + ": changed on the old server after its last copy started (a log or other file still written there), so it was not compared")
+			o.warn(path + lcUncompared)
 			continue
 		}
 		out = append(out, f)

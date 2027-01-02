@@ -357,7 +357,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visi
 .log-view .log-focus{outline:2px solid #e0a12b;outline-offset:-1px;background:rgba(245,200,75,.18)}
 .shortcuts-link{padding:0;margin-top:calc(3*var(--sp));font-size:max(10.5px,calc(11*var(--fz)))}
 .bo-strip{display:flex;flex-direction:column;gap:var(--s1,4px);padding:var(--s2,8px) var(--s3,10px);border:1px solid #c9d6e8;border-left:4px solid #2f6fb5;border-radius:6px;background:#f5f8fc;margin:var(--s1,4px) 0}.bo-strip.warn{border-left-color:#c0392b;background:#fdf4f2}.bo-strip.good{border-left-color:#2e8b57}.bo-strip.muted{border-left-color:#8a96a3}.bo-strip-head{display:flex;align-items:center;gap:var(--s2,8px);flex-wrap:wrap}.bo-strip-step{flex:1 1 auto;min-width:0}.bo-bar{display:inline-block;width:120px;height:6px;border-radius:3px;background:#dde5ef;overflow:hidden}.bo-bar-fill{display:block;height:100%;background:#2f6fb5}.bo-strip-actions{display:flex;flex-wrap:wrap;gap:var(--s2,8px)}.bo-groups{display:flex;flex-direction:column;gap:var(--s2,8px);max-height:min(52vh,520px);overflow:auto}.bo-group{border:1px solid #d5dde8;border-radius:6px;padding:var(--s2,8px) var(--s3,10px);display:flex;flex-direction:column;gap:var(--s2,8px)}.bo-head{display:flex;align-items:flex-start;gap:var(--s2,8px);flex-wrap:wrap}.bo-name{flex:1 1 160px;min-width:120px}.bo-num{font-weight:600;min-width:1.5em;align-self:flex-end;padding-bottom:6px}.bo-head>button{align-self:flex-end}.bo-field{display:flex;flex-direction:column;gap:var(--s1,4px)}.bo-num-field input{width:7em}.bo-vms{display:flex;flex-wrap:wrap;gap:var(--s2,8px);align-items:center}.bo-vm{display:inline-flex;align-items:center;gap:var(--s1,4px);padding:2px var(--s2,8px);border:1px solid #d5dde8;border-radius:12px;background:#fff}.bo-run-head{margin:var(--s2,8px) 0 0;font-size:max(10.5px,calc(14*var(--fz)))}
-.act-dialog{width:min(760px,calc(100vw - 32px))}.act-dialog .about-body{display:flex;flex-direction:column;gap:var(--s2,8px)}.act-dialog:not([open]){display:none}
+.act-dialog{width:min(760px,calc(100vw - 32px))}.act-dialog .about-body{display:flex;flex-direction:column;gap:var(--s2,8px)}.act-dialog:not([open]){display:none}.act-dialog>.shortcuts-head{position:sticky;top:0;z-index:3;background:inherit}
 /* The buttons that start a cutover stay in view, however long the notes are. */
 :is(#asFormCutover,#mpCutForm,#sqCutForm,#nwActForm)[open]{display:flex;flex-direction:column;overflow:hidden}
 :is(#asFormCutover,#mpCutForm,#sqCutForm,#nwActForm) .shortcuts-head{flex:none}
@@ -31505,7 +31505,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       var w=st.warnings;if(!w||!(w.count>0)||st.state==='running'||st.state==='needs-you'||rolled){return;}
       var row=el('div','vm-note lc-left'),chip=el('button','mp-chip warning lc-warn-chip',vmPlural(w.count,'warning'));chip.type='button';chip.setAttribute('data-lc-warn',st.id);chip.setAttribute('aria-haspopup','dialog');
       chip.addEventListener('click',function(){lcWarnDrawer('Warnings: '+lcShort(st),w,o.agent,cv.job);});row.appendChild(chip);
-      row.appendChild(el('span','',' '+lcShort(st)+': '+(vmArr(w.items)[0]||'')));box.appendChild(row);
+      row.appendChild(el('span','',' '+lcShort(st)+': '+(vmArr(w.items)[0]||'')));
+      if(w.count>1){var all=el('button','link-button','Show all');all.type='button';all.setAttribute('aria-haspopup','dialog');all.addEventListener('click',function(){chip.click();});row.appendChild(document.createTextNode(' '));row.appendChild(all);}
+      box.appendChild(row);
     });
     var run=pr.run;
     if(lost){box.appendChild(lcAwayBox(o.agent,cv.job,lost));}
