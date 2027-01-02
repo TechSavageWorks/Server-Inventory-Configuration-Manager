@@ -91,3 +91,28 @@ func vsFailedRetryDue(plan *vsPlan, p vsPair, now time.Time) bool {
 	}
 	return p.State == "failed" && p.Dest != "" && !p.FinalOK && !p.LastFinal && !p.Full && !vsStillFilling(p, now) && !vsRetryHeld(p, now)
 }
+
+// vsRoomWait is why a drive that stopped for room (Full) still can't go on
+// with what its target holds now, or "" (rule 744).
+func vsRoomWait(p vsPair, used, total int64) string {
+	if spaceLow(uint64(total-used), uint64(total)) {
+		return spaceLowText("The drive "+p.Dest+" copies into", uint64(total-used), uint64(total))
+	}
+	return vsTooLarge(p, vsLessBase(p, used), total-used, total)
+}
+
+// vsRoomDue: a drive that waits for room copies again as soon as there is
+// some. Before, only Full check every did that, which may be a day or off. With
+// little more than the reserve it waits a while first, or it would stop and
+// start every half minute.
+func vsRoomDue(plan *vsPlan, p vsPair, used, total int64, now time.Time) bool {
+	if !p.Full || p.State != "waiting" || p.Dest == "" || p.FinalOK || p.LastFinal || total <= 0 || vsStillFilling(p, now) ||
+		plan == nil || plan.Job == "" || plan.Native != nil || plan.Paused || plan.JobUnavailable || !vsWatchOn(plan) && plan.Every == 0 && !p.Resume {
+		return false
+	}
+	if vsRoomWait(p, used, total) != "" {
+		return false
+	}
+	reserve := int64(spaceReserve(uint64(total)))
+	return total-used >= reserve+reserve/4 || now.Sub(p.LastPass) >= vsRetryEvery
+}

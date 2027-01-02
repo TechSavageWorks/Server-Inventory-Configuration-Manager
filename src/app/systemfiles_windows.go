@@ -78,6 +78,9 @@ func (a *application) vsApplySystemMethod(ctx context.Context, plan *vsPlan, wan
 		a.vsLog("Data drives: the staging folder of %s is gone, so its copy starts again.", p.Letter+":")
 	}
 	if err := vsInspectSystemStage(ctx, plan, system, &f); err != nil {
+		if gone := *p; vsForgetRemovedStage(&gone, system) {
+			return &userMsg{Say: "The folder " + vsStagePath(system, p.Letter) + " with the copied Windows files is gone.", Do: "Put it back, or choose \"Its files\" for the Windows drive under Change again: that copy then starts anew.", Details: err.Error()}
+		}
 		return &userMsg{Say: "Could not check the existing Windows file copy.", Do: "Check the staging folder and try again.", Details: err.Error()}
 	}
 	return vsSetSystemMethod(plan, want, system, f)

@@ -923,3 +923,5 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [741](rules/741-750.md#rule-741) | A drive set to "Not copied" is named |
 | [742](rules/741-750.md#rule-742) | Every file that came too late can be read on the console |
 | [743](rules/741-750.md#rule-743) | A drive can be left out of a job for good |
+| [744](rules/741-750.md#rule-744) | A drive that waits for room goes on as soon as there is some |
+| [745](rules/741-750.md#rule-745) | Files of the Windows drive that don't fit: the whole disk is one button away |
