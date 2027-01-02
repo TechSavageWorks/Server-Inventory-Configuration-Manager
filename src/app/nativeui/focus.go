@@ -48,10 +48,85 @@ func (u *UI) keepFocus() {
 		// would never end while a bar makes its buttons anew each time.
 		u.adopting = true
 		part := u.partName
-		u.SetFocus(best)
+		u.handFocus(old, best)
 		u.partName = part
 		u.adopting = false
 	}
+}
+
+// handFocus gives the focus to what its screen made in place of from. A text
+// field also takes over the cursor and the selection, and with the same text
+// what Ctrl+Z knows.
+func (u *UI) handFocus(from, to Widget) {
+	a, _ := from.(*TextField)
+	b, _ := to.(*TextField)
+	if a == nil || b == nil || a == b {
+		u.SetFocus(to)
+		return
+	}
+	caret, anchor, scroll := a.caret, a.anchor, a.scroll
+	u.SetFocus(to)
+	n := len([]rune(b.Value))
+	if caret > n {
+		caret = n
+	}
+	if anchor > n {
+		anchor = n
+	}
+	b.caret, b.anchor, b.scroll = caret, anchor, scroll
+	if a.Value == b.Value && !b.Password {
+		b.undo, b.redo = a.undo, a.redo
+	}
+}
+
+// KeepField runs build, which makes the controls under root() anew, and gives
+// the field being typed in its place back: the field at the same place among
+// as many, else the only one with the same hint and text. It returns the
+// field from before and the one in its place, both nil when neither applies.
+func (u *UI) KeepField(root func() Widget, build func()) (from, to *TextField) {
+	fields := func() (list []*TextField) {
+		for _, w := range focusables(root()) {
+			if f, ok := w.(*TextField); ok {
+				list = append(list, f)
+			}
+		}
+		return
+	}
+	old, _ := u.focus.(*TextField)
+	at, before := -1, 0
+	if old != nil {
+		list := fields()
+		before = len(list)
+		for i, f := range list {
+			if f == old {
+				at = i
+			}
+		}
+	}
+	build()
+	if at < 0 {
+		return nil, nil
+	}
+	list := fields()
+	var same []*TextField
+	for _, f := range list {
+		if f == old {
+			return nil, nil // not made anew
+		}
+		if f.Placeholder == old.Placeholder && f.Value == old.Value {
+			same = append(same, f)
+		}
+	}
+	switch {
+	case len(list) == before && list[at].Placeholder == old.Placeholder:
+		to = list[at]
+	case len(same) == 1:
+		to = same[0]
+	default:
+		return nil, nil
+	}
+	u.handFocus(old, to)
+	return old, to
 }
 
 // focusShows reports whether the focused control, or the one its screen made

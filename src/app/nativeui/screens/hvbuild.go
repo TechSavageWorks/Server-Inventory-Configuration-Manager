@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -784,7 +785,27 @@ func hbSecNum(b *ui.Box) *ui.Label {
 }
 
 // renderEditor is hbRenderEditor.
+// The field being typed in keeps the focus, its cursor and its text.
 func (h *HvBuild) renderEditor() {
+	if h.ctx == nil || h.ctx.UI == nil {
+		h.buildEditor()
+		return
+	}
+	from, to := h.ctx.UI.KeepField(func() ui.Widget { return h.editor }, h.buildEditor)
+	if from != nil && from == h.pendingField {
+		// Its change still waits for the field to lose the focus, and now
+		// belongs to the field and the plan of this drawing.
+		h.pendingField, h.pendingChange = nil, nil
+		if to.OnChange != nil {
+			dirty := h.dirty
+			to.OnChange(to.Value)
+			h.dirty = dirty
+			h.syncChrome()
+		}
+	}
+}
+
+func (h *HvBuild) buildEditor() {
 	h.sections = make([]*ui.Box, len(hbPageNames))
 	h.live = nil
 	h.startSlot.Children = nil
@@ -1626,11 +1647,15 @@ func (h *HvBuild) doSave(done func(error)) {
 	if h.plan == nil {
 		return
 	}
+	sent, _ := json.Marshal(h.plan)
 	h.post("/api/hvbuild/save", map[string]any{"plan": h.plan}, func(err error, data map[string]any) {
 		if err == nil {
-			h.dirty = false
-			if p := hbObjOf(data["plan"]); p != nil {
-				h.plan = p
+			// What was typed while the save ran stays, still to be saved.
+			if now, _ := json.Marshal(h.plan); bytes.Equal(now, sent) {
+				h.dirty = false
+				if p := hbObjOf(data["plan"]); p != nil {
+					h.plan = p
+				}
 			}
 			w := hbStr(data, "warning")
 			if w == "" {
