@@ -2161,6 +2161,13 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 	case "resumecopies":
 		// Start drive copies: only a person starts them again after a last
 		// copy, and only while the old server says that its job runs.
+		if done, m := a.lcGoOn(request.Context(), input.Agent, input.Job); m != nil {
+			fail(http.StatusConflict, m)
+			return
+		} else if done {
+			writeJSON(response, http.StatusOK, map[string]any{"ok": true})
+			return
+		}
 		if _, err := a.vsCheckCopyJob(request.Context()); err != nil {
 			fail(http.StatusConflict, vsCheckMessage(err))
 			return

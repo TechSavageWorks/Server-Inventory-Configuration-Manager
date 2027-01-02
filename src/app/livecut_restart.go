@@ -69,7 +69,7 @@ func (r *lcRunner) OldOnAgain(agent, job, answering string, now time.Time) bool 
 	r.endStep("restart", "failed", why, now)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.view.Running, r.view.Error, r.view.Finished = false, why, now.UTC()
+	r.view.Running, r.view.Error, r.view.Finished = false, lcFailoverWords(r.view, why), now.UTC()
 	r.view.CameBack, r.view.StartedAgain = now.UTC(), now.UTC()
 	r.saveLocked()
 	return true

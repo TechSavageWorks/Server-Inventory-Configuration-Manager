@@ -138,6 +138,9 @@ type rmBeat struct {
 	// Reached: that second check answered.
 	Reached bool
 	Err     string
+	// NotStarted: the failover prepared this computer, which still runs its
+	// own Windows, so the old server is the only one of the two.
+	NotStarted bool
 }
 
 // rmAction is what the monitor does after a beat.
@@ -147,6 +150,8 @@ const (
 	rmDoNothing rmAction = ""
 	rmDoAlert   rmAction = "alert" // the server is down
 	rmDoBack    rmAction = "back"  // the old server answered after a failover
+	// rmDoEarly: it answered before this computer started in its place.
+	rmDoEarly rmAction = "early"
 )
 
 var rmWitnessPattern = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.\-]{0,252})(:[0-9]{1,5})?$`)
@@ -284,6 +289,10 @@ func rmStep(st rmStatus, s rmSettings, job replJobView, beat rmBeat, now time.Ti
 			st.LastBeat = now
 			if st.State == rmFailedOver {
 				st.State, st.BackAt = rmBack, now
+				if beat.NotStarted {
+					st.Detail = "The old server answers again. This computer never started in its place, so the old server is still the only one. To go on copying from it, choose Start drive copies in the job."
+					return st, rmDoEarly
+				}
 				st.Detail = "The old server answers again while its copy runs as the server. Its job was paused so it copies nothing over the copy. Keep the old server off the network, or shut it down, so two servers never use one name and address."
 				return st, rmDoBack
 			}

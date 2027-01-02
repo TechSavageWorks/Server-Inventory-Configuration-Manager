@@ -209,6 +209,10 @@ func (a *application) rmTick(console *replConsole) {
 			}
 			beat := a.rmBeatFor(row, rows, job, s)
 			before := st.State
+			if st.State == rmFailedOver {
+				v := a.livecut.View()
+				beat.NotStarted = v != nil && v.Failover && v.Job == job.Spec.ID && !permIsNativeVHDBoot()
+			}
 			next, action := rmStep(st, s, job, beat, now)
 			if !store.acceptBeat(s, st, next) {
 				continue
@@ -283,6 +287,11 @@ func (a *application) rmAct(action rmAction, row replAgentRow, job replJobView, 
 			detail += " " + job.Recovery.Detail()
 		}
 		a.alertEmit(alEvent{Kind: alSourceDown, Title: job.Spec.Name + " is unreachable", Severity: "error", Key: key, Name: job.Spec.Name, Method: "agent", Detail: detail, Reason: st.Detail})
+	case rmDoEarly:
+		// Nothing to pause: what is prepared here takes no copies until a
+		// person goes on (rule 710).
+		a.vmwareLog("Failover monitor, %s: the old server answers again before this computer started in its place.", job.Spec.Name)
+		a.alertEmit(alEvent{Kind: alSourceBack, Title: job.Spec.Name + " answers again before the failover finished", Severity: "warning", Key: key, Name: job.Spec.Name, Method: "agent", Detail: st.Detail})
 	case rmDoBack:
 		// The old server is back while its copy runs as the server: pause its
 		// job so no round writes into the copies, and say so. It is never
@@ -298,6 +307,15 @@ func (a *application) rmAct(action rmAction, row replAgentRow, job replJobView, 
 		a.vmwareLog("Failover monitor, %s: the old server answers again after its failover; its job was %s.", job.Spec.Name, map[bool]string{true: "paused", false: "not paused (it did not take the request)"}[paused])
 		a.alertEmit(alEvent{Kind: alSourceBack, Title: job.Spec.Name + " answers again after failover", Severity: "warning", Key: key, Name: job.Spec.Name, Method: "agent", Detail: st.Detail})
 	}
+}
+
+// rmGoOn watches a job again after its failover was called off (rule 710).
+func (a *application) rmGoOn(agent, job string) {
+	store := a.rmStoreGet()
+	if st := store.Status(agent, job); st.State != rmBack && st.State != rmFailedOver && !st.ReviewRoles {
+		return
+	}
+	store.Update(agent, job, func(x *rmStatus) { *x = rmStatus{State: rmWatching, Detail: "The server answers."} })
 }
 
 func (a *application) rmClient(agent string) (replAgentAPI, error) {

@@ -85,6 +85,8 @@ type lcView struct {
 	// after it had been asked to shut down, so it wrote after its last copy.
 	// Kept while the cutover is continued.
 	StartedAgain time.Time `json:"startedAgain,omitempty"`
+	// Failover: the old server was down, so its job knows no cutover.
+	Failover bool `json:"failover,omitempty"`
 	// StopAsked is when a person asked this running cutover to stop (rule
 	// 447). From then on it never restarts this computer.
 	StopAsked time.Time `json:"stopAsked,omitempty"`
@@ -900,7 +902,7 @@ func (r *lcRunner) BeginFailover(agent, job string, restart bool, now time.Time)
 		steps[i].Stages = lcStageDefs(steps[i].ID, nil)
 	}
 	r.cutConfirmed = time.Time{}
-	r.view = &lcView{Agent: agent, Job: job, Running: true, Steps: steps, Started: now}
+	r.view = &lcView{Agent: agent, Job: job, Running: true, Steps: steps, Started: now, Failover: true}
 	r.saveLocked()
 	return nil
 }
@@ -946,7 +948,7 @@ func (r *lcRunner) endStep(id, state, detail string, at time.Time) {
 		if r.view.Steps[i].ID == id {
 			s := &r.view.Steps[i]
 			said = lcStageTook(s, at)
-			s.State, s.Detail, s.FinishedAt = state, detail, at
+			s.State, s.Detail, s.FinishedAt = state, lcFailoverWords(r.view, detail), at
 			lcFinishStages(s, state)
 			if !s.StartedAt.IsZero() && at.After(s.StartedAt) {
 				s.DurationSeconds = at.Sub(s.StartedAt).Seconds()
@@ -1009,7 +1011,7 @@ func (r *lcRunner) Run(ops lcOps, log func(string), now func() time.Time) {
 		}
 		r.view.Running, r.view.Finished = false, now()
 		if err != nil {
-			r.view.Error = err.Error()
+			r.view.Error = lcFailoverWords(r.view, err.Error())
 		} else {
 			r.view.Done = true
 		}
