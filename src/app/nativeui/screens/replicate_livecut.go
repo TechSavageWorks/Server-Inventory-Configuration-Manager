@@ -253,6 +253,9 @@ func lcDriveFrac(d LcDrive) float64 {
 		return 1
 	case d.BytesTotal > 0:
 		return math.Min(1, float64(d.BytesDone)/float64(d.BytesTotal))
+	case d.BytesDone > 0 && d.FilesChanged > 0:
+		// More was copied than was counted, so the files say how far it is.
+		return math.Min(1, float64(d.FilesCopied)/float64(d.FilesChanged))
 	case d.FilesTotal > 0:
 		return math.Min(1, float64(d.FilesChecked)/float64(d.FilesTotal))
 	}
@@ -1129,7 +1132,7 @@ func lcDriveCard(d LcDrive, now time.Time) ui.Widget {
 		m.Tooltip = "The old server does not answer, so nothing can be read from it."
 	}
 	word := map[string]string{"done": "Done", "failed": "Failed", "running": "Copying", "snapshot": "Taking a snapshot", "reading": "Reading changes", "copying": "Copying", "verifying": "Checking"}[d.State]
-	if word == "" {
+	if word == "" || rpTime(d.NoAnswer) != "" && d.State != "done" && d.State != "failed" {
 		word = "Waiting"
 	}
 	if d.Kept {
