@@ -33,14 +33,19 @@ type vsSecHashRequest struct {
 	System bool   `json:"system,omitempty"`
 	Folder string `json:"folder,omitempty"`
 	Detail bool   `json:"detail,omitempty"`
+	// Folders asks for the folders alone, for the check after the last copy.
+	Folders bool `json:"foldersOnly,omitempty"`
 }
 
 // vsSecLine is one line of the stream: a header (V), a folder, or the end.
 type vsSecLine struct {
 	vsSecFolder
-	Start   bool   `json:"start,omitempty"`
-	End     bool   `json:"end,omitempty"`
-	V       int    `json:"v,omitempty"`
+	Start bool `json:"start,omitempty"`
+	End   bool `json:"end,omitempty"`
+	V     int  `json:"v,omitempty"`
+	// Only says that the folders alone follow; an older agent leaves it out
+	// and lists every item.
+	Only    bool   `json:"only,omitempty"`
 	Folders int64  `json:"folders,omitempty"`
 	Files   int64  `json:"files,omitempty"`
 	Error   string `json:"error,omitempty"`
@@ -98,6 +103,31 @@ func vsSecReadFolder(root, rel string, system bool) (own string, files []vsSecFi
 	return own, files, dirs, nil
 }
 
+// vsSecReadOwn reads one item's own hash and whether it is a folder or link.
+func vsSecReadOwn(root, rel string) (own string, attrs uint32, err error) {
+	h, info, err := vsOpenItem(root, rel, false, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE)
+	if err != nil {
+		return "", 0, err
+	}
+	defer windows.CloseHandle(h)
+	return vsSDHashOfHandle(h), info.FileAttributes & (windows.FILE_ATTRIBUTE_DIRECTORY | windows.FILE_ATTRIBUTE_REPARSE_POINT), nil
+}
+
+// vsSecReadFolderOnly reads a folder's own hash and the names of the folders
+// in it, without opening its files. A link has a hash and nothing in it.
+func vsSecReadFolderOnly(root, rel string, system bool) (own string, attrs uint32, dirs []string, err error) {
+	if own, attrs, err = vsSecReadOwn(root, rel); err != nil || attrs != windows.FILE_ATTRIBUTE_DIRECTORY {
+		return own, attrs, nil, err
+	}
+	entries, err := os.ReadDir(filepath.Join(root, rel))
+	for _, e := range entries {
+		if child := filepath.Join(rel, e.Name()); e.IsDir() && !vsNTFSOwn(child) && !vsSecWalkSkip(e.Name(), child, system) {
+			dirs = append(dirs, e.Name())
+		}
+	}
+	return own, attrs, dirs, err
+}
+
 // vsServeSecHashes is the agent's side.
 func vsServeSecHashes(w http.ResponseWriter, r *http.Request) {
 	var req vsSecHashRequest
@@ -128,7 +158,7 @@ func vsServeSecHashes(w http.ResponseWriter, r *http.Request) {
 			flush()
 			return nil
 		}
-		_ = enc.Encode(vsSecLine{Start: true, V: vsSecHashVersion})
+		_ = enc.Encode(vsSecLine{Start: true, V: vsSecHashVersion, Only: req.Folders})
 		flush()
 		var folders, items int64
 		last := time.Now()
@@ -137,7 +167,15 @@ func vsServeSecHashes(w http.ResponseWriter, r *http.Request) {
 			if err := r.Context().Err(); err != nil {
 				return err
 			}
-			own, files, dirs, err := vsSecReadFolder(root, rel, req.System)
+			var own string
+			var files []vsSecFile
+			var dirs []string
+			var err error
+			if req.Folders {
+				own, _, dirs, err = vsSecReadFolderOnly(root, rel, req.System)
+			} else {
+				own, files, dirs, err = vsSecReadFolder(root, rel, req.System)
+			}
 			line := vsSecLine{vsSecFolder: vsSecFolder{P: rel, H: own, F: vsSecFilesAgg(files), N: len(files)}}
 			if err != nil {
 				if vsGone(err) && rel != "" {
@@ -280,7 +318,7 @@ func vsSecSweepHashes(ctx context.Context, client vsSecHashClient, p vsPair, sou
 			return nil
 		}
 		ownDiff, itemsDiff := vsSecFolderVerdict(l.vsSecFolder, vsSecFolder{P: rel, H: own, F: vsSecFilesAgg(local)})
-		if ownDiff {
+		if ownDiff || strings.HasPrefix(own, "!") { // not read on this side
 			check(rel)
 		}
 		if itemsDiff {
@@ -309,6 +347,93 @@ func vsSecSweepHashes(ctx context.Context, client vsSecHashClient, p vsPair, sou
 		return folders, files, errLcTooMany
 	}
 	return folders, files, err
+}
+
+// errVSSecOnly: the agent is older than the list of folders alone.
+var errVSSecOnly = errors.New("the old server's agent can't list the folders alone; update it")
+
+// vsSecFolderHashes compares every folder's own security in bulk: the agent
+// reads the old server's folders on its own drive, this computer reads its
+// copy, and only a folder that differs is opened over the network, fixed and
+// read again (rule 722). found gets what vsCheckTreeCollect would give it for
+// the same folders. The same session as vsSecSweepHashes is needed.
+func vsSecFolderHashes(ctx context.Context, client vsSecHashClient, p vsPair, source string, count *int, found func(vsTreeProblem) bool) error {
+	meter := vsMeterOf(ctx)
+	started, ended := false, false
+	err := client.secHashes(ctx, vsSecHashRequest{Drive: p.Letter, System: p.System, Folders: true}, func(l vsSecLine) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		switch {
+		case l.Start:
+			if !l.Only || l.V != vsSecHashVersion {
+				return errVSSecOnly
+			}
+			started = true
+			return nil
+		case l.End:
+			ended = true
+			if l.Error != "" {
+				return errors.New("the old server stopped listing permissions: " + l.Error)
+			}
+			return nil
+		case !started:
+			return errVSSecOnly
+		}
+		if l.E != "" {
+			// Nothing below it was listed either.
+			return vsCheckTreeCollect(vsWithFoldersOnly(ctx), p, source, l.P, count, found)
+		}
+		own, attrs, err := vsSecReadOwn(p.Dest, l.P)
+		if err == nil && own == l.H && !strings.HasPrefix(own, "!") && attrs&windows.FILE_ATTRIBUTE_DIRECTORY != 0 {
+			*count++
+			meter.Tick(true)
+			return nil
+		}
+		_, fixed, kind, err := vsCheckItem(p, source, l.P)
+		if fixed {
+			meter.Fixed()
+		}
+		if err != nil {
+			if !found(vsTreeProblem{Rel: l.P, Kind: kind, Err: err}) {
+				return errLcTooMany
+			}
+			return nil
+		}
+		*count++
+		meter.Tick(true)
+		return nil
+	})
+	if err == nil && !ended {
+		err = errors.New("the old server's list of permissions ended early")
+	}
+	return err
+}
+
+// vsSecFolders compares every folder's own security, in bulk when the old
+// server's agent can, otherwise over the network.
+func (a *application) vsSecFolders(ctx context.Context, p vsPair, source string, count *int, found func(vsTreeProblem) bool) error {
+	if raw, _ := a.vsSnapReader(); raw != nil {
+		if client, ok := raw.(vsSecHashClient); ok {
+			var problems []vsTreeProblem
+			n := 0
+			err := vsSecFolderHashes(ctx, client, p, source, &n, func(pr vsTreeProblem) bool {
+				problems = append(problems, pr)
+				return len(problems) <= cfMaxFindings
+			})
+			if err == nil || errors.Is(err, errLcTooMany) || ctx.Err() != nil {
+				*count += n
+				for _, pr := range problems {
+					if !found(pr) {
+						return errLcTooMany
+					}
+				}
+				return err
+			}
+			a.vsLog("Permissions on %s: the folders are read over the network, because their list failed: %v.", strings.ToUpper(p.Letter)+":", err)
+		}
+	}
+	return vsCheckTreeCollect(vsWithFoldersOnly(ctx), p, source, "", count, found)
 }
 
 // secSweep compares every item's security on one drive while the old

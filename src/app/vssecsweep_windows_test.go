@@ -199,6 +199,53 @@ func TestComparisonOfEveryItemRepairsPermissionsAlone(t *testing.T) {
 	if n := compare(); n != 0 {
 		t.Errorf("%d items repaired again", n)
 	}
+
+	// After the last copy the folders alone are compared the same way: the
+	// folder is put right, the file is left to the other list (rule 722).
+	folders := func(client vsSecHashClient) (count int, fixed int64, err error) {
+		t.Helper()
+		meter := &vsCheckMeter{Letter: letter}
+		err = vsSecuritySession(func() error {
+			return vsSecFolderHashes(vsWithMeter(context.Background(), meter), client, vsPair{Letter: letter, Dest: dst}, src, &count, func(p vsTreeProblem) bool {
+				t.Errorf("%q still differs: %v", p.Rel, p.Err)
+				return true
+			})
+		})
+		return count, meter.FixedCount(), err
+	}
+	change("access.txt", "D:P(A;;FA;;;BA)(A;;FA;;;SY)(A;;FR;;;WD)", windows.DACL_SECURITY_INFORMATION)
+	change("audited", "S:(AU;SA;FA;;;WD)", windows.SACL_SECURITY_INFORMATION)
+	if n, fixed, err := folders(vsSecTestClient{server.URL}); err != nil || n != 2 || fixed != 1 {
+		t.Errorf("%d folders compared, %d repaired: %v; want 2 and 1", n, fixed, err)
+	}
+	if hash(src, "audited") != hash(dst, "audited") || hash(src, "access.txt") == hash(dst, "access.txt") {
+		t.Error("the folder was not put right, or the file was")
+	}
+	if _, _, err := folders(vsSecOldClient{vsSecTestClient{server.URL}}); !errors.Is(err, errVSSecOnly) {
+		t.Errorf("an older agent's list of every item was taken for the folders: %v", err)
+	}
+	// A folder that the copy does not have is named, as by the walk.
+	if err := os.Mkdir(filepath.Join(src, "missing"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var missing []vsTreeProblem
+	n := 0
+	if err := vsSecuritySession(func() error {
+		return vsSecFolderHashes(context.Background(), vsSecTestClient{server.URL}, vsPair{Letter: letter, Dest: dst}, src, &n, func(p vsTreeProblem) bool {
+			missing = append(missing, p)
+			return true
+		})
+	}); err != nil || len(missing) != 1 || missing[0].Rel != "missing" || missing[0].Kind != "new" {
+		t.Errorf("a missing folder gave %v, %v", missing, err)
+	}
+}
+
+// vsSecOldClient is an agent that doesn't know the list of folders alone.
+type vsSecOldClient struct{ vsSecTestClient }
+
+func (c vsSecOldClient) secHashes(ctx context.Context, req vsSecHashRequest, line func(vsSecLine) error) error {
+	req.Folders = false
+	return c.vsSecTestClient.secHashes(ctx, req, line)
 }
 
 // Every mix of access and auditing entries on the two sides ends exactly
