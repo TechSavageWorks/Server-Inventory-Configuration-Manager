@@ -38,6 +38,12 @@ func TestDrivesKeptCurrentByQuickCopiesAreNotBehind(t *testing.T) {
 	if !strings.Contains(r.Summary+r.Hold, "its change journal can't be read") || strings.Contains(r.Summary, "another successful comparison") {
 		t.Fatalf("%q %q", r.Summary, r.Hold)
 	}
+	r = read(func(p *vsPair) {
+		p.NoJournal, p.WatchStatus.Mode, p.WatchStatus.Observed = "it is not active", "deferred", 3
+	})
+	if !strings.Contains(r.Summary+r.Hold, "its change journal can't be read") || strings.Contains(r.Summary+r.Hold, "another successful comparison") {
+		t.Fatalf("a journal that is off: %q %q", r.Summary, r.Hold)
+	}
 	if replAge(70*time.Second) != "1 minute" || replAge(130*time.Second) != "2 minutes" {
 		t.Fatal(replAge(70 * time.Second))
 	}

@@ -330,6 +330,9 @@ func (a *application) vsJournalMark(ctx context.Context, source string, p vsPair
 // the drive is compared whole, for Reason.
 type vsFinalOutcome struct {
 	Applied bool
+	// Silent: the old server was silent when the journal copy ended, so
+	// nothing is decided about the drive (rule 715).
+	Silent  bool
 	Mark    vsCursor
 	Reason  string
 	Snapped int64
@@ -389,6 +392,12 @@ func (a *application) vsFinalJournal(ctx context.Context, source string, p vsPai
 		run.FilesChanged, run.FilesCopied, run.FilesTotal, run.BytesDone, run.BytesTotal, run.Verified, run.Hashed = 0, 0, 0, 0, 0, 0, 0
 		a.vsFinalSetRun(p, run)
 		vsFinalScopeSet(p.Letter, nil, false)
+		if ctx.Err() == nil && !vsHostAnswers(source) {
+			run.Method, run.Reason, run.Verify = "", vsSilentReason, ""
+			a.vsFinalSetRun(p, run)
+			a.vsLog("Data drives: %s the final copy waits for the old server, which does not answer: %s.", p.Letter+":", why)
+			return vsFinalOutcome{Mark: mark, Reason: why, Silent: true}
+		}
 		if ctx.Err() == nil {
 			a.vsLog("Data drives: %s the final copy compares every file: %s.", p.Letter+":", why)
 		}
@@ -427,7 +436,7 @@ func (a *application) vsFinalJournal(ctx context.Context, source string, p vsPai
 	a.vsFinalSetRun(p, run)
 	snapID, snapErr := reader.SnapOpen(ctx, p.Letter)
 	if snapErr == nil {
-		defer reader.SnapClose(context.Background(), snapID)
+		defer func() { reader.SnapClose(context.Background(), snapID) }()
 	} else {
 		snapID = ""
 		a.vsLog("Data drives: %s the final copy's shadow copy could not be taken: %v", p.Letter+":", snapErr)
@@ -536,8 +545,15 @@ func (a *application) vsFinalJournal(ctx context.Context, source string, p vsPai
 		res, err := a.vsFinalApply(ctx, reader, snapID, cacheRoot, source, p, ops, links, &run)
 		copied = append(copied, res.copied...)
 		snapped = append(snapped, res.snapped...)
-		mirrored = append(mirrored, ops.Mirror...)
-		removed = append(removed, ops.Remove...)
+		for _, rel := range ops.Mirror {
+			if !containsFold(res.gone, rel) {
+				mirrored = append(mirrored, rel)
+			}
+		}
+		removed = append(append(removed, ops.Remove...), res.gone...)
+		if res.snapID != "" {
+			snapID = res.snapID
+		}
 		snappedBytes += res.snapBytes
 		if ctx.Err() != nil {
 			return walk(mark, "stopped")
@@ -674,7 +690,44 @@ type vsFinalApplied struct {
 	copied, snapped []string
 	snapBytes       int64
 	held            []string // only of a quiet run: in use on the old server
-	gone            []string // only of a quiet run: deleted there meanwhile
+	gone            []string // deleted there meanwhile; a quiet run leaves them here
+	snapID          string   // the newer shadow copy that replaced the given one
+}
+
+// vsFinalDropGone removes what was deleted on the old server while the final
+// copy ran (rule 713). id is the old drive as it was before the copy: a lost
+// connection reads like deleted files, so nothing is removed unless the same
+// drive still answers, and each path is surely not there.
+func vsFinalDropGone(source, id, dest string, rels []string) error {
+	for _, rel := range rels {
+		kind, err := vsFinalKind(filepath.Join(source, rel))
+		if err != nil {
+			return fmt.Errorf("%s could not be read: %v", rel, err)
+		}
+		if kind != vsEntryNone {
+			return fmt.Errorf("%s came back on the old server", rel)
+		}
+	}
+	if now, err := vsFileIdentity(source); err != nil || id == "" || now != id {
+		return errors.New("the old server's drive stopped answering")
+	}
+	for _, rel := range rels {
+		if rel == "" || rel == "." {
+			return errors.New("the drive itself could not be read")
+		}
+		if dir := filepath.Dir(rel); dir != "." && vsExists(filepath.Join(dest, dir)) && !vsPlainPath(dest, dir) {
+			return fmt.Errorf("%s is under a link here", rel)
+		}
+		if err := os.RemoveAll(filepath.Join(dest, rel)); err != nil {
+			return fmt.Errorf("%s could not be removed here: %v", rel, err)
+		}
+	}
+	return nil
+}
+
+func vsExists(path string) bool {
+	_, err := os.Lstat(path)
+	return err == nil
 }
 
 // vsFinalMirrorArgs copies one folder whole, like the full pass would, with
@@ -765,6 +818,10 @@ func (a *application) vsFinalApply(ctx context.Context, reader replSnapReader, s
 		}
 		progress(1, 0)
 	}
+	sourceID := ""
+	if !run.quiet {
+		sourceID, _ = vsFileIdentity(source)
+	}
 	var inUse []string
 	var transient sync.Mutex // a 1450 retry runs alone
 	runCopy := func(args []string, rels []string) error {
@@ -791,12 +848,12 @@ func (a *application) vsFinalApply(ctx context.Context, reader replSnapReader, s
 			summary, text, code = vsFinalRobocopy(ctx, append(append([]string{}, args...), "/J"))
 			transient.Unlock()
 		}
-		if run.quiet && (code < 0 || code >= 8 || summary.Files[4] > 0 || summary.Dirs[4] > 0 || expected > 0 && summary.Files[1] != int64(expected)) {
-			// Rule 703: a file that vanished or is locked is no reason to
-			// compare the whole drive.
+		if (run.quiet || snapID != "") && (code < 0 || code >= 8 || summary.Files[4] > 0 || summary.Dirs[4] > 0 || expected > 0 && summary.Files[1] != int64(expected)) {
+			// Rules 703 and 713: a file that vanished or is locked is no
+			// reason to compare the whole drive.
 			if dir, err := vsNamedStateOf(args[0], ""); err == nil && dir.Gone {
 				mu.Lock()
-				res.gone = append(res.gone, args[0])
+				res.gone = append(res.gone, strings.TrimPrefix(args[0][len(strings.TrimSuffix(source, `\`)):], `\`))
 				mu.Unlock()
 				return nil
 			}
@@ -939,7 +996,35 @@ func (a *application) vsFinalApply(ctx context.Context, reader replSnapReader, s
 			return res, errors.New(snap.Failed[0])
 		}
 		if len(snap.Gone) > 0 {
-			return res, fmt.Errorf("%s was gone from the shadow copy", snap.Gone[0])
+			// Deleted there meanwhile, or made after the shadow copy.
+			gone, newer, err := vsFinalGoneNow(source, snap.Gone)
+			if err != nil {
+				return res, err
+			}
+			if len(newer) > 0 {
+				id, err := reader.SnapOpen(ctx, p.Letter)
+				if err != nil {
+					return res, fmt.Errorf("%s is newer than the shadow copy, and another could not be taken: %v", newer[0], err)
+				}
+				// The agent keeps one per drive: the earlier one is closed.
+				res.snapID = id
+				again := vsSnapCopyWithID(ctx, reader, id, p.Dest, cacheRoot, newer, func(line string) {
+					a.vsLog("Data drives: %s %s", p.Letter+":", line)
+				}, nil)
+				if len(again.Failed) > 0 {
+					return res, errors.New(again.Failed[0])
+				}
+				left, newer, err := vsFinalGoneNow(source, again.Gone)
+				if err != nil {
+					return res, err
+				}
+				if len(newer) > 0 {
+					return res, fmt.Errorf("%s was gone from the shadow copy", newer[0])
+				}
+				gone = append(gone, left...)
+				snap.Copied, snap.Bytes = append(snap.Copied, again.Copied...), snap.Bytes+again.Bytes
+			}
+			res.gone = append(res.gone, gone...)
 		}
 		if _, err := vsSnapSecurity(source, p, snap.Copied); err != nil {
 			return res, fmt.Errorf("permissions of a file copied from the shadow copy: %v", err)
@@ -948,7 +1033,29 @@ func (a *application) vsFinalApply(ctx context.Context, reader replSnapReader, s
 		res.snapBytes = snap.Bytes
 		progress(int64(len(snap.Copied)), snap.Bytes)
 	}
+	if len(res.gone) > 0 {
+		if err := vsFinalDropGone(source, sourceID, p.Dest, res.gone); err != nil {
+			return res, err
+		}
+	}
 	return res, nil
+}
+
+// vsFinalGoneNow parts files that a shadow copy does not have into those
+// deleted on the old server and those made there since.
+func vsFinalGoneNow(source string, rels []string) (gone, newer []string, err error) {
+	for _, rel := range rels {
+		kind, err := vsFinalKind(filepath.Join(source, rel))
+		if err != nil {
+			return nil, nil, fmt.Errorf("%s could not be read: %v", rel, err)
+		}
+		if kind == vsEntryNone {
+			gone = append(gone, rel)
+		} else {
+			newer = append(newer, rel)
+		}
+	}
+	return gone, newer, nil
 }
 
 // vsFileFactsOf reads a file's size, time and, when asked, SHA-256.
@@ -1027,6 +1134,17 @@ func vsFinalVerify(ctx context.Context, source string, p vsPair, links bool, cop
 				if err != nil {
 					unread(rel, err)
 					continue
+				}
+				if !facts.Exists && vsExists(dst) {
+					// Deleted there since it was copied (rule 713).
+					id, err := vsFileIdentity(source)
+					if err == nil {
+						err = vsFinalDropGone(source, id, p.Dest, []string{rel})
+					}
+					if err != nil {
+						fail(rel + ": " + err.Error())
+						continue
+					}
 				}
 				hash := false
 				mu.Lock()

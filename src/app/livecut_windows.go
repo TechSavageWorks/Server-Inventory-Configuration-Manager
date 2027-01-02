@@ -631,7 +631,9 @@ func (o *lcWindowsOps) FinalPass() error {
 			}
 		}
 		findings := lcCopyFindings(after, failed, stopped, running)
-		if len(findings) > 0 && !cfAllAccepted(findings, cp.Accepted) {
+		if len(findings) > 0 && !cfAllAccepted(findings, cp.Accepted) && !(vsEndedSilent(after, failed) && !vsHostAnswers(`\\`+after.Source)) {
+			// Not against a server that is still gone (rule 715): the
+			// copy just waited for it.
 			findings = o.lcCopyRecheck(failed, stopped, running)
 			after = o.a.vsPlanCopy()
 		}

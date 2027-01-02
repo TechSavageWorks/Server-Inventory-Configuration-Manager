@@ -76,7 +76,11 @@ func vsCatchUpDue(plan *vsPlan, p vsPair, now time.Time) (bool, string) {
 	}
 	since := now.Sub(p.LastPass)
 	if p.Failed != 0 || p.SnapMissed || p.Resume || p.LastOK.IsZero() || !p.LastPass.Equal(p.LastOK) {
-		if since >= vsRetryEvery {
+		wait := vsRetryEvery
+		if p.Silenced {
+			wait = vsReconnectWaits[0]
+		}
+		if since >= wait {
 			return true, "copying again: the last pass left files behind"
 		}
 		return false, ""

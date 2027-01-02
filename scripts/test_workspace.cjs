@@ -4956,7 +4956,11 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   assert.equal(saved.settings.timeZone,'Mountain Standard Time');assert(saved.suggested.includes('!set:timeZone'),'a zone the operator picks is theirs');
   assert(saved.suggested.includes('!set:numaSpanning')&&saved.suggested.includes('set:enhancedSession'),'the operator\'s value is recorded as theirs, the rest stay suggestions');
   // Join: the cluster's current node can take the settings, unticked until chosen.
-  await f.page.locator('#hbModeJoin').click();await f.page.locator('#hbExistingName').fill('HVCLU01');await hbReadExistingClick(f);
+  // Rule 716: a form drawn anew while somebody types keeps the field, the cursor and what was typed.
+  await f.page.locator('#hbModeJoin').click();await f.page.locator('#hbExistingName').fill('');await f.page.keyboard.type('HVU01');await f.page.keyboard.press('ArrowLeft');await f.page.keyboard.press('ArrowLeft');await f.page.keyboard.press('ArrowLeft');
+  await f.page.evaluate(()=>{document.querySelector('#hbExistingName').setAttribute('data-old','');});f.state.vmware.hvBuild.serial++;
+  await f.page.waitForFunction(()=>document.querySelector('#hbExistingName:not([data-old])'));await f.page.keyboard.type('CL');
+  assert.equal(await f.page.locator('#hbExistingName').inputValue(),'HVCLU01');await hbReadExistingClick(f);
   const hb=f.state.vmware.hvBuild;Object.assign(f.state.vmware,{running:false,action:'',status:'idle'});hb.existing=JSON.parse(JSON.stringify(hvBuildExistingRead));hb.serial++;
   await f.page.waitForFunction(()=>document.querySelector('#hbExisting'));
   assert.equal(await f.page.locator('#hbUseVmware').isChecked(),false,'a join starts from the existing cluster alone');
@@ -7647,12 +7651,15 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   // Rule 437: how long the services are down, also before this run.
   assert.match(await f.page.locator(tl+' [data-lc-down]').textContent(),/^The old server's services have been down for 1\d:\d\d, since \d{1,2}:\d\d(?: [AP]M)?\.$/);
   // Rule 709: a silent old server is named, and nothing is estimated from it.
-  const gone=steps(),goneText='The old server has not answered since 3:04 PM. The copy waits for it.';gone[1].drives.forEach(x=>{if(x.letter==='D'){x.noAnswer=iso(now-60000);}});gone[1].stage={name:'reading',label:'Read changes',detail:goneText};
+  const gone=steps(),goneText='The old server has not answered since 3:04 PM. The copy waits for it.';gone[1].drives.forEach(x=>{if(x.letter==='D'){x.noAnswer=iso(now-60000);x.method='';x.reason='the old server does not answer';}});gone[1].stage={name:'reading',label:'Read changes',detail:goneText};
   f.volsync.cutover={agent:'ag1',job:'job-files',running:true,done:false,started:iso(now-130000),steps:gone};
   await f.page.waitForSelector(tl+' [data-lc-drive="D"] [data-lc-silent]',{timeout:15000});
   assert.match(await f.page.locator(tl+' [data-lc-silent]').textContent(),/^Not answering since \d{1,2}:\d\d/);
   assert.doesNotMatch(await f.page.locator(tl).textContent(),/about 10 min left/,'no time left while the old server is silent');
   assert.equal(await f.page.locator(tl+' [data-lc-stage-detail]').textContent(),goneText);
+  // Rule 715: the chip names the silence, not a comparison, and so does the row.
+  const dGone=await f.page.locator(tl+' [data-lc-drive="D"]').textContent();assert(dGone.includes('No answer')&&!dGone.includes('Full check'),dGone);
+  const rowGone=await f.page.evaluate(()=>[...document.querySelectorAll('[data-lc-row]')].map(e=>e.textContent));assert(rowGone.some(t=>/Cutover: no answer/.test(t))&&rowGone.some(t=>/Old server silent since \d/.test(t)),JSON.stringify(rowGone));
   // The final pass without per-drive progress (an older target) still shows the step.
   const old=steps();delete old[1].drives;old[1].detail='Copying D: (1.0 GB of 4.0 GB)';
   f.volsync.cutover={agent:'ag1',job:'job-files',running:true,done:false,started:iso(now-130000),steps:old};
@@ -13831,7 +13838,7 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await f.page.locator('#rpPane #rpCardsGrid [data-drive-key="file:D"]').click();await f.page.waitForSelector('#rpDriveDrawer[open]');
   assert.match(await f.page.locator('#rpDriveDrawer').innerText(),/not copied[\s\S]*took 3 files off the new server: a\.bin, b\.bin, c\.bin/i);
   // Rule 704: a failed pass is not the last copy.
-  const lastCopy=(await f.page.locator('#rpDriveDrawer').innerText()).match(/Last copy ([^\n·]*)/);assert(lastCopy,'no last copy');assert(new RegExp('\\b('+good.getHours()+'|'+((good.getHours()%12)||12)+'):'+String(good.getMinutes()).padStart(2,'0')).test(lastCopy[1]),lastCopy[1]+' '+good);
+  const lastCopy=(await f.page.locator('#rpDriveDrawer').innerText()).match(/Last copy ([^\n·]*)/);assert(lastCopy,'no last copy');assert(new RegExp('\\b0?('+good.getHours()+'|'+((good.getHours()%12)||12)+'):'+String(good.getMinutes()).padStart(2,'0')).test(lastCopy[1]),lastCopy[1]+' '+good);
   await f.page.locator('#rpDriveClose').click();
   Object.assign(pl.pairs[0],{state:'done'});['error','failed','failedDetails'].forEach(k=>delete pl.pairs[0][k]);
   delete pl.pairs[0].half;f.repl.serial++;
@@ -13853,6 +13860,10 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await f.page.waitForFunction(r=>{const x=[...document.querySelectorAll(r+' td')].find(t=>/change journal can.t be used/.test(t.title));return x&&/\d:\d\d/.test(x.textContent);},row,{timeout:12000});
   assert(!(await f.page.locator(row).innerText()).includes('Within seconds'));
   delete c.noJournal;f.repl.serial++;await has('Within seconds');
+  // A drive whose last copy failed says when it is tried again.
+  Object.assign(c,{state:'failed',error:'The network path was not found.',retryAt:iso(Date.now()+120000)});f.repl.serial++;
+  await f.page.waitForFunction(r=>{const x=[...document.querySelectorAll(r+' td')].find(t=>/is tried again then/.test(t.title));return x&&/\d:\d\d/.test(x.textContent);},row,{timeout:12000});
+  c.state='done';delete c.error;delete c.retryAt;f.repl.serial++;await has('Within seconds');
   Object.assign(c,{state:'running',stagePending:true,destUsed:5*gib,startedAt:iso(now)});f.repl.serial++;
   await has('5.0 GB there');await has('Comparing files');
   c.snapNow={file:2,files:4,name:'a.db',sent:1,startedAt:iso(now)};
