@@ -414,6 +414,8 @@ func DiskItemAt(d DiskStatus, st JobStatus, specID string, meter *RateMeter, now
 	it.Last = "Not copied yet"
 	if rp := rpTime(st.RecoveryPoint); rp != "" && !fresh {
 		it.Last = "Last copy " + FmtWhen(rp, now, false)
+	} else if !fresh && !syncing && st.Rounds > 0 && d.Chunks > 0 && d.Done >= d.Chunks {
+		it.Last = "Copied before; the next round checks it" // adding a disk cleared the recovery point (rule 724)
 	}
 	it.Sub = "Goes to " + target
 	if d.Size > 0 {
