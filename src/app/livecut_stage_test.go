@@ -236,6 +236,23 @@ func TestLiveCutoverDrivesStageFromCards(t *testing.T) {
 	}
 }
 
+func TestLiveCutoverDrivesStageNamesASilentServer(t *testing.T) {
+	now := time.Date(2027, 1, 2, 10, 5, 0, 0, time.UTC)
+	p := vsPair{Letter: "D", Dest: `E:\D`, State: "running", NoAnswer: now.Add(-time.Minute), Rate: 9 << 20, LastDurationSeconds: 4000, FinalRun: &vsFinalRun{Method: "walk", Phase: "copying", StartedAt: now.Add(-2 * time.Minute)}}
+	d := lcDriveOf(p, now.Add(-time.Hour), now)
+	if d.NoAnswer.IsZero() || d.EtaSec != -1 || d.RateBps != 0 {
+		t.Fatalf("%+v", d)
+	}
+	st, ok := lcDrivesStage([]lcDrive{{Letter: "C", State: "done"}, d})
+	if !ok || st.EtaSec != 0 || st.RatePerSec != 0 || !strings.Contains(st.Detail, "has not answered since "+uiClock(p.NoAnswer)) || !strings.Contains(st.Detail, "1 of 2 drives finished") {
+		t.Fatalf("%+v", st)
+	}
+	p.NoAnswer = time.Time{}
+	if d = lcDriveOf(p, now.Add(-time.Hour), now); d.EtaSec <= 0 || !d.NoAnswer.IsZero() {
+		t.Fatalf("answering again: %+v", d)
+	}
+}
+
 func TestLiveCutoverMeterStage(t *testing.T) {
 	t0 := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
 	clock := t0
