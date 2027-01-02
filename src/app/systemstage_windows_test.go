@@ -98,8 +98,16 @@ func TestWindowsStageReattachesDetachedCopyWithoutRewritingIt(t *testing.T) {
 	if err := os.Rename(filepath.Clean(stage), filepath.Join(system, "moved")); err != nil {
 		t.Fatal(err)
 	}
+	// Removed: the person's next choice of files starts the copy again (rule 738).
+	gone := *p
+	if !vsForgetRemovedStage(&gone, system) || gone.StageID != "" || gone.Dest != "" || gone.SyncedBytes != 0 {
+		t.Fatalf("a removed stage is still known: %+v", gone)
+	}
 	if err := os.MkdirAll(stage, 0700); err != nil {
 		t.Fatal(err)
+	}
+	if vsForgetRemovedStage(p, system) {
+		t.Fatal("forgot the copy although a folder is there")
 	}
 	if err := vsInspectSystemStage(context.Background(), plan, system, &f); err == nil {
 		t.Fatal("credited a replacement directory")
