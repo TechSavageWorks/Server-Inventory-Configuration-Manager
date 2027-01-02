@@ -123,6 +123,9 @@ func (a *application) lcDropOldPreparation(client replAgentAPI, job string) erro
 	if a.lcPreparedFor(job) {
 		return errors.New("this computer is still prepared from an earlier cutover, and that could not be removed. Nothing was changed on the old server. " + note)
 	}
+	if v := a.livecut.View(); v != nil && v.Failover && v.Job == job {
+		a.rmGoOn(v.Agent, job)
+	}
 	a.vsLog("Live cutover: %s", note)
 	return nil
 }
@@ -140,4 +143,48 @@ func (a *application) lcDropOldPreparationNow(job string) error {
 		return errors.New("this computer still has a boot entry from an earlier cutover of this job (" + uiWhen(disk.PreparedAt) + "). Choose Roll back the move, then cut over again")
 	}
 	return nil
+}
+
+// lcGoOn goes on copying from an old server that came back before this
+// computer started in its place (rule 710): what the failover prepared here
+// is removed, and a job the monitor paused runs again. The first result is
+// false when there is no such failover.
+func (a *application) lcGoOn(ctx context.Context, agent, job string) (bool, *userMsg) {
+	v := a.livecut.View()
+	if !v.calledOff(job) {
+		return false, nil
+	}
+	if agent == "" {
+		agent = v.Agent
+	}
+	refuse := func(why string) (bool, *userMsg) {
+		return true, &userMsg{Say: "The drive copies were not started. " + why, Do: "Check that the old server is on and its agent answers, then try again."}
+	}
+	if no := a.lcRollbackProof(ctx, agent, job); no != "" {
+		return refuse(no)
+	}
+	note := a.lcCleanRolledBack(job)
+	if a.lcPreparedFor(job) {
+		return refuse(note)
+	}
+	a.rmGoOn(agent, job)
+	a.jobLog(job, "Failover: the old server runs again, so copying from it goes on. %s", note)
+	console := a.replConsole()
+	if console == nil {
+		return true, nil
+	}
+	client, err := console.Client(agent)
+	if err != nil {
+		return refuse(err.Error())
+	}
+	call, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	view, err := (&lcWindowsOps{client: client, job: job}).status(call)
+	if err == nil && view.Status.State == replStatePaused {
+		err = client.Action(call, job, "resume")
+	}
+	if err != nil {
+		return true, &userMsg{Say: "This computer is ready to receive copies again, but the old server's job could not be resumed.", Do: "Choose Resume in its row.", Details: err.Error()}
+	}
+	return true, nil
 }

@@ -2305,7 +2305,9 @@ func asNoteCopiesEnded(rows []asRow, plan *vsPlan, cut *lcView) {
 			continue
 		}
 		r.CopiesEnded = true
-		if r.Reason == "" {
+		if cut.calledOff(r.Job) {
+			r.Reason = "The old server came back before the failover finished, so nothing was taken over. Start drive copies in the job's details goes on copying from it."
+		} else if r.Reason == "" {
 			r.Reason = "The drives had their last copy, so nothing copies them now. Start them again in the job's details; Cut over also copies them again."
 		}
 	}

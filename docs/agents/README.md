@@ -889,3 +889,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [707](rules/701-710.md#rule-707) | A job knows at once that a test VM uses its copies |
 | [708](rules/701-710.md#rule-708) | A copy whose old server went silent says so |
 | [709](rules/701-710.md#rule-709) | A cutover whose old server goes away in the last copy waits, then asks |
+| [710](rules/701-710.md#rule-710) | A failover the old server called off goes on copying with one button |

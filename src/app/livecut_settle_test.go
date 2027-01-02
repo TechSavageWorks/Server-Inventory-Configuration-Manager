@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -77,5 +78,60 @@ func TestAnEarlierCutoverNeverSkipsStepsOfANewOne(t *testing.T) {
 	}
 	if !lcPrepStale(plan, at.Add(-time.Minute)) {
 		t.Fatal("a preparation older than the last copy is an earlier cutover's")
+	}
+}
+
+// Rule 710: a failover leaves no cutover time on the old server, so its job
+// that runs proves enough, but only while this computer never took over.
+func TestACalledOffFailoverGoesOnCopying(t *testing.T) {
+	at := time.Date(2027, 1, 2, 0, 37, 0, 0, time.UTC)
+	fresh := func() (*lcView, lmState, replJobStatus) {
+		_, src, _ := settleFacts()
+		v := &lcView{Agent: "a1", Job: "j1", Failover: true, Started: at.Add(-time.Minute), CameBack: at, StartedAgain: at, Steps: []lcStep{{ID: "prepare", State: "done"}, {ID: "restart", State: "failed"}}}
+		return v, src, replJobStatus{State: replStateIdle, Rounds: 1, RecoveryPoint: at}
+	}
+	for name, change := range map[string]func(v *lcView, src *lmState, st *replJobStatus){
+		"copying":                   func(*lcView, *lmState, *replJobStatus) {},
+		"paused by the monitor":     func(_ *lcView, _ *lmState, st *replJobStatus) { st.State = replStatePaused },
+		"held by what was prepared": func(_ *lcView, _ *lmState, st *replJobStatus) { st.State = replStateHeld },
+		"only the network was out":  func(v *lcView, _ *lmState, _ *replJobStatus) { v.StartedAgain = time.Time{} },
+	} {
+		v, src, st := fresh()
+		change(v, &src, &st)
+		if why := lcUnrecordedRollback(v, src, st, "NEWSRV"); why != "" {
+			t.Errorf("%s: %s", name, why)
+		}
+	}
+	for name, change := range map[string]func(v *lcView, src *lmState, st *replJobStatus){
+		"took over":          func(v *lcView, _ *lmState, _ *replJobStatus) { v.Done = true },
+		"still runs":         func(v *lcView, _ *lmState, _ *replJobStatus) { v.Running = true },
+		"never came back":    func(v *lcView, _ *lmState, _ *replJobStatus) { v.CameBack, v.StartedAgain = time.Time{}, time.Time{} },
+		"a planned cutover":  func(v *lcView, _ *lmState, _ *replJobStatus) { v.Failover = false },
+		"job cut over":       func(_ *lcView, _ *lmState, st *replJobStatus) { st.State = replStateCutDone },
+		"no answer":          func(_ *lcView, src *lmState, _ *replJobStatus) { src.Answering = false },
+		"the moved server":   func(_ *lcView, src *lmState, _ *replJobStatus) { src.Moved = true },
+		"runs from the copy": func(_ *lcView, src *lmState, _ *replJobStatus) { src.RunsFromCopy = true },
+	} {
+		v, src, st := fresh()
+		change(v, &src, &st)
+		if lcUnrecordedRollback(v, src, st, "NEWSRV") == "" {
+			t.Errorf("%s: copying would go on", name)
+		}
+	}
+}
+
+func TestACalledOffFailoverNamesTheWayOn(t *testing.T) {
+	v := &lcView{Failover: true}
+	for _, text := range []string{lcBackText(true, "x"), lcBackText(false, "x"), lcOnAgainText("x")} {
+		if got := lcFailoverWords(v, text); !strings.Contains(got, "Start drive copies") || strings.Contains(got, "Roll back the move") || lcFailoverWords(v, got) != got {
+			t.Errorf("%q", got)
+		}
+		if lcFailoverWords(&lcView{}, text) != text {
+			t.Error("a planned cutover keeps its words")
+		}
+	}
+	old := &lcView{Error: lcOnAgainText("x"), Steps: []lcStep{{ID: "prepare"}, {ID: "restart"}}}
+	if lcKnowStartedAgain(old); !old.Failover || !strings.Contains(old.Error, "Start drive copies") {
+		t.Fatalf("%+v", old)
 	}
 }
