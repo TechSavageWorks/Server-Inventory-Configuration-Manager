@@ -202,3 +202,21 @@ func TestAnAskedShutdownTellsWhatCameLate(t *testing.T) {
 		t.Fatal(p.shutdown, message)
 	}
 }
+
+type replGoneFake struct {
+	replLookFake
+	gone string
+}
+
+func (p *replGoneFake) LookGone(path string) bool { return path == p.gone }
+
+// Rule 748: a file deleted since it changed is not one that anyone misses.
+func TestADeletedFileIsNotLate(t *testing.T) {
+	p := &replGoneFake{gone: `D:\Shared\upload.tmp`}
+	p.changes = [][]vsChange{{{Path: `Shared\upload.tmp`, Reason: vsUsnFileCreate}, {Path: `Shared\order.txt`, Reason: vsUsnFileCreate}}}
+	a := &replAgent{platform: p}
+	late := a.lookLate(context.Background(), []replLookDrive{{Letter: "D"}}, time.Now(), false)
+	if late == nil || late.Count != 1 || len(late.Names) != 1 || late.Names[0] != `D:\Shared\order.txt` {
+		t.Fatalf("%+v", late)
+	}
+}

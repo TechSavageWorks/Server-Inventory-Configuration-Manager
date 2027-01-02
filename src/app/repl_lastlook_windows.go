@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"strings"
 )
@@ -44,4 +45,10 @@ func (replWindowsPlatform) LookChanges(ctx context.Context, d replLookDrive) ([]
 		return nil, why
 	}
 	return reply.Changes, ""
+}
+
+// LookGone says whether a file of this computer's own drives no longer exists.
+func (replWindowsPlatform) LookGone(path string) bool {
+	_, err := os.Lstat(`\\?\` + path)
+	return errors.Is(err, os.ErrNotExist)
 }
