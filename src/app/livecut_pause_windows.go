@@ -213,7 +213,7 @@ func (o *lcWindowsOps) lcPermFindings(ctx context.Context, plan *vsPlan, p vsPai
 	var err error
 	if usable {
 		o.a.vsLog("Permissions on %s: checking every folder and the %d items changed or still different since every item was compared.", L+":", len(set))
-		if err = walk(vsWithFoldersOnly(ctx), []string{""}); err == nil {
+		if err = o.a.vsSecFolders(ctx, p, source, count, found); err == nil {
 			err = walk(ctx, set)
 		}
 	} else {
