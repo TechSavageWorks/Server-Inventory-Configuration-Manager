@@ -25812,7 +25812,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(!p){return 0;}
     if(vsComparingStage(p)){var listing=vsCurrentListing(p);return listing?Number(listing.bytes)||0:0;}
     var sb=Number(p.sourceBytes)||0;
-    return sb>0?sb:(Number(p.usedBytes)||0);
+    return sb>0?sb:Math.max(Number(p.measured)||0,Number(p.usedBytes)||0);
   }
   function vsSnapPct(sn){
     if(!sn||!(Number(sn.files)>0)){return 0;}
@@ -27290,7 +27290,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // The system disk's choice: "auto" follows what the application chose once
   // the old server's drives are read.
   function rpSysFiles(v){var pl=rpFormPlan();return v==='sysfiles'||(v==='auto'&&!!pl&&pl.systemMethod==='files');}
-  function rpSysAutoText(pl){if(!pl||!pl.systemMethod){return 'Choose for me (after reading its drives below)';}return 'Choose for me: '+(pl.systemMethod==='files'?'its files, swapped in at the restart':'a copy of the disk (VHDX)');}
+  function rpSysAutoText(pl){if(pl&&pl.systemSet){return 'Choose for me';}if(!pl||!pl.systemMethod){return 'Choose for me (after reading its drives below)';}return 'Choose for me: '+(pl.systemMethod==='files'?'its files, swapped in at the restart':'a copy of the disk (VHDX)');}
   // A refused choice goes back to what was set and says why under the
   // choice, never silently (James 2026-12-09: it "just reverts instantly").
   var rpSysErr='';function rpSysWhy(text){rpSysErr=text||'';var w=document.querySelector('#rpJobDisks [data-rp-sys-why]');if(w){w.textContent=rpSysErr;w.classList.toggle('error',!!rpSysErr);w.classList.toggle('migrate-inline-status',!!rpSysErr);}}
@@ -28446,7 +28446,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       badgeText=waitingCount>0?('Failed \u00b7 '+formatCount(waitingCount)+' skipped'):'Failed';
     }else if(p.state==='waiting'&&p.full){
       badgeTone='warning';
-      badgeText='Destination full';
+      badgeText=/^The files of /.test(p.note||'')?'Does not fit':'Destination full';
     }else if(p.finalOk){
       badgeTone='good';
       badgeText='Final copy done';

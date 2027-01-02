@@ -900,9 +900,16 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	}
 	// A drive that is almost full is not copied into (rule 226): the pass
 	// waits, says why, and runs on its schedule once space is freed.
-	if used, total, ok := vsSpace(p.Dest); ok && spaceLow(uint64(total-used), uint64(total)) {
-		now := time.Now().UTC()
-		why := spaceLowText("The drive "+p.Dest+" copies into", uint64(total-used), uint64(total))
+	waitWhy := ""
+	if used, total, ok := vsSpace(p.Dest); ok {
+		if spaceLow(uint64(total-used), uint64(total)) {
+			waitWhy = spaceLowText("The drive "+p.Dest+" copies into", uint64(total-used), uint64(total))
+		} else if !final && trigger != "manual" && time.Since(p.MeasuredAt) < vsMeasureFresh {
+			waitWhy = vsTooLarge(p, vsLessBase(p, used), total-used, total) // rule 737
+		}
+	}
+	if waitWhy != "" {
+		now, why := time.Now().UTC(), waitWhy
 		a.vsSetPair(p.Letter, func(q *vsPair) {
 			if !q.Full {
 				a.vsLog("Data drives: %s %s", p.Letter+":", why)
@@ -1011,6 +1018,14 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 			}
 		}
 	}()
+	var tooLarge atomic.Value // why the rest can't fit (rule 737)
+	if vsMeasureWanted(p, final, time.Now()) {
+		go a.vsMeasureBeside(ctx, p, done, func(why string) {
+			tooLarge.Store(why)
+			full.Store(true)
+			stopFull()
+		})
+	}
 	var missed atomic.Bool // the old server was silent at least once
 	go a.vsWatchAnswer(p.Letter, source, done, &missed)
 	linksCachePath := filepath.Join(a.update.appDataRoot, "Logs", "Data-Drives", "Hashes", p.Letter, "links.json")
@@ -1330,6 +1345,9 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	if fullHit {
 		u, t, _ := vsSpace(p.Dest)
 		fullNote = spaceLowText("The drive "+p.Dest+" copies into", uint64(t-u), uint64(t))
+		if why, ok := tooLarge.Load().(string); ok {
+			fullNote = why
+		}
 	}
 	outcome := vsJudgePass(vsPassInput{
 		Letter:        p.Letter,

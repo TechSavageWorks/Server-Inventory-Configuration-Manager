@@ -202,3 +202,24 @@ func TestCEAgeSecondsClockSkew(t *testing.T) {
 		}
 	}
 }
+
+// Rule 736: a Windows drive that goes as a whole disk is counted once.
+func TestCutoverEstimateCountsAWindowsDiskOnce(t *testing.T) {
+	pairs := map[string]vsPair{"C:": {Letter: "C", System: true}, "D:": {Letter: "D"}}
+	drives := []mhDriveSummary{{Key: "C:", Kind: "volume"}, {Key: "D:", Kind: "volume"}, {Key: "Disk 0", Kind: "disk"}}
+	keys := func(method string, in []mhDriveSummary) (s string) {
+		for _, d := range ceWithoutDiskTwins(in, ceContext{VolSync: &vsPlan{SystemMethod: method}}, pairs) {
+			s += d.Key + ";"
+		}
+		return s
+	}
+	for _, c := range []struct {
+		method string
+		in     []mhDriveSummary
+		want   string
+	}{{"vhdx", drives, "D:;Disk 0;"}, {"files", drives, "C:;D:;Disk 0;"}, {"vhdx", drives[:2], "C:;D:;"}} {
+		if got := keys(c.method, c.in); got != c.want {
+			t.Errorf("%s: %s, want %s", c.method, got, c.want)
+		}
+	}
+}
