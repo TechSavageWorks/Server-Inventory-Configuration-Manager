@@ -25590,12 +25590,17 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       if(again>Date.now()){if(!slow||again>slow.due){slow={due:again,why:p.letter+': the last copy failed and is tried again then.'};}return;}
       if(!p.dest||p.finalOk||p.state!=='done'||!rpTime(p.lastPass)){return;}
       var why=p.noJournal?'its change journal can\u2019t be used':(p.fileSystem&&String(p.fileSystem).toUpperCase()!=='NTFS'?'it has no change journal':''),mode=(p.watchStatus||{}).mode;
-      var due=why?Date.parse(p.lastPass)+900000:(Number(p.failed)||p.snapMissed?Date.parse(p.lastPass)+(p.silenced?60000:900000):mode==='deferred'?Date.parse(p.lastPass)+120000:0);
-      if(due&&(!slow||due>slow.due)){slow={due:due,why:p.letter+': '+(why?'is compared in full every 15 minutes, because '+why+'.':Number(p.failed)||p.snapMissed?'left files behind and copies them again '+(p.silenced?'a minute':'15 minutes')+' later.':'has changes that need a full pass, which starts a few minutes after the last one.')};}
+      var due=why?Date.parse(p.lastPass)+900000:(Number(p.failed)||p.snapMissed?Date.parse(p.lastPass)+(p.silenced?60000:900000):mode==='deferred'?vsRestDue(p)||Date.parse(p.lastPass)+(vmArr(p.snapFiles).length?900000:120000):0);
+      if(due&&(!slow||due>slow.due)){slow={due:due,why:p.letter+': '+(why?'is compared in full every 15 minutes, because '+why+'.':Number(p.failed)||p.snapMissed?'left files behind and copies them again '+(p.silenced?'a minute':'15 minutes')+' later.':''+(vsRestDue(p)?'could not follow every change, so the next regular copy brings what is missing.':'has changes that need a full pass, which starts a few minutes after the last one.'))};}
     });
     return slow;
   }
   function rpFilesNext(pl){var s=rpFilesSlow(pl);return !s?'Within seconds':s.due>Date.now()?rpWhen(new Date(s.due).toISOString()):'Soon';}
+  // Rule 757: while the quick copies of a drive rest, the job says when it is copied next.
+  function rpFilesRest(pl){
+    if(!pl||!pl.agent||!pl.job||pl.paused||pl.jobUnavailable||!(pl.watch||!pl.watchOff)){return '';}
+    return vmArr(pl.pairs).filter(function(p){return p.dest&&!p.finalOk&&p.state==='done'&&vsRestDue(p);}).sort(function(a,b){return vsRestDue(b)-vsRestDue(a);}).map(vsRestText)[0]||'';
+  }
   function rpIsFilesOnly(j){return !!(j&&j.spec&&j.spec.filesOnly&&!vmArr(j.spec.disks).length);}
   function rpPlanMatchesJob(pl,agentId,jobId){
     if(!pl||!agentId||!jobId){return false;}
@@ -26006,7 +26011,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       if(fs.state==='syncing'){return 'Copying';}
       if(fs.state==='waiting'){return 'Waiting';}
       if(rpHalfText(fs)){return 'Copy not finished';}
-      return rpBehind(j)?'Behind':(fs.plan&&fs.plan.watch&&rpTransferSnapshot(j,fs).waiting||'In sync');
+      return rpBehind(j)?'Behind':(rpFilesRest(fs.plan)||fs.plan&&fs.plan.watch&&rpTransferSnapshot(j,fs).waiting||'In sync');
     }
     var ds=rpHybridDriveSummary(j);
     if(ds&&(st.state==='idle'||st.state==='new')){
@@ -28477,6 +28482,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     }else{
       copied=destShown>0?destShown:(Number(p.bytes)>0?Math.min(Number(p.bytes),expected||Infinity):0);
     }
+    // Rule 759: what else is on a drive that had no room from the start isn't a copy.
+    var none=p.state==='waiting'&&p.full&&!rpTime(p.startedAt)&&!isDelta;if(none){copied=0;}
     var pct;
     if(s.pct!==undefined){
       pct=Math.floor(s.pct);
@@ -28543,7 +28550,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
         etaText=plan.every?'Next scheduled check or Sync now':'Choose Sync now to compare files';
       }
     }else if(p.state==='waiting'&&p.full){
-      amountText=expected>0?(formatBytesShort(copied)+' of '+formatBytesShort(expected)+' copied'):'Destination full';
+      amountText=none?'Nothing copied yet':expected>0?(formatBytesShort(copied)+' of '+formatBytesShort(expected)+' copied'):'Destination full';
       etaText='Paused until space is freed';
     }else if(p.state==='failed'){
       amountText=expected>0?(formatBytesShort(copied)+' of '+formatBytesShort(expected)+' copied'):(copied>0?(formatBytesShort(copied)+' copied'):'Copy failed');
@@ -28573,7 +28580,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var where=!p.dest&&p.leftOut?'Left out, as chosen':'Goes to '+(p.dest||'not chosen yet');
     var whereTitle=excluded?(where+' \u00b7 '+excluded.detailNote):where;
     var lastAt=p.state==='failed'&&rpTime(p.lastOk)?p.lastOk:p.lastPass;
-    var lastText=rpTime(lastAt)?('Last copy '+fmtWhen(lastAt)+(p.lastFinal?' (final)':'')):'Not copied yet';
+    var lastText=rpTime(lastAt)?('Last copy '+fmtWhen(lastAt)+(p.lastFinal?' (final)':'')+(rpFilesRest(plan)&&vsRestDue(p)?', '+vsRestText(p).toLowerCase():'')):'Not copied yet';
     if(p.state==='failed'&&!rpTime(p.lastOk)){lastText='No copy has finished yet';}
     var inspectorSub=where+(!comparing&&srcBytes>0?' \u00b7 '+formatBytesShort(srcBytes)+' files':(used>0?' \u00b7 '+formatBytesShort(used)+' used':''))+' \u00b7 '+lastText;
     var techError=driveTechError(p,agentErr);
@@ -33742,6 +33749,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var on=plan&&plan.agent&&plan.job&&(plan.watch||!plan.watchOff)&&!plan.paused&&!plan.jobUnavailable;
     if(!on||p.finalOk||!/^NTFS$/i.test(p.fileSystem||'')){return null;}
     var w=p.watchStatus,t=w&&rpTime(w.checkedAt),fresh=t&&Date.now()-Date.parse(t)<120000;
+    if(vsRestDue(p)){return {cls:'ok',text:vsRestText(p),title:(w.detail||'Quick copies are waiting.')+' Sync now copies everything early.'};}
     if(!w||!fresh){return {cls:'ok',text:'In sync',title:'Changes are copied within seconds once the source answers the next quick check. The scheduled copies cover it meanwhile.'};}
     // How far behind: from the oldest change still waiting, else from the
     // last check that found the drive caught up (rule 273).
@@ -33754,6 +33762,12 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(w.mode==='idle'||w.mode==='pending'){return {cls:'ok',text:'Live, '+lag,title:'Changes found at '+rpWhen(t)+' are being copied.'};}
     return {cls:'ok',text:'In sync',title:(w.detail||'Quick copies are waiting.')+' Sync now copies everything early.'};
   }
+  // Rule 757: when a drive whose quick copies rest is copied next, 0 when they go on.
+  function vsRestDue(p){
+    var w=p.watchStatus,at=Date.parse(rpTime(p.lastPass)||'');
+    return w&&w.mode==='deferred'&&!w.observed&&isFinite(at)?at+(vmArr(p.snapFiles).length?300000:120000):0;
+  }
+  function vsRestText(p){var due=vsRestDue(p);return !due?'':due>Date.now()?'Next copy '+rpWhen(new Date(due).toISOString()):'Next copy soon';}
   function vsStateText(p,plan){
     var half=vsHalfText(p);
     if(half&&p.state!=='failed'&&!p.full&&!vsPairIsLive(p,plan)){return {cls:'warn',text:(plan&&plan.paused?'Paused, not finished':'Copy not finished'),title:half};}
@@ -34744,7 +34758,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // Rule 743: drives that the new server does not get need a tick of their own before the cutover.
   function rpCutLeftPairs(){
     var pl=rpLivePlan(),j=rpDetail&&rpJob(rpDetail.agent,rpDetail.id),cv=rpDetail&&rpLiveCutoverFor(rpDetail.agent,rpDetail.id);
-    if(!pl||!j||byId('rpCutRehearse').checked||(cv&&vmArr(cv.steps).some(function(s){return s.id==='shutdown'&&s.state==='done';}))){return [];}
+    if(!pl||!j||byId('rpCutRehearse').checked||(cv&&!rpTime(cv.rolledBack)&&!lcCopiedSince(rpDetail.agent,j,cv)&&vmArr(cv.steps).some(function(s){return s.id==='shutdown'&&s.state==='done';}))){return [];}
     var spec=j.spec||{},disks=spec.filesOnly?0:vmArr(spec.disks).length;
     return vmArr(pl.pairs).filter(function(p){return !p.dest&&!(p.system&&pl.systemMethod==='vhdx'&&disks)&&(disks<2||p.leftOut);}).map(function(p){return String(p.letter).replace(/:$/,'')+':';});
   }

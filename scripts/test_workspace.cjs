@@ -7673,6 +7673,10 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#rpFinishByHand').click();assert.equal(await f.page.locator('dialog[open]').filter({hasText:'by hand'}).filter({hasText:'marked cut over'}).count(),0);assert.match(await f.page.locator('#rpCutStatus').textContent(),/^Tick that D: stays on the old server/);
   f.repl.readiness={'ag1/job-files':{decision:'review',revision:'r1',checks:[{id:'left-out',title:'Drives that stay behind',status:'warn',detail:'D: is set to Not copied, so its files stay on the old server.',shares:['Finance']}]}};f.repl.serial++;
   await f.page.waitForFunction(()=>document.querySelector('#rpCutLeftBox span').textContent.endsWith(' The shared folder Finance is there too, so users cannot open it on the new server.'),null,{timeout:15000});delete f.repl.readiness;f.repl.serial++;
+  // Rule 753: after a shutdown there is nothing to ask; once that cutover was rolled back it is asked again.
+  const ended={agent:'ag1',job:'job-files',running:false,done:false,error:'x',started:new Date().toISOString(),finished:new Date(Date.now()+3600000).toISOString(),steps:[{id:'shutdown',title:'Shut down the old server',state:'done'}]};
+  f.volsync.cutover=ended;await left.waitFor({state:'hidden',timeout:15000});
+  f.volsync.cutover={...ended,rolledBack:ended.finished};await left.waitFor({timeout:15000});assert(!await left.isChecked());delete f.volsync.cutover;
   const sent=()=>f.replCalls.filter(c=>c.method==='POST'&&c.action==='volsync'&&c.body.action==='options').length;assert.equal(sent(),0);
   await left.check();await f.page.locator('#rpCutover').click();for(let n=0;n<50&&!sent();n++)await f.page.waitForTimeout(100);assert.equal(sent(),1,'the tick lets the cutover start');
   // Rule 744: a drive that only waits for room says so, and isn't called failed.
@@ -7681,6 +7685,9 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   Object.assign(f.volsync.plan.pairs[1],{dest:'D:\\',state:'waiting',full:true,note:'The files of D: take 5.2 GB on this computer.'});f.repl.serial++;
   await f.page.waitForFunction(()=>{const row=document.querySelector('[data-rp-row="ag1|job-files"]');return row&&row.textContent.includes('Waiting for room');},null,{timeout:15000});
   assert(!(await f.page.locator('#rpAgents').textContent()).includes('Drive copy failed'));
+  // Rule 759: what else is on the target isn't a copy.
+  Object.assign(f.volsync.plan.pairs[1],{startedAt:'',lastOk:'',usedBytes:384*1048576,destUsed:384*1048576});f.repl.serial++;
+  await f.page.locator('[data-rp-row="ag1|job-files"]').click();await f.page.waitForFunction(()=>{const x=document.querySelector('#rpPane [data-drive-key="file:D"]');return x&&/Nothing copied yet/.test(x.textContent)&&!/99%|of 384/.test(x.textContent);},null,{timeout:15000});
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Replicate servers: the live cutover shows a step timeline with per-drive cards, its progress in the job row, and one fix on a stopped step (rule 295)',async()=>{const f=await fixture(browser);try{
@@ -13974,6 +13981,12 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await f.page.waitForFunction(r=>{const x=[...document.querySelectorAll(r+' td')].find(t=>/change journal can.t be used/.test(t.title));return x&&/\d:\d\d/.test(x.textContent);},row,{timeout:12000});
   assert(!(await f.page.locator(row).innerText()).includes('Within seconds'));
   delete c.noJournal;f.repl.serial++;await has('Within seconds');
+  // Rule 757: quick copies that rest say when the drive is copied next, also for a job on its automatic setting.
+  delete pl.watch;Object.assign(c,{fileSystem:'NTFS',snapFiles:['a'],lastPass:iso(Date.now()-60000),lastOk:iso(Date.now()-60000),watchStatus:{mode:'deferred',pending:-1,checkedAt:iso(Date.now()-50000)}});f.repl.serial++;
+  await f.page.waitForFunction(r=>{const x=document.querySelector(r),n=x&&[...x.querySelectorAll('td')].find(t=>/could not follow every change/.test(t.title));return n&&/\d:\d\d/.test(n.textContent);},row,{timeout:12000});
+  await f.page.locator(row).click();const rest=()=>/, next copy .*\d:\d\d/.test(document.querySelector('#rpDetails').innerText);await f.page.waitForFunction(rest,null,{timeout:12000});
+  c.watchStatus.observed=5;f.repl.serial++;await f.page.waitForFunction(()=>!/next copy/.test(document.querySelector('#rpDetails').innerText),null,{timeout:12000});
+  pl.watch=true;delete c.fileSystem;delete c.snapFiles;delete c.watchStatus;f.repl.serial++;await has('Within seconds');
   // A drive whose last copy failed says when it is tried again.
   Object.assign(c,{state:'failed',error:'The network path was not found.',retryAt:iso(Date.now()+120000)});f.repl.serial++;
   await f.page.waitForFunction(r=>{const x=[...document.querySelectorAll(r+' td')].find(t=>/is tried again then/.test(t.title));return x&&/\d:\d\d/.test(x.textContent);},row,{timeout:12000});

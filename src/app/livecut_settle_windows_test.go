@@ -336,3 +336,40 @@ func TestAStoppedCutoverSetsTheNextStartBack(t *testing.T) {
 		t.Fatal(m)
 	}
 }
+
+// Rule 752 (lab, 2027-01-02): a cutover ended, the old server replicates
+// again, and the drives still counted as copied for the last time, so nothing
+// copied them any more.
+func TestDrivesAreCopiedAgainOnceTheOldServerReplicates(t *testing.T) {
+	v, _, st := settleFacts()
+	for name, c := range map[string]struct {
+		change func(v *lcView, st *replJobStatus)
+		again  bool
+	}{
+		"finished, then rolled back unseen": {func(*lcView, *replJobStatus) {}, true},
+		"stopped":                           {func(v *lcView, _ *replJobStatus) { v.Done, v.Error = false, "stopped" }, true},
+		"marked as rolled back":             {func(v *lcView, _ *replJobStatus) { v.RolledBack = v.Finished }, true},
+		"the old server is still cut over":  {func(_ *lcView, st *replJobStatus) { st.State = replStateCutDone }, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			view, status := *v, st
+			view.Finished = st.CutoverAt.Add(time.Minute)
+			c.change(&view, &status)
+			p := vsPair{Letter: "C", Dest: t.TempDir(), FileSystem: "NTFS", State: "done", FinalOK: true, LastFinal: true, LastPass: st.CutoverAt, LastOK: st.CutoverAt}
+			a := nativeTestTarget(t.TempDir(), &vsPlan{Agent: "a1", Job: "j1", Pairs: []vsPair{p}})
+			a.computerName = "NEWSRV"
+			a.repl.console = &replConsole{agents: []*replAgentRecord{{ID: "a1", key: "test"}}, newClient: func(*replAgentRecord) (replAgentAPI, error) {
+				return &settleAgent{computer: "OLDSRV", status: status}, nil
+			}}
+			a.livecut.Attach(lcFileName(a.update.appDataRoot), time.Now())
+			a.livecut.mu.Lock()
+			a.livecut.view = &view
+			a.livecut.mu.Unlock()
+			a.lcSettleRecord(context.Background(), a.vsPlanCopy())
+			q := a.vsPlanCopy().Pairs[0]
+			if got := !q.FinalOK && !q.LastFinal; got != c.again {
+				t.Fatalf("copied again: %v, %+v", got, q)
+			}
+		})
+	}
+}

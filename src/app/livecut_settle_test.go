@@ -135,3 +135,39 @@ func TestACalledOffFailoverNamesTheWayOn(t *testing.T) {
 		t.Fatalf("%+v", old)
 	}
 }
+
+// Rule 752: marks of a last copy whose cutover is over are found, those of a
+// running one, of another job or of a later last copy are not.
+func TestLastCopiesOfAnEndedCutoverAreOver(t *testing.T) {
+	at := time.Date(2026, 1, 10, 4, 45, 0, 0, time.UTC)
+	plan := func(p vsPair) *vsPlan { return &vsPlan{Job: "j1", Pairs: []vsPair{p}} }
+	final := vsPair{Letter: "C", Dest: `D:\C\`, State: "done", FinalOK: true, LastFinal: true, LastPass: at}
+	half := final
+	half.FinalOK = false
+	later := final
+	later.LastPass = at.Add(time.Hour)
+	running := final
+	running.State = "running"
+	stopped := lcView{Job: "j1", Started: at.Add(-time.Minute), Finished: at.Add(time.Minute)}
+	back := stopped
+	back.Finished, back.RolledBack = time.Time{}, at.Add(time.Minute)
+	busy := stopped
+	busy.Running = true
+	asks := stopped
+	asks.Paused = &cutPause{}
+	other := stopped
+	other.Job = "j2"
+	for name, c := range map[string]struct {
+		p    vsPair
+		v    *lcView
+		want bool
+	}{
+		"stopped": {final, &stopped, true}, "last copy not whole": {half, &stopped, true}, "rolled back": {final, &back, true},
+		"runs": {final, &busy, false}, "asks": {final, &asks, false}, "another job": {final, &other, false}, "no cutover": {final, nil, false},
+		"a later last copy": {later, &stopped, false}, "copies now": {running, &stopped, false}, "no last copy": {vsPair{Letter: "C", Dest: "x", LastPass: at}, &stopped, false},
+	} {
+		if got := lcLastCopiesOver(plan(c.p), c.v); got != c.want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}

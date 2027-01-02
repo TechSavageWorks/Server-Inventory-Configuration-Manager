@@ -36,6 +36,9 @@ type vsWatchStatus struct {
 	// next quick copies take them by name (rule 751), so they don't wait for
 	// the next regular copy.
 	Again []vsWatchAgain `json:"again,omitempty"`
+	// NamedAt is when a check last asked for the complete list of changes,
+	// because the short answer could not name one of them (rule 756).
+	NamedAt time.Time `json:"namedAt"`
 }
 
 type vsWatchAgain struct {
@@ -116,6 +119,12 @@ const (
 	// vsRetryEvery is how often a drive with a problem copies again when
 	// Full check every is longer or Off.
 	vsRetryEvery = 15 * time.Minute
+	// vsStandstillGap replaces it while no quick copies run beside the
+	// passes, because a check could not follow the journal (rule 756).
+	vsStandstillGap = 5 * time.Minute
+	// vsWatchNamedEvery is the least time between two complete lists of
+	// changes for one drive: the old server reads its whole journal for one.
+	vsWatchNamedEvery = time.Minute
 )
 
 // vsCatchUpDue says a drive needs an ordinary journal pass now, ahead of
@@ -162,6 +171,9 @@ func vsCatchUpDue(plan *vsPlan, p vsPair, now time.Time) (bool, string) {
 		// Files held open (a database) change all the time and each pass
 		// takes a shadow copy for them: never more often than before.
 		gap = vsRetryEvery
+		if w := p.WatchStatus; w != nil && w.Mode == "deferred" && w.Observed == 0 {
+			gap = vsStandstillGap
+		}
 	}
 	if since < gap {
 		return false, ""

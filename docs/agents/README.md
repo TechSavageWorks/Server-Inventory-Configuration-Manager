@@ -931,3 +931,11 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [749](rules/741-750.md#rule-749) | "Cut over" is shown only when the whole cutover is done |
 | [750](rules/741-750.md#rule-750) | A drive that stays behind takes its shares with it, named and never in the way |
 | [751](rules/751-760.md#rule-751) | A quick copy that was cut off is taken again by the next ones |
+| [752](rules/751-760.md#rule-752) | Once the old server replicates again, its drives are copied between rounds again |
+| [753](rules/751-760.md#rule-753) | A cutover that was rolled back answers no question of the next one |
+| [754](rules/751-760.md#rule-754) | One drive has one scope, however its path is written |
+| [755](rules/751-760.md#rule-755) | A copy of the Windows drive waits for a running swap check |
+| [756](rules/751-760.md#rule-756) | A quick check reads the complete list when the short one gives up |
+| [757](rules/751-760.md#rule-757) | While quick copies rest, the job says when the drive is copied next |
+| [758](rules/751-760.md#rule-758) | A first copy is counted before it starts, and the free space is checked every second |
+| [759](rules/751-760.md#rule-759) | A drive that waits for room names what it really needs |

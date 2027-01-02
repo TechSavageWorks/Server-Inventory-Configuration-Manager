@@ -90,17 +90,33 @@ func (a *application) lcCleanRolledBack(job string) string {
 	return note
 }
 
-// lcSettleRecord marks the record of a finished cutover as rolled back once
-// the old server proves it, so the page stops calling it finished. It
-// changes nothing else, and leaves a prepared computer to a person.
+// lcSettleRecord settles a cutover whose old server proves that it
+// replicates again: a finished one is marked as rolled back, so the page
+// stops calling it finished, and the drives whose copies ended with it are
+// copied between rounds again (rule 752). It leaves a prepared computer to a
+// person.
 func (a *application) lcSettleRecord(ctx context.Context, plan *vsPlan) {
 	v := a.livecut.View()
-	if plan == nil || plan.Job == "" || v == nil || v.Job != plan.Job || !v.tookOver() || a.lcPreparedFor(plan.Job) {
+	if plan == nil || plan.Job == "" || v == nil || v.Job != plan.Job || a.lcPreparedFor(plan.Job) {
 		return
 	}
-	if a.lcRollbackProof(ctx, plan.Agent, plan.Job) == "" && a.livecut.rolledBack("", plan.Job, time.Now()) {
+	took, ended := v.tookOver(), lcLastCopiesOver(plan, v)
+	if !took && !ended || a.lcRollbackProof(ctx, plan.Agent, plan.Job) != "" {
+		return
+	}
+	if took {
+		if !a.livecut.rolledBack("", plan.Job, time.Now()) {
+			return
+		}
 		a.lcTimeForget(plan.Agent, plan.Job)
 		a.vsLog("Live cutover: the old server replicates again since the cutover recorded here, so that cutover is marked as rolled back.")
+	}
+	// The question above takes a while: a cutover started since keeps its marks.
+	if running, _ := a.livecut.Running(); running || !ended {
+		return
+	}
+	if a.vsEndFinal(plan.Job) {
+		a.vsLog("Data drives: the old server replicates again after the last copy, so the drives are copied between rounds again.")
 	}
 }
 
