@@ -70,8 +70,11 @@ type vsPair struct {
 	SnapError     string         `json:"snapError,omitempty"`
 	Error         string         `json:"error,omitempty"`
 	Note          string         `json:"note,omitempty"`
-	RootACL       bool           `json:"rootAcl,omitempty"`
-	Resume        bool           `json:"resume,omitempty"`
+	// NoAnswer is since when the old server has not answered during the pass
+	// that runs now (rule 708).
+	NoAnswer time.Time `json:"noAnswer,omitempty"`
+	RootACL  bool      `json:"rootAcl,omitempty"`
+	Resume   bool      `json:"resume,omitempty"`
 	// Full says the last pass stopped, or did not start, because the drive
 	// it copies into is almost full (rule 226). It copies again on its
 	// schedule and goes on by itself once space is freed.
@@ -1098,6 +1101,8 @@ func vsJudgePass(in vsPassInput) vsPassResult {
 		res.Note = in.FullNote
 	case in.Canceled:
 		res.State, res.Error = "failed", "Stopped. Copy again: only what is missing is sent."
+	case errors.Is(in.RunErr, errVSSilent):
+		res.State, res.Error = "failed", errVSSilent.Error()+"."
 	case in.RunErr != nil && in.Code < 0:
 		res.State, res.Error = "failed", "Robocopy did not run: "+in.RunErr.Error()
 	case !vsPassOK(in.Code) && vsOnlyRootFailed(in.Judged, in.Dest, in.Summary):

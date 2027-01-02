@@ -778,6 +778,9 @@ func (a *application) vsFinalApply(ctx context.Context, reader replSnapReader, s
 		}
 		summary, text, code := vsFinalRobocopy(ctx, quick)
 		if ctx.Err() == nil && snapID != "" && vsFinalNeedsRetries(summary, code, len(vsInUsePaths(text, source))) {
+			if !vsHostAnswers(source) {
+				return errors.New("the old server does not answer") // rule 709
+			}
 			summary, text, code = vsFinalRobocopy(ctx, args)
 		}
 		if ctx.Err() != nil {
