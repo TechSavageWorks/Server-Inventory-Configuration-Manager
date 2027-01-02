@@ -32,6 +32,10 @@ type vsJournalRequest struct {
 	// Grow raises the journal's size limit to this many bytes first (rule
 	// 425), also only for a person's press (rule 436 is the agent's own); older agents ignore it.
 	Grow int64 `json:",omitempty"`
+	// Measure counts what the drive's files take when they are copied one by
+	// one (rule 737); System leaves out what a Windows drive's copy does.
+	Measure bool `json:",omitempty"`
+	System  bool `json:",omitempty"`
 }
 
 func init() {
@@ -39,6 +43,11 @@ func init() {
 		var req vsJournalRequest
 		if r.Method != "POST" || json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&req) != nil || !replSnapDrive.MatchString(req.Drive) {
 			vmReceiverError(w, 400, "invalid drive")
+			return
+		}
+		if req.Measure {
+			got := vsMeasures.Ask(`\\?\`+strings.ToUpper(req.Drive)+`:`, req.System, time.Now())
+			vmReceiverJSON(w, vsJournalReply{Measured: &got})
 			return
 		}
 		if req.TurnOn {
