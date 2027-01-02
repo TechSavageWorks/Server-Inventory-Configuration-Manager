@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html data-demo-version="3.6.187" lang="en">
+<html data-demo-version="3.6.188" lang="en">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
@@ -8142,7 +8142,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       <span class="upd-tile" id="updateTile" aria-hidden="true"></span>
       <div class="update-copy">
         <div class="update-line"><span class="update-title" id="updateTitle">Update status</span><span class="upd-tags" id="updateTags"></span></div>
-        <div class="update-status" id="updateStatus">Installed v3.6.187. Update checks begin after startup.</div>
+        <div class="update-status" id="updateStatus">Installed v3.6.188. Update checks begin after startup.</div>
       </div>
       <div class="update-actions">
         <button class="primary-button upd-icon-btn hidden" id="updateDownloadButton" type="button">Download update</button>
@@ -10366,7 +10366,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
             <div id="rmSection"><div class="rp-subhead">Failover monitoring</div>
             <div class="rm-box" id="rmBox"><p class="vm-note" id="rmSummary" data-rm-summary></p></div>
             <div class="migrate-row dp-actions"><button class="secondary-button" id="rmOpen" type="button" aria-haspopup="dialog">Failover monitoring…</button><button class="secondary-button" id="rmFailNow" type="button" aria-haspopup="dialog">Fail over now…</button><button class="secondary-button hidden" id="rmWatchAgain" type="button">Watch again</button></div></div>
-            <div class="migrate-row dp-actions"><button class="primary-button" id="rpCutOpen" data-dp-order="10" type="button" aria-haspopup="dialog">Cut over…</button><button class="secondary-button" id="rpUnschedule" type="button">Cancel scheduled cutover</button><button class="secondary-button hidden" id="rpcoChecklist" data-dp-order="11" type="button" aria-haspopup="dialog">Post-cutover checklist&hellip;</button><button class="secondary-button" id="rpReverse" type="button" aria-haspopup="dialog">Protect in reverse&hellip;</button><button class="secondary-button" id="rpDelete" type="button">Delete job</button></div>
+            <div class="migrate-row dp-actions"><button class="primary-button" id="rpCutOpen" data-dp-order="10" type="button" aria-haspopup="dialog">Cut over…</button><button class="primary-button hidden" id="rpGoOn" data-dp-order="10" type="button" title="Goes on copying from the old server, and removes what the failover prepared.">Start drive copies</button><button class="secondary-button" id="rpUnschedule" type="button">Cancel scheduled cutover</button><button class="secondary-button hidden" id="rpcoChecklist" data-dp-order="11" type="button" aria-haspopup="dialog">Post-cutover checklist&hellip;</button><button class="secondary-button" id="rpReverse" type="button" aria-haspopup="dialog">Protect in reverse&hellip;</button><button class="secondary-button" id="rpDelete" type="button">Delete job</button></div>
             <div class="migrate-inline-status" id="rpDetailsStatus" role="status" aria-live="polite"></div>
             <div class="migrate-inline-status" id="rpPlanReadStatus" role="status" aria-live="polite"></div>
           </section></div>
@@ -10697,7 +10697,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     </section>
 
 
-    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-item sd-status-count" id="sdStatusCount"></span><span class="status-versions">Interface <strong>v3.6.187</strong> · Collector <strong>v3.6.187</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
+    <div class="footer status-bar" role="contentinfo"><span class="brand status-brand"><span class="brand-mark" aria-hidden="true"><img src="app-icon.svg" alt="" width="16" height="16"></span><span class="brand-title">Server Inventory and Migration Manager</span></span><span class="status-item" id="statusConnection" title="This window is connected to the application running on this computer. If the application closes, this turns red."><span class="badge-dot"></span>Connected</span><span class="status-item" id="elevationBadge" title="Whether the application runs with administrator rights on this computer">Checking access</span><button class="link-button admin-restart-link hidden" id="elevateButton" type="button" data-elevate title="Opens the application again with administrator rights. Windows asks you to allow it first.">Restart as administrator</button><span class="status-item sd-status-count" id="sdStatusCount"></span><span class="status-versions">Interface <strong>v3.6.188</strong> · Collector <strong>v3.6.188</strong></span><span class="status-note">Everything stays on this computer; no server inventory is uploaded.</span><span class="status-end"><button class="theme-pick" id="statusTheme" type="button" aria-pressed="false" title="Switch to dark mode" aria-label="Dark mode"></button><button class="cn-reopen hidden" id="cnReopen" type="button" title="Show the console window again. Open consoles keep running while it is hidden.">Consoles</button><button class="link-button shortcuts-link" id="shortcutsButton" type="button" aria-haspopup="dialog">Keyboard shortcuts</button></span></div>
   </div>
 </div>
 <dialog class="cmd-dialog" id="cmdDialog" aria-labelledby="cmdDialogTitle">
@@ -11710,7 +11710,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
             <section class="upd-notes hidden" id="updPageNotes" aria-label="Release notes"></section>
             <div class="upd-card-actions"><button class="primary-button upd-icon-btn hidden" id="updPageDownload" type="button">Download update</button><button class="primary-button upd-icon-btn hidden" id="updPageInstall" type="button">Review and restart</button><button class="secondary-button hidden" id="updPageLater" type="button" title="Hides the update bar for this version until this time tomorrow. It stays here.">Not now</button><button class="secondary-button upd-icon-btn" id="updPageCheck" type="button">Check for updates</button><button class="link-button upd-quiet" id="updPageReleases" type="button">Release notes</button></div>
           </div>
-          <div class="upd-facts"><span>Installed version <strong id="updInstalled">3.6.187</strong></span><span id="updChannel">Update channel: Stable</span></div>
+          <div class="upd-facts"><span>Installed version <strong id="updInstalled">3.6.188</strong></span><span id="updChannel">Update channel: Stable</span></div>
           <p class="helper">Every download is checked against the SHA-256 the release publishes and against this app's own identity before anything is installed. Only the program file is replaced; your settings, jobs and saved sign-ins stay. The current version is kept as a rollback copy, and a failed install puts it back and says why.</p>
         </div>
       </section>
@@ -11721,8 +11721,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   <div class="shortcuts-head"><h2 id="aboutTitle">About and updates</h2><button class="secondary-button" id="aboutClose" type="button">Close</button></div>
   <div class="about-body">
     <div class="about-name">Server Inventory and Migration Manager</div>
-    <div class="about-versions">Interface v3.6.187 · Collector v3.6.187</div>
-    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.6.187.</div></div>
+    <div class="about-versions">Interface v3.6.188 · Collector v3.6.188</div>
+    <div class="about-update" id="aboutUpdate" role="status" aria-live="polite"><div class="update-title" id="aboutUpdateTitle">Update status</div><div class="update-status" id="aboutUpdateStatus">Installed v3.6.188.</div></div>
     <div class="about-actions"><button class="secondary-button" id="updateCheckButton" type="button">Check for updates</button><button class="primary-button hidden" id="aboutShowUpdate" type="button">Show update</button></div>
     <div class="helper" id="aboutChannel">Update channel: Stable. Change it in Help, Settings.</div>
     <div class="helper">Updates are checked automatically while the application is open (Help, Settings, Updates turns that off). Nothing is downloaded or installed until you choose to.</div>
@@ -29692,12 +29692,13 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     byId('rmKindText').textContent=bg.owned?(bg.reason||'The Target Service owns these checks.'):v.kindWhy||'';vmSetStatus('rmFormStatus','',false);rmSync();actShow(byId('rmForm'),true);
   }
   function rmPost(body,done){request('POST','/api/repl/monitor',body,function(err,data){if(err){done(err);return;}if(rpState&&data&&data.monitor){rpState.monitors=rpState.monitors||{};rpState.monitors[body.agent+'|'+body.job]=data.monitor;}done(null);renderRp();});}
+  var RM_FAILING='Failing over. Each step shows here.';
   function rmFailAsk(agent,jobId){
     var j=rpJob(agent,jobId),v=rmViewOf(agent,jobId)||{};if(!j||!v.canFailNow){return;}
     var where=v.kind==='hyperv'?'A VM is made from the newest whole copy on this Hyper-V host and started.':'This computer is prepared to start as the old server from its copy'+((v.settings&&v.settings.restart)?' and restarts into it.':'; restart it afterwards.');
     var key=v.background&&v.background.expected||'';
     cfmAsk({force:true,title:'Is the original server isolated?',text:['Check the original server independently. It must be powered off or unable to accept writes. A failed heartbeat or a responding witness cannot confirm that.','If both servers accept changes, their data can diverge.'],button:'I confirmed it cannot accept writes'},function(){
-      openMigrateDialog({title:'Fail over '+j.spec.name,paragraphs:[v.summary||'',v.kindWhy||'',where,'Keep the original isolated until you have checked both roles.'],understand:'I confirm the original cannot accept writes',path:'/api/repl/monitor',field:'confirm',body:{action:'failover',agent:agent,job:jobId,isolated:true,confirmation:v.confirmation,expected:key},expected:j.spec.name,label:'Type the job name',button:'Fail over now',after:function(){vmSetStatus('rpDetailsStatus','Failing over. Each step shows here.',false);rpRefresh();}});
+      openMigrateDialog({title:'Fail over '+j.spec.name,paragraphs:[v.summary||'',v.kindWhy||'',where,'Keep the original isolated until you have checked both roles.'],understand:'I confirm the original cannot accept writes',path:'/api/repl/monitor',field:'confirm',body:{action:'failover',agent:agent,job:jobId,isolated:true,confirmation:v.confirmation,expected:key},expected:j.spec.name,label:'Type the job name',button:'Fail over now',after:function(){vmSetStatus('rpDetailsStatus',RM_FAILING,false);rpRefresh();}});
     });
   }
   byId('rmOpen').addEventListener('click',rmOpenForm);
@@ -29933,8 +29934,12 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var asked=rpCutAsked(j);
     rpCutSaidSync(cutDone,busy||asked||!!(lvMine&&lvCv.running));rpSoonSync(st);
     byId('rpCutover').disabled=rpBusy||rpCutAsking||!j||cutDone||busy||asked||!canCut||!typed;offWhy(byId('rpCutover'),(rpBusy||rpCutAsking)&&byId('rpCutForm').open?'Waiting for the servers to answer. What happens now is said beside the buttons.':'');byId('rpSchedule').disabled=byId('rpCutover').disabled||!byId('rpCutoverAt').value;
+    // Rule 717: after a failover that was called off, the next step is to go on copying.
+    var calledOff=!!j&&rpCalledOff(rpDetail.agent,rpDetail.id),goOn=calledOff&&!!rpCopiesEnded(rpDetail.agent,j)&&!rpCopiesOldTarget(rpDetail.agent,j);
+    byId('rpGoOn').classList.toggle('hidden',!goOn);byId('rpGoOn').disabled=rpBusy||!goOn;
+    if(calledOff&&byId('rpDetailsStatus').textContent===RM_FAILING){vmSetStatus('rpDetailsStatus','',false);}
     byId('rpCutOpen').className=(lvMine&&!lvCv.done&&!lvCv.running&&done&&rpTime(lvCv.startedAgain)?'secondary-button':'primary-button')+(byId('rpCutOpen').classList.contains('hidden')?' hidden':'');
-    byId('rpCutOpen').disabled=rpBusy||!j||cutDone||busy||asked||!canCut||!!(lvMine&&lvCv.running);byId('rpCutOpen').classList.toggle('hidden',!j||cutDone||busy||asked||!canCut||!!(lvMine&&(lvCv.running||rpTime(lvCv.startedAgain)&&rpCalledOff(rpDetail.agent,rpDetail.id))));byId('rpCutOpen').textContent=(lvMine&&lvCv.error&&!lvCv.running&&!lvCv.done)?(done&&rpTime(lvCv.startedAgain)?'Continue and lose changes…':'Continue the cutover…'):(resume?'Finish the cutover…':'Cut over…');byId('rpCutOpen').title=!j?'':(cutDone?'This job is cut over.':(busy?'This job is cutting over now.':(!canCut?(rdy&&rdy.decision==='blocked'?'Cutover is off: '+rdyBlockText(rdy):(fs?'Cutover is off until every drive finishes a clean copy.':'Cutover is off until the first round has finished.')):'')));
+    byId('rpCutOpen').disabled=rpBusy||!j||cutDone||busy||asked||!canCut||!!(lvMine&&lvCv.running);byId('rpCutOpen').classList.toggle('hidden',!j||cutDone||busy||asked||!canCut||!!(lvMine&&lvCv.running)||calledOff);byId('rpCutOpen').textContent=(lvMine&&lvCv.error&&!lvCv.running&&!lvCv.done)?(done&&rpTime(lvCv.startedAgain)?'Continue and lose changes…':'Continue the cutover…'):(resume?'Finish the cutover…':'Cut over…');byId('rpCutOpen').title=!j?'':(cutDone?'This job is cut over.':(busy?'This job is cutting over now.':(!canCut?(rdy&&rdy.decision==='blocked'?'Cutover is off: '+rdyBlockText(rdy):(fs?'Cutover is off until every drive finishes a clean copy.':'Cutover is off until the first round has finished.')):'')));
     // The window closes by itself only when its cutover runs or there is
     // nothing left to cut over. A check that fails meanwhile is said in it.
     // A question about an old server that is off ends when it answers again:
@@ -34715,6 +34720,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var form=byId('rpCutForm'),title=byId('rpCutTitle');c.focus({preventScroll:true});[form].concat(Array.prototype.slice.call(form.querySelectorAll('.about-body'))).forEach(function(n){n.scrollTop=0;});
     if(!form.classList.contains('carries')&&c.getBoundingClientRect().bottom>Math.min(window.innerHeight,form.getBoundingClientRect().bottom)){title.tabIndex=-1;title.focus({preventScroll:true});}}
   byId('rpCutOpen').addEventListener('click',rpCutOpenForm);
+  byId('rpGoOn').addEventListener('click',function(){if(rpDetail){rpStartCopies(rpDetail.agent,rpDetail.id,this);}});
   // DNS at cutover and failover for agent jobs (rule 223): settings,
   // the change list read from the DNS server, its approval by hash, making
   // the changes and putting the old records back, in one window.
