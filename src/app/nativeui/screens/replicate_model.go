@@ -184,6 +184,8 @@ type RpJob struct {
 	// awayText says so in words (rpAwayText), whatever the job's state is.
 	away     bool
 	awayText string
+	// offline: its agent was asked and does not answer, whatever the job does.
+	offline bool
 	// calledOff: its failover ended as the old server came back (rule 710).
 	calledOff bool
 	// cutRuns: a cutover runs, which resumes a paused job itself, so nothing
@@ -805,8 +807,28 @@ func rpProgressOf(j RpJob, meter *RateMeter, now time.Time) rpProgress {
 	case st.Rounds > 0:
 		pct = 100
 	}
+	// What the agent itself measures in the disk it copies now goes first, as
+	// on the disk's card: two meters would say two different times left.
+	var own *DiskMeter
+	ownName := ""
+	if running {
+		for _, d := range st.Disks {
+			if d.Transfer != nil && d.Error == "" && !d.Transfer.Complete {
+				own, ownName = diskMeter(d, st.JobStatus, j.offline, now), "Disk "+d.Source
+				break
+			}
+		}
+	}
+	if own != nil && own.Pct >= 0 {
+		pct = own.Pct
+	}
 	speed, left := "measuring speed", ""
-	if meter != nil {
+	if own != nil {
+		left = own.Eta
+		if own.Rate != "" {
+			speed = own.Rate
+		}
+	} else if meter != nil {
 		if byData {
 			speed, left = meter.Measure(j.Spec.ID, wd, wd, wt, now)
 		} else {
@@ -876,7 +898,26 @@ func rpProgressOf(j RpJob, meter *RateMeter, now time.Time) rpProgress {
 	default:
 		p.Line = "Waiting for the first round."
 	}
+	if own != nil {
+		bits := []string{ownName, own.Phase}
+		if own.Pct >= 0 {
+			bits = append(bits, strconv.Itoa(own.Pct)+"%")
+		}
+		bits = append(bits, own.Left+" "+strings.ToLower(own.LeftLabel))
+		if own.Rate != "" {
+			bits = append(bits, own.Rate+" read")
+		}
+		if own.Wire != "" {
+			bits = append(bits, own.Wire+" sent")
+		}
+		if own.Eta != "" {
+			bits = append(bits, own.Eta+" left")
+		}
+		p.Line = strings.Join(bits, " · ")
+	}
 	switch {
+	case own != nil:
+		p.Word = ownName + " · " + own.Phase
 	case running && first:
 		p.Word = "Initial copy"
 	case running:
@@ -909,13 +950,15 @@ func rpProgressOf(j RpJob, meter *RateMeter, now time.Time) rpProgress {
 		p.Word = "Waiting for the first round"
 	}
 	if running {
-		p.Keep = append(p.Keep, strconv.Itoa(pct)+"%")
-		if byData {
+		if own == nil || own.Pct >= 0 {
+			p.Keep = append(p.Keep, strconv.Itoa(pct)+"%")
+		}
+		if byData && own == nil {
 			p.Keep = append(p.Keep, BytesShort(wd)+" of "+BytesShort(wt))
 		}
 		if speed != "measuring speed" && speed != "" {
 			p.Keep = append(p.Keep, speed)
-		} else if j.flow != nil && j.flow.bps >= 1024 {
+		} else if own == nil && j.flow != nil && j.flow.bps >= 1024 {
 			p.Keep = append(p.Keep, BytesShort(j.flow.bps)+"/s at the receiver")
 		}
 		if left != "" {
