@@ -905,3 +905,5 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [723](rules/721-730.md#rule-723) | Small truths: a missing name, a taken name, a stale error |
 | [724](rules/721-730.md#rule-724) | A new server that is starting is waited for, and an error nobody asked for does not stay |
 | [725](rules/721-730.md#rule-725) | What changes until the old server goes off is copied or named |
+| [726](rules/721-730.md#rule-726) | The last copy is final only once the old server was asked to shut down |
+| [727](rules/721-730.md#rule-727) | The same computer goes on with its cutover under a new key |

@@ -81,6 +81,9 @@ type lcView struct {
 	// CameBack is when the old server was found running again during this
 	// cutover (rule 441): it may have been written to since its last copy.
 	CameBack time.Time `json:"cameBack,omitempty"`
+	// AskedOff is when the old server was first asked to shut down: from
+	// then on a stopped cutover carries its last copy on (rule 726).
+	AskedOff time.Time `json:"askedOff,omitempty"`
 	// StartedAgain is when that was certain (rule 672): its Windows started
 	// after it had been asked to shut down, so it wrote after its last copy.
 	// Kept while the cutover is continued.
@@ -563,7 +566,9 @@ func lcCarried(prev *lcView, agent, job string) map[string]bool {
 	}
 	asked := false
 	for _, s := range prev.Steps {
-		if s.ID == "shutdown" && (s.State == "done" || s.State == "failed") {
+		// A stop pressed before the shutdown ends that step as failed
+		// without having begun it: the old server was never asked.
+		if s.ID == "shutdown" && (s.State == "done" || s.State == "failed" && (!prev.AskedOff.IsZero() || !s.StartedAt.IsZero())) {
 			asked = true
 		}
 		// Rule 305: a shutdown that waits for a person was asked.
@@ -828,11 +833,14 @@ func (r *lcRunner) Begin(agent, job string, plan *vsPlan, now time.Time) error {
 	r.carried, r.behind = carried, nil
 	r.cutConfirmed = time.Time{}
 	spent, runs := lcEarlier(r.view, agent, job)
-	var startedAgain time.Time
+	var startedAgain, askedOff time.Time
 	if len(carried) != 0 && r.view != nil {
-		startedAgain = r.view.StartedAgain
+		startedAgain, askedOff = r.view.StartedAgain, r.view.AskedOff
+		if askedOff.IsZero() {
+			askedOff = now.UTC() // the record of an older version
+		}
 	}
-	r.view = &lcView{Agent: agent, Job: job, Running: true, Steps: lcSteps(plan), Started: now, StartedAgain: startedAgain, Overrides: overrides, FinalVerify: verify, EarlierSeconds: spent, EarlierRuns: runs, DownSince: lcDownCarried(r.view, agent, job)}
+	r.view = &lcView{Agent: agent, Job: job, Running: true, Steps: lcSteps(plan), Started: now, StartedAgain: startedAgain, AskedOff: askedOff, Overrides: overrides, FinalVerify: verify, EarlierSeconds: spent, EarlierRuns: runs, DownSince: lcDownCarried(r.view, agent, job)}
 	for i := range r.view.Steps {
 		if r.view.Steps[i].ID == "drives" {
 			r.view.Steps[i].Marks, r.view.Steps[i].Checks = marks, checks
@@ -1035,6 +1043,13 @@ func (r *lcRunner) Run(ops lcOps, log func(string), now func() time.Time) {
 		if behind[step.ID] {
 			continue
 		}
+		// Before a stop is looked at: one pressed now must not take away what
+		// an earlier run finished (rule 726).
+		if carried[step.ID] && step.ID != "dns" && step.ID != "prepare" && step.ID != "restart" {
+			r.set(step.ID, "done", "Already done.")
+			log(step.Title + ": already done in an earlier run of this cutover.")
+			continue
+		}
 		if stopped(step) {
 			return
 		}
@@ -1079,7 +1094,7 @@ func (r *lcRunner) Run(ops lcOps, log func(string), now func() time.Time) {
 				}
 			}
 		}
-		if carried[step.ID] && step.ID != "dns" && step.ID != "prepare" {
+		if carried["restart"] && step.ID == "restart" {
 			r.set(step.ID, "done", "Already done.")
 			log(step.Title + ": already done in an earlier run of this cutover.")
 			continue
