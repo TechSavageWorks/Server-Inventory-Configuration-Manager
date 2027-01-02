@@ -124,6 +124,7 @@ func (o *lcWindowsOps) lastLook() ([]lcLook, error) {
 		if len(k.Left) > 0 {
 			o.a.vsLog("Data drives: %s changed after its last copy and not copied (%s): %s", L, vmNonEmpty(k.LeftWhy, "in use"), strings.Join(k.Left, ", "))
 			o.warn("Not copied, because it changed on the old server after its last copy: " + lcLookNames(k.Pair.Letter, k.Left) + ". The old server still has it.")
+			o.a.livecut.warnFiles("shutdown", lcLookPaths(k.Pair.Letter, k.Left))
 		}
 	}
 	o.a.vsLog("Data drives: the look before the shutdown took %.1f seconds.", time.Since(started).Seconds())
@@ -289,6 +290,7 @@ func (o *lcWindowsOps) watchWhileItStops(looks []lcLook) func() {
 			}
 			if len(named) > 0 {
 				o.warn("Changed on the old server while it shut down, so not copied: " + lcLookNames(k.Pair.Letter, named) + ". The old server still has it.")
+				o.a.livecut.warnFiles("shutdown", lcLookPaths(k.Pair.Letter, named))
 			}
 		}
 	}

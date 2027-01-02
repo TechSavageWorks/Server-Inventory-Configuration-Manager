@@ -2016,8 +2016,11 @@ func (a *application) handleVolSync(response http.ResponseWriter, request *http.
 				return
 			}
 		}
+		if input.Dest == "" {
+			pair.LeftOut = true // also one that never had a volume
+		}
 		if !strings.EqualFold(pair.Dest, input.Dest) {
-			vsResetPairProgress(pair, input.Dest)
+			vsChooseDest(plan, pair, input.Dest)
 			for _, d := range dests {
 				if input.Dest != "" && strings.EqualFold(d.Path, input.Dest) && d.HasFiles {
 					pair.Restored = true

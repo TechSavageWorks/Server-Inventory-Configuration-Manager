@@ -130,6 +130,41 @@ func lcLookNames(letter string, rels []string) string {
 	return strings.Join(out, ", ")
 }
 
+// lcLookPaths are the full paths of a drive's files.
+func lcLookPaths(letter string, rels []string) []string {
+	out := make([]string, len(rels))
+	for i, rel := range rels {
+		out[i] = strings.ToUpper(letter) + `:\` + rel
+	}
+	return out
+}
+
+// lcLeftFiles adds files to a list in the order of rule 740: data drives
+// before C:, logs and temporary files last. It keeps replLateMax names.
+func lcLeftFiles(have, more []string) []string {
+	out := append([]string(nil), have...)
+	for _, f := range more {
+		if !containsFold(out, f) {
+			out = append(out, f)
+		}
+	}
+	rank := func(f string) int {
+		n := 0
+		if replLateMinor(f) {
+			n = 2
+		}
+		if strings.HasPrefix(strings.ToUpper(f), "C:") {
+			n++
+		}
+		return n
+	}
+	sort.SliceStable(out, func(i, j int) bool { return rank(out[i]) < rank(out[j]) })
+	if len(out) > replLateMax {
+		out = out[:replLateMax:replLateMax]
+	}
+	return out
+}
+
 func lcLookDrives(letters []string) string {
 	out := make([]string, len(letters))
 	for i, l := range letters {
