@@ -31032,7 +31032,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function rpSoonSync(st){
     if(!/starts within a few seconds/.test(byId('rpDetailsStatus').textContent)){rpSoonAt=0;return;}
     rpSoonAt=rpSoonAt||Date.now();
-    if(st.state==='syncing'||Date.now()-rpSoonAt>60000){vmSetStatus('rpDetailsStatus','',false);rpSoonAt=0;}
+    if(st.state==='syncing'||st.state==='held'||Date.now()-rpSoonAt>60000){vmSetStatus('rpDetailsStatus','',false);rpSoonAt=0;}
   }
   var rpCutSaid=null;
   function rpCutSaidSync(done,runs){

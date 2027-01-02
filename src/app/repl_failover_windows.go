@@ -305,6 +305,8 @@ func (a *application) replStartFromCopiesLocked(r replFailoverRequest, list []re
 	a.vmwareLog("%s was created (ID %s).", plan.Name, id)
 	if r.Mode == "production" {
 		a.recordCopiesCutover(record, chosen[0].Job)
+	} else {
+		a.tellJobsOfTest(record.Copies)
 	}
 	return record, http.StatusOK, nil
 }
@@ -342,6 +344,7 @@ func (a *application) replEndFailoverLocked(list []replFailover, index int, stor
 	}
 	if f.Mode == "test" {
 		a.vrTrackTest(f.Verification, "removed")
+		a.tellJobsOfTest(f.Copies)
 	}
 	return http.StatusOK, nil
 }
