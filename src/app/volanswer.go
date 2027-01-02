@@ -135,6 +135,24 @@ func vsShareHost(source string) string {
 	return strings.SplitN(source[2:], `\`, 2)[0]
 }
 
+// vsGoneLimit is how long a share whose server is silent gets to answer.
+// Windows itself tries for a minute and a half (fault 411).
+const vsGoneLimit = 10 * time.Second
+
+// vsWithin runs read and takes an answer that comes too late as none.
+func vsWithin(limit time.Duration, read func() error) (err error, answered bool) {
+	done := make(chan error, 1)
+	go func() { done <- read() }()
+	timer := time.NewTimer(limit)
+	defer timer.Stop()
+	select {
+	case err = <-done:
+		return err, true
+	case <-timer.C:
+		return nil, false
+	}
+}
+
 // vsAwait asks until the server answers or the wait is over.
 func vsAwait(wait, every time.Duration, now func() time.Time, pause func(time.Duration) bool, answers func() bool) bool {
 	end := now().Add(wait)
