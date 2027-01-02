@@ -53,6 +53,22 @@ func vsInspectSystemStage(ctx context.Context, plan *vsPlan, system string, f *v
 	return ctx.Err()
 }
 
+// vsForgetRemovedStage drops what is known of a staged copy whose folder was
+// removed (rule 738). Only a person's choice of files comes here: a refresh
+// must not take a folder on a drive that is away for a removed one.
+func vsForgetRemovedStage(p *vsPair, system string) bool {
+	if len(p.Letter) != 1 || p.StageID == "" && p.Journal.Scope == "" {
+		return false
+	}
+	path := vsStagePath(system, p.Letter)
+	if id, err := vsStageIdentity(path); err != nil || id != "" || p.Dest != "" && !strings.EqualFold(p.Dest, path) {
+		return false
+	}
+	vsResetPairProgress(p, "")
+	p.Base = 0
+	return true
+}
+
 // A re-pair can change the agent ID. A saved NTFS checkpoint identifies
 // both the job and the directory even when an older plan cleared Dest.
 func vsStageMatches(plan *vsPlan, p *vsPair, path, id string) bool {

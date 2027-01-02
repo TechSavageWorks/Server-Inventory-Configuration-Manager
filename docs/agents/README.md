@@ -915,3 +915,6 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [733](rules/731-740.md#rule-733) | A pass that an agent update ended is repeated at once |
 | [734](rules/731-740.md#rule-734) | A server that shuts itself down sends its last round again first |
 | [735](rules/731-740.md#rule-735) | The new server repeats the disks' last round and names what came late |
+| [736](rules/731-740.md#rule-736) | The cutover estimate counts a Windows disk once |
+| [737](rules/731-740.md#rule-737) | The old server counts what its files take, and a copy that can't fit stops early |
+| [738](rules/731-740.md#rule-738) | A staged copy that was removed by hand starts again when files are chosen |

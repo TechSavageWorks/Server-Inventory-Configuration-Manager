@@ -568,6 +568,7 @@ func ceEstimatePhase1(m mhMigration, ctx ceContext, opts ceOptions, topology str
 	if strings.HasPrefix(topology, "vmplan-") {
 		drives = ceCurrentDisks(drives, m.Syncs)
 	}
+	drives = ceWithoutDiskTwins(drives, ctx, vsPairByKey)
 	if len(drives) == 0 && ctx.VolSync != nil {
 		for _, p := range ctx.VolSync.Pairs {
 			k := mhNormDriveKey(p.Letter)
@@ -1950,4 +1951,25 @@ func ceShortDur(sec int64) string {
 	default:
 		return fmt.Sprintf("%.1f days", float64(sec)/86400)
 	}
+}
+
+// ceWithoutDiskTwins leaves out the Windows drive of a job that sends Windows
+// as a whole disk (rule 736): the disk is in the list, so the drive would be
+// counted and timed a second time.
+func ceWithoutDiskTwins(drives []mhDriveSummary, ctx ceContext, pairs map[string]vsPair) []mhDriveSummary {
+	if ctx.VolSync == nil || !strings.EqualFold(ctx.VolSync.SystemMethod, "vhdx") {
+		return drives
+	}
+	disks := false
+	for _, d := range drives {
+		disks = disks || strings.EqualFold(d.Kind, "disk")
+	}
+	var kept []mhDriveSummary
+	for _, d := range drives {
+		if disks && !strings.EqualFold(d.Kind, "disk") && pairs[mhNormDriveKey(d.Key)].System {
+			continue
+		}
+		kept = append(kept, d)
+	}
+	return kept
 }

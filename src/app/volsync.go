@@ -53,12 +53,16 @@ type vsPair struct {
 	FinalAt     time.Time `json:"finalAt,omitempty"`
 	FinalOK     bool      `json:"finalOk,omitempty"`
 	// FinalBegan is when that last copy started (rule 438).
-	FinalBegan    time.Time      `json:"finalBegan,omitempty"`
-	Files         int64          `json:"files"`
-	Dirs          int64          `json:"dirs,omitempty"` // last pass's folder count, for the permission check's estimate (rule 300)
-	Copied        int64          `json:"copied"`
-	Bytes         int64          `json:"bytes"`
-	SourceBytes   int64          `json:"sourceBytes,omitempty"`
+	FinalBegan  time.Time `json:"finalBegan,omitempty"`
+	Files       int64     `json:"files"`
+	Dirs        int64     `json:"dirs,omitempty"` // last pass's folder count, for the permission check's estimate (rule 300)
+	Copied      int64     `json:"copied"`
+	Bytes       int64     `json:"bytes"`
+	SourceBytes int64     `json:"sourceBytes,omitempty"`
+	// Measured is what the old server's agent counted for the first copy, and
+	// MeasuredAt when (rule 737). A whole pass's own listing is SourceBytes.
+	Measured      int64          `json:"measured,omitempty"`
+	MeasuredAt    time.Time      `json:"measuredAt,omitempty"`
 	SyncedFiles   int64          `json:"syncedFiles,omitempty"`
 	SyncedBytes   int64          `json:"syncedBytes,omitempty"`
 	SkippedFiles  int64          `json:"skippedFiles,omitempty"`
@@ -1265,6 +1269,7 @@ func vsResetPairProgress(q *vsPair, dest string) {
 	q.PassBytes = nil
 	q.Files, q.Copied, q.Bytes = 0, 0, 0
 	q.SourceBytes, q.SyncedFiles, q.SyncedBytes, q.SkippedFiles, q.SkippedBytes, q.SnapBytes = 0, 0, 0, 0, 0, 0
+	q.Measured, q.MeasuredAt = 0, time.Time{}
 	q.Failed, q.FailedFiles, q.FailedDetails, q.SnapError = 0, nil, nil, ""
 	q.SnapMissed, q.SnapMissDown, q.SnapMissAgent, q.SnapFiles, q.SnapNow = false, false, "", nil, nil
 	q.Restored, q.Compare = false, nil

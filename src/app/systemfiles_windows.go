@@ -74,6 +74,9 @@ func (a *application) vsApplySystemMethod(ctx context.Context, plan *vsPlan, wan
 	}
 	f := vsLocalSystemFacts(p, system)
 	f.Reclaim = a.vsReclaimable(system, plan.Job)
+	if want != "" && vsForgetRemovedStage(p, system) {
+		a.vsLog("Data drives: the staging folder of %s is gone, so its copy starts again.", p.Letter+":")
+	}
 	if err := vsInspectSystemStage(ctx, plan, system, &f); err != nil {
 		return &userMsg{Say: "Could not check the existing Windows file copy.", Do: "Check the staging folder and try again.", Details: err.Error()}
 	}
@@ -81,8 +84,12 @@ func (a *application) vsApplySystemMethod(ctx context.Context, plan *vsPlan, wan
 }
 
 func vsLocalSystemFacts(p *vsPair, system string) vsSystemFacts {
+	listed := p.SourceBytes
+	if listed == 0 {
+		listed = p.Measured
+	}
 	return vsSystemFacts{
-		Used: p.UsedBytes, Shadow: p.ShadowStorageBytes, Listed: p.SourceBytes,
+		Used: p.UsedBytes, Shadow: p.ShadowStorageBytes, Listed: listed,
 		FromVHD: sfNativeVHDBoot(), BitLocker: sfBitLocker(system), WinRE: sfHasWinRE(),
 	}
 }
