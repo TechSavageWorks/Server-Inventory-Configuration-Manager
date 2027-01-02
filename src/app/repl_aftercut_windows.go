@@ -114,7 +114,7 @@ func (a *application) handleReplAfterCut(response http.ResponseWriter, request *
 		checks = append(checks, acLateRows(late)...)
 	} else {
 		for i := range checks {
-			if checks[i].ID == "left-behind" {
+			if checks[i].ID == "left-behind" && len(checks[i].List) == 0 {
 				checks[i].List = replLateList(late)
 			}
 		}
