@@ -34,7 +34,7 @@ func TestColumnsNarrowToFit(t *testing.T) {
 		t.Fatalf("at 300: hmax %v, first %v", l.hmax(), w)
 	}
 	u.Resize(Size{900, 200})
-	if r := l.colRects(); r[0].W != 200 || r[2].W != 500 {
+	if r := l.colRects(); r[0].W != 300 || r[2].W != 300 {
 		t.Fatalf("at 900: %v", r)
 	}
 }

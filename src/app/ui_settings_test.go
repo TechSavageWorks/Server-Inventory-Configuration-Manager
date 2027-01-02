@@ -114,3 +114,19 @@ func TestMotionVerdictLeavesAnimationsOffOnSlowerComputers(t *testing.T) {
 		}
 	}
 }
+
+// The interface choice of a native build is kept, and anything else refused.
+func TestUISettingsKeepTheWindowChoice(t *testing.T) {
+	dir := t.TempDir()
+	s := defaultUISettings()
+	s.Window = " Browser "
+	if err := saveUISettings(dir, s); err != nil {
+		t.Fatal(err)
+	}
+	if got := loadUISettings(dir).Window; got != windowBrowser {
+		t.Fatalf("window %q", got)
+	}
+	if err := validateUISettings(&uiSettings{Window: "edge"}); err == nil {
+		t.Fatal("an unknown interface was accepted")
+	}
+}

@@ -33,13 +33,13 @@ func (w *Window) ToggleFullScreen() bool {
 	}
 	fs := &w.full
 	if fs.on {
+		fs.on = false
 		call(pSetWindowLongPtrW, w.hwnd, gwlStyle, fs.style)
 		r := fs.frame
 		call(pSetWindowPos, w.hwnd, 0, uintptr(r.Left), uintptr(r.Top), uintptr(r.Right-r.Left), uintptr(r.Bottom-r.Top), swpNoZOrder|swpFrameChanged)
 		if fs.maximized {
 			call(pShowWindow, w.hwnd, swMaximize)
 		}
-		fs.on = false
 		return false
 	}
 	var mi struct {
@@ -52,15 +52,17 @@ func (w *Window) ToggleFullScreen() bool {
 	if mon == 0 || call(pGetMonitorInfoW, mon, uintptr(unsafe.Pointer(&mi))) == 0 {
 		return false
 	}
-	fs.style = call(pGetWindowLongPtrW, w.hwnd, gwlStyle)
+	fs.on = true // from here the saved place stays the one before
 	fs.maximized = call(pIsZoomed, w.hwnd) != 0
 	if fs.maximized {
 		call(pShowWindow, w.hwnd, 9 /* SW_RESTORE */)
 	}
+	// Read once the window is restored: a saved WS_MAXIMIZE would make Windows
+	// take the window for maximized later, and SW_MAXIMIZE do nothing.
+	fs.style = call(pGetWindowLongPtrW, w.hwnd, gwlStyle)
 	getWindowRect(w.hwnd, &fs.frame)
 	call(pSetWindowLongPtrW, w.hwnd, gwlStyle, fs.style&^uintptr(wsOverlappedWindow))
 	m := mi.Monitor
 	call(pSetWindowPos, w.hwnd, 0, uintptr(m.Left), uintptr(m.Top), uintptr(m.Right-m.Left), uintptr(m.Bottom-m.Top), swpNoZOrder|swpFrameChanged)
-	fs.on = true
 	return true
 }

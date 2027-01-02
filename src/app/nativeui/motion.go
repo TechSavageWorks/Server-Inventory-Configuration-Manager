@@ -118,7 +118,29 @@ type Transition struct {
 	worst time.Duration
 	stop  func()
 	done  bool
+	begun bool // shown ran
 	now   func() time.Time
+	// held draws the panel left out or in its place while Frame takes its
+	// two pictures.
+	held int
+}
+
+const (
+	heldNo = iota
+	heldOut
+	heldIn
+)
+
+// shown starts the clock when the first picture is ready, as a browser
+// does: the time the panel took to make is no part of the animation.
+func (t *Transition) shown() {
+	if !t.begun {
+		t.begun = true
+		t.last = t.now()
+		// The first frame is a step already, so the click shows at once.
+		t.start = t.last.Add(-firstStep)
+		t.frame, t.worst = 0, 0
+	}
 }
 
 // frameInterval is how often a running transition asks for a repaint. Windows
@@ -126,6 +148,12 @@ type Transition struct {
 // asking for 16 ms gave 31 ms frames (32 a second on Server 2025). 10 ms lands
 // on the next tick: about 64 frames a second.
 const frameInterval = 10 * time.Millisecond
+
+// firstStep is how far in the first frame shows an animation.
+const firstStep = 8 * time.Millisecond
+
+// longestStep is how far one frame moves an animation on at most.
+const longestStep = 32 * time.Millisecond
 
 // StartTransition starts kind's opening animation, repainting through h until
 // it ends. It returns nil when animations are off, so callers draw the final
@@ -137,22 +165,35 @@ func StartTransition(h Host, kind MotionKind) *Transition {
 	t := &Transition{Kind: kind, now: time.Now}
 	t.start = t.now()
 	t.last = t.start
+	after := h.After
+	if f, ok := h.(frameHost); ok {
+		after = f.AfterFrame
+	}
 	var tick func()
 	tick = func() {
 		now := t.now()
+		// A slow computer shows every part of the way too: one frame never
+		// takes more than a fifth or so of the animation.
+		if late := now.Sub(t.last) - longestStep; late > 0 {
+			t.start = t.start.Add(late)
+		}
 		t.frame++
 		if t.frame > 1 && now.Sub(t.last) > t.worst {
 			t.worst = now.Sub(t.last)
 		}
 		t.last = now
-		h.Invalidate()
+		if f, ok := h.(frameHost); ok {
+			f.InvalidateFrame()
+		} else {
+			h.Invalidate()
+		}
 		if now.Sub(t.start) >= kind.Duration() {
 			t.finish()
 			return
 		}
-		t.stop = h.After(frameInterval, tick)
+		t.stop = after(frameInterval, tick)
 	}
-	t.stop = h.After(frameInterval, tick)
+	t.stop = after(frameInterval, tick)
 	return t
 }
 
@@ -179,8 +220,11 @@ func (t *Transition) Cancel() {
 
 // Progress is the eased progress from 0 to 1 (1 once finished or for nil).
 func (t *Transition) Progress() float64 {
-	if t == nil || t.done {
+	if t == nil || t.done || t.held == heldIn {
 		return 1
+	}
+	if t.held == heldOut {
+		return 0
 	}
 	p := float64(t.now().Sub(t.start)) / float64(t.Kind.Duration())
 	if p >= 1 {
@@ -197,7 +241,7 @@ func (t *Transition) Progress() float64 {
 
 // Offset is how far from its place the element is drawn now.
 func (t *Transition) Offset() Point {
-	if t == nil {
+	if t == nil || t.held != heldNo {
 		return Point{}
 	}
 	o, k := t.Kind.offset(), 1-t.Progress()
@@ -255,6 +299,9 @@ func NewEnter(child Widget) *Enter {
 func (e *Enter) Show(x *Ctx) {
 	e.t.Cancel()
 	e.t = StartTransition(x.Host, MotionTab)
+	if x.UI != nil {
+		x.UI.started(e.t)
+	}
 	x.Invalidate()
 }
 
@@ -273,7 +320,7 @@ func (e *Enter) Layout(x *Ctx, r Rect) {
 	}
 }
 func (e *Enter) Paint(x *Ctx, c Canvas) {
-	if e.Child == nil {
+	if e.Child == nil || e.t != nil && e.t.held == heldOut {
 		return
 	}
 	WithOpacity(c, e.t.Opacity(), func() { e.Child.Paint(x, c) })

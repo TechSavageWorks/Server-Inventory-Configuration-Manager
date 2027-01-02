@@ -22,7 +22,7 @@ func TestHScrollShrinksAndScrollsSideways(t *testing.T) {
 	first := tabs.Children[0].Base().Bounds.X
 	u.Dispatch(&Event{Kind: MouseMove, Pos: Point{hs.Bounds.X + 10, hs.Bounds.Y + 10}})
 	u.Dispatch(&Event{Kind: MouseWheel, Pos: Point{hs.Bounds.X + 10, hs.Bounds.Y + 10}, Wheel: -1})
-	if hs.Offset != 40 || tabs.Children[0].Base().Bounds.X != first-40 {
+	if hs.Offset != WheelLine || tabs.Children[0].Base().Bounds.X != first-WheelLine {
 		t.Fatalf("offset %v, first tab at %v (was %v)", hs.Offset, tabs.Children[0].Base().Bounds.X, first)
 	}
 	hs.ScrollToShow(&u.Ctx, tabs.Children[9])

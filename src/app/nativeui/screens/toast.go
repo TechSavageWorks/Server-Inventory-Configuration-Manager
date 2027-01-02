@@ -1,6 +1,8 @@
 package screens
 
 import (
+	"encoding/json"
+	"errors"
 	"math"
 	"time"
 
@@ -15,7 +17,10 @@ import (
 // the one showing, as the page's single #appNotice does.
 type Toaster struct {
 	// Ctx is the window's context; nil until the window exists.
-	Ctx   func() *ui.Ctx
+	Ctx func() *ui.Ctx
+	// API and Post let the notice offer the fix of an explained error.
+	API   API
+	Post  func(func())
 	x     *ui.Ctx
 	card  *toastCard
 	close func()
@@ -30,7 +35,17 @@ const toastHide = 9 * time.Second
 
 // Notice shows text; bad shows the error look and keeps it until dismissed.
 // An empty text hides the notice.
-func (t *Toaster) Notice(text string, bad bool) {
+func (t *Toaster) Notice(text string, bad bool) { t.show(text, bad, nil) }
+
+// NoticeErr says why a request was refused. An answer with its own words
+// (say) stands with what to do and Details, however short it is.
+func (t *Toaster) NoticeErr(err error) {
+	if err != nil {
+		t.show(err.Error(), true, err)
+	}
+}
+
+func (t *Toaster) show(text string, bad bool, err error) {
 	if t == nil || t.Ctx == nil {
 		return
 	}
@@ -42,11 +57,18 @@ func (t *Toaster) Notice(text string, bad bool) {
 		return
 	}
 	c := newToastCard(text, bad, t.Hide)
+	if bad && t.API != nil && t.Post != nil {
+		c.explain(t.x, t.API, t.Post, t.Hide, err)
+	}
 	t.card = c
 	ov := &ui.Overlay{Widget: c, PassShortcuts: true, Motion: ui.MotionWindow}
 	ov.Place = func(x *ui.Ctx, win ui.Rect) ui.Rect {
-		s := c.Measure(x, ui.Size{W: toastW, H: win.H})
-		return ui.Rect{X: win.X + 25, Y: win.Bottom() - s.H - 42, W: toastW, H: s.H}
+		s := c.Measure(x, ui.Size{W: win.W, H: win.H})
+		left, up := 25.0, 42.0
+		if x.ViewW() <= 1100 {
+			left, up = 16, 38
+		}
+		return ui.Rect{X: win.X + left, Y: win.Bottom() - s.H - up, W: s.W, H: s.H}
 	}
 	t.close = t.x.UI.Open(ov)
 	if !bad {
@@ -94,7 +116,7 @@ func (t *Toaster) Showing() string {
 	return t.card.text.Text
 }
 
-const toastW = 206.0
+const toastW = 206.0 // max-width on a wide window
 
 // toastCard is the notice itself: padding 10/8/10/14 inside a 1 px border
 // with the 3 px left edge, text then Dismiss at the bottom right.
@@ -103,6 +125,7 @@ type toastCard struct {
 	bad     bool
 	text    *ui.Label
 	dismiss *toastDismiss
+	fix     float64 // the width of the fix button
 }
 
 func newToastCard(text string, bad bool, dismiss func()) *toastCard {
@@ -124,11 +147,56 @@ func newToastCard(text string, bad bool, dismiss func()) *toastCard {
 	return c
 }
 
+// explain is notice's msgLine: a long error, or one that needs administrator
+// rights, is said in plain words with its fix, and stands under Details.
+func (c *toastCard) explain(x *ui.Ctx, api API, onUI func(func()), hide func(), err error) {
+	raw := c.text.Text
+	if !saidOwn(err) {
+		err = errors.New(raw)
+		if e := ErrorExplain(raw); len([]rune(raw)) <= 140 && (e == nil || e.Fix != "elevate") {
+			return
+		}
+	}
+	line := newRefusalLine(x, api, onUI, hide)
+	line.Show(err)
+	c.body().(*ui.Box).Children[0] = line
+	for _, k := range line.Children {
+		if m, ok := k.(*ui.MsgLine); ok {
+			c.fix = m.FixWidth(x)
+		}
+	}
+}
+
+// saidOwn is an answer that came with its own words (data.say).
+func saidOwn(err error) bool {
+	var body interface{ ErrBody() []byte }
+	var data struct{ Say string }
+	return errors.As(err, &body) && json.Unmarshal(body.ErrBody(), &data) == nil && data.Say != ""
+}
+
 func (c *toastCard) body() ui.Widget { return c.Children[0] }
 
+// toastPad is what stands beside the notice's text.
+const toastPad = 3 + 14 + 8
+
+// width is the notice's: 206 px on a wide window, where it stays inside the
+// left rail, else as wide as its text up to 460 px. A fix button is never cut.
+func (c *toastCard) width(x *ui.Ctx) float64 {
+	w := toastW
+	if vw := x.ViewW(); vw <= 1100 {
+		w = 460
+		if c.fix == 0 {
+			w = math.Min(w, math.Max(toastW, math.Ceil(x.Measure(x.Theme.SansFont(10.5, ui.WeightNormal), c.text.Text).W)+toastPad+2))
+		}
+		w = math.Min(w, vw-32)
+	}
+	return math.Max(w, c.fix+toastPad)
+}
+
 func (c *toastCard) Measure(x *ui.Ctx, avail ui.Size) ui.Size {
-	s := c.body().Measure(x, ui.Size{W: toastW, H: avail.H})
-	return ui.Size{W: toastW, H: s.H}
+	w := c.width(x)
+	s := c.body().Measure(x, ui.Size{W: w, H: avail.H})
+	return ui.Size{W: w, H: s.H}
 }
 
 func (c *toastCard) Layout(x *ui.Ctx, r ui.Rect) {

@@ -1,0 +1,369 @@
+{
+ "GET /api/state": {
+  "ui": {
+   "schema": 1,
+   "confirmStyle": "tick",
+   "timeFormat": "12"
+  },
+  "computerName": "HV01",
+  "signedInAccount": "EXAMPLE\\admin",
+  "isAdministrator": true,
+  "running": false,
+  "vmware": {
+   "running": false,
+   "status": "idle",
+   "server": "vcenter.example.com",
+   "account": "EXAMPLE\\svc-migrate",
+   "rollback": {
+    "running": "",
+    "serial": 1,
+    "records": [
+     {
+      "id": "r1",
+      "method": "move",
+      "name": "PRINT01",
+      "plan": "Head Office",
+      "cutoverAt": "2026-12-25T11:05:52.947Z",
+      "state": "ready",
+      "dc": false,
+      "dcWarning": "",
+      "source": {
+       "kind": "vmware",
+       "server": "vcenter.example.com",
+       "vmId": "vm-1009",
+       "name": "PRINT01",
+       "adapterRecord": "C:\\Users\\admin\\AppData\\Local\\Server Inventory Configuration Manager\\VMware\\vcenter.example.com\\Move\\PRINT01-adapters.json",
+       "nameRecord": "C:\\Users\\admin\\AppData\\Local\\Server Inventory Configuration Manager\\VMware\\vcenter.example.com\\Move\\PRINT01-name.json"
+      },
+      "new": {
+       "kind": "hyperv",
+       "id": "6f1c7a3e-1b2c-4d5e-8f90-0a1b2c3d4e51",
+       "name": "PRINT01",
+       "host": "HV01"
+      },
+      "planned": [
+       {
+        "key": "stop",
+        "title": "Shut the new VM down"
+       },
+       {
+        "key": "check",
+        "title": "Check the new VM is off before anything else happens, so its addresses are never used twice"
+       },
+       {
+        "key": "name",
+        "title": "Rename the old VM back to PRINT01 and take out the note saying it was migrated"
+       },
+       {
+        "key": "network",
+        "title": "Put the old VM's network adapters back"
+       },
+       {
+        "key": "start",
+        "title": "Start the old VM"
+       }
+      ],
+      "window": "Roll back works as long as the old VM stays in vcenter.example.com with its disks. Nothing deletes it.",
+      "dataWarning": "Anything written on the new VM since the cutover 2026-12-25 11:05 is not on the old one."
+     }
+    ]
+   },
+   "canPrepare": true,
+   "remember": {
+    "enabled": false,
+    "entries": []
+   },
+   "connections": [
+    {
+     "server": "vcenter.example.com",
+     "kind": "vsphere",
+     "serverType": "vCenter Server",
+     "product": "VMware vCenter Server 8.0.2",
+     "account": "EXAMPLE\\svc-migrate",
+     "signedIn": true,
+     "active": true,
+     "vms": 16,
+     "hosts": 4,
+     "collectedAt": "2026-11-20T12:00:00Z",
+     "target": "hyperv",
+     "ready": 6,
+     "review": 6,
+     "blocked": 2,
+     "skip": 2
+    }
+   ]
+  }
+ },
+ "GET /api/rollback/guides": {
+  "ok": true,
+  "guides": [
+   {
+    "id": "movevms",
+    "title": "Move VMs, Migration plans and New migration (VMware or Hyper-V to Hyper-V)",
+    "automatic": "yes",
+    "covers": "VMware VMs from vCenter Server or ESXi and Hyper-V VMs moved to this Hyper-V host, or to a remote Hyper-V host or cluster from an admin computer.",
+    "steps": [
+     "Use Roll back beside the VM below, in the migration plan or in Move VMs. It shuts the new VM down, disconnects it and stops it starting with the host, checks it is off, renames the old VM back from MIGRATED - DO NOT POWER ON, puts its network adapters back as they were and starts it.",
+     "By hand: in Hyper-V Manager shut the new VM down, set each network adapter to Not connected and Automatic start action to Nothing.",
+     "In the vSphere Client rename the old VM back (the cutover saved its name and note in the -name.json record beside the adapters record), then edit it: tick Connect at power on for each adapter (the cutover saved how they were in LocalAppData\\Server Inventory Configuration Manager\\VMware\\<server>\\Move\\*-adapters.json). Then power it on.",
+     "For a Hyper-V source, start the old VM in Hyper-V Manager on its source host."
+    ],
+    "warnings": [
+     "Anything written on the new machine since the cutover is not on the old one.",
+     "Domain controllers: roll back only if the new one never replicated with the others, or USN rollback breaks replication. Prefer fixing or demoting the new one."
+    ]
+   },
+   {
+    "id": "platform",
+    "title": "Move VMs to Scale HyperCore, Nutanix AHV or Proxmox VE",
+    "automatic": "yes",
+    "covers": "VMs cut over through the Move panel while this application is connected to the platform.",
+    "steps": [
+     "Connect to the platform in Move VMs, then use Roll back. It turns the new VM off on the platform, checks it is off and starts the old VM in vCenter.",
+     "By hand: turn the new VM off on the platform and disconnect its adapters there; then in vCenter tick Connect at power on for the old VM's adapters and power it on."
+    ],
+    "warnings": [
+     "Anything written on the new machine since the cutover is not on the old one.",
+     "Domain controllers: roll back only if the new one never replicated with the others, or USN rollback breaks replication. Prefer fixing or demoting the new one."
+    ]
+   },
+   {
+    "id": "replicate",
+    "title": "Replicate servers (agent) and Start VMs from copies",
+    "automatic": "partly",
+    "covers": "Windows and Linux servers, physical or virtual, whose production VM was started from the copies on this Hyper-V host.",
+    "steps": [
+     "Use Roll back beside the server below. It shuts the production VM down and disconnects it, checks it is off, then asks the agent to start the services the cutover stopped and to pause the job.",
+     "If the cutover shut the source server down, its agent cannot answer: turn the server on (hypervisor, iLO/iDRAC or power button), then press Roll back again to finish.",
+     "To migrate again, remove the new VM in Hyper-V Manager (its disks are the copies) and Resume the job: its first round rescans, so only what differs is sent."
+    ],
+    "warnings": [
+     "Anything written on the new machine since the cutover is not on the old one.",
+     "Domain controllers: roll back only if the new one never replicated with the others, or USN rollback breaks replication. Prefer fixing or demoting the new one."
+    ]
+   },
+   {
+    "id": "rolling",
+    "title": "Rolling conversion after a host was rebuilt (same hardware)",
+    "automatic": "no",
+    "covers": "VMs whose original lived on an ESXi host, its local datastore or a reused LUN that was rebuilt or formatted for Hyper-V.",
+    "steps": [
+     "Before each host is rebuilt, the plan's stage lists the VMs whose rollback ends there. Test every VM already moved and roll back the ones that do not work while the host still exists.",
+     "Once the host is rebuilt or its LUN reused, the old VM's files are gone: Roll back cannot bring it back.",
+     "Recover from backup to a remaining ESXi host, or keep the new VM and fix it (Prepare and fix up, or the Hyper-V console).",
+     "While the host is still in vCenter but in maintenance mode, the old VMs can still be registered and powered on from a remaining host if they are on shared storage: browse the datastore, right-click the .vmx file and Register VM."
+    ],
+    "warnings": [
+     "Rebuilding a host erases its local datastores; presenting a reused LUN to Hyper-V formats it."
+    ]
+   },
+   {
+    "id": "p2v",
+    "title": "Physical to virtual (agent replication, Send by hand or Convert disk images)",
+    "automatic": "no",
+    "covers": "A physical server copied to a VM. Replicate servers is covered above; these steps are for Send by hand and Convert disk images.",
+    "steps": [
+     "Shut the new VM down and set its network adapters to Not connected (Hyper-V Manager or the platform's console).",
+     "Turn the physical server on and check it answers on its usual address. Nothing on it was changed by the copy.",
+     "Check it is still joined to the domain (Test-ComputerSecureChannel). If the new VM ran on the network for days, reset the secure channel (Test-ComputerSecureChannel -Repair)."
+    ],
+    "warnings": [
+     "Anything written on the new machine since the cutover is not on the old one.",
+     "Domain controllers: roll back only if the new one never replicated with the others, or USN rollback breaks replication. Prefer fixing or demoting the new one."
+    ]
+   },
+   {
+    "id": "v2p",
+    "title": "Virtual to physical (receiver media on the new server)",
+    "automatic": "no",
+    "covers": "A VM copied onto a physical server's disks with the boot-media receiver.",
+    "steps": [
+     "Shut the new physical server down and unplug or disable its network.",
+     "Start the old VM in vCenter or Hyper-V (tick Connect at power on for its adapters if they were disconnected).",
+     "Keep the physical server off the network until it is rebuilt or copied again."
+    ],
+    "warnings": [
+     "Anything written on the new machine since the cutover is not on the old one."
+    ]
+   },
+   {
+    "id": "convert",
+    "title": "Convert disk images and Send to a host",
+    "automatic": "no",
+    "covers": "Disks converted from files of a VM that was shut down, and VMs created from them on another host.",
+    "steps": [
+     "Shut the new VM down and disconnect its network adapters on its host.",
+     "Start the original VM where it was: the conversion only read its disk files, so it is unchanged.",
+     "If you ran Fix up on the converted disk, that only changed the new image; Undo is in Convert disk images."
+    ],
+    "warnings": [
+     "Anything written on the new machine since the cutover is not on the old one."
+    ]
+   },
+   {
+    "id": "shares",
+    "title": "Move file shares",
+    "automatic": "partly",
+    "covers": "Shares, files and permissions moved to a new file server.",
+    "steps": [
+     "In Move file shares, use Undo read-only on the old server: it puts back the share and NTFS permissions saved before Make the old server read-only.",
+     "Point users back to the old server's shares (logon scripts, mapped drives, DFS targets). If the old name was added to the new server as an alias, remove it there (netdom computername <new> /remove:<old name>) and restart it.",
+     "Copy files changed on the new server since the cutover back to the old one (robocopy with /XO so newer files on the old side are kept)."
+    ],
+    "warnings": [
+     "The new shares stay; remove them on the new server when no longer needed."
+    ]
+   },
+   {
+    "id": "restore",
+    "title": "Restore (configuration restore onto a server)",
+    "automatic": "no",
+    "covers": "Configuration restored from a collection package.",
+    "steps": [
+     "Before each item was changed, Restore saved that item's configuration in %LOCALAPPDATA%\\Server Inventory Configuration Manager\\Restore-Rollback on the restored server.",
+     "Restore the saved files from that folder: registry .reg files with reg import, DHCP with Import-DhcpServer, DNS zones from their files, NPS with Import-NpsConfiguration.",
+     "The NPS rollback holds shared secrets: delete it once you no longer need it."
+    ],
+    "warnings": [
+     "Items restored after the one that failed were not changed."
+    ]
+   }
+  ]
+ },
+ "POST /api/rollback/guides": {
+  "ok": true,
+  "guides": [
+   {
+    "id": "movevms",
+    "title": "Move VMs, Migration plans and New migration (VMware or Hyper-V to Hyper-V)",
+    "automatic": "yes",
+    "covers": "VMware VMs from vCenter Server or ESXi and Hyper-V VMs moved to this Hyper-V host, or to a remote Hyper-V host or cluster from an admin computer.",
+    "steps": [
+     "Use Roll back beside the VM below, in the migration plan or in Move VMs. It shuts the new VM down, disconnects it and stops it starting with the host, checks it is off, renames the old VM back from MIGRATED - DO NOT POWER ON, puts its network adapters back as they were and starts it.",
+     "By hand: in Hyper-V Manager shut the new VM down, set each network adapter to Not connected and Automatic start action to Nothing.",
+     "In the vSphere Client rename the old VM back (the cutover saved its name and note in the -name.json record beside the adapters record), then edit it: tick Connect at power on for each adapter (the cutover saved how they were in LocalAppData\\Server Inventory Configuration Manager\\VMware\\<server>\\Move\\*-adapters.json). Then power it on.",
+     "For a Hyper-V source, start the old VM in Hyper-V Manager on its source host."
+    ],
+    "warnings": [
+     "Anything written on the new machine since the cutover is not on the old one.",
+     "Domain controllers: roll back only if the new one never replicated with the others, or USN rollback breaks replication. Prefer fixing or demoting the new one."
+    ]
+   },
+   {
+    "id": "platform",
+    "title": "Move VMs to Scale HyperCore, Nutanix AHV or Proxmox VE",
+    "automatic": "yes",
+    "covers": "VMs cut over through the Move panel while this application is connected to the platform.",
+    "steps": [
+     "Connect to the platform in Move VMs, then use Roll back. It turns the new VM off on the platform, checks it is off and starts the old VM in vCenter.",
+     "By hand: turn the new VM off on the platform and disconnect its adapters there; then in vCenter tick Connect at power on for the old VM's adapters and power it on."
+    ],
+    "warnings": [
+     "Anything written on the new machine since the cutover is not on the old one.",
+     "Domain controllers: roll back only if the new one never replicated with the others, or USN rollback breaks replication. Prefer fixing or demoting the new one."
+    ]
+   },
+   {
+    "id": "replicate",
+    "title": "Replicate servers (agent) and Start VMs from copies",
+    "automatic": "partly",
+    "covers": "Windows and Linux servers, physical or virtual, whose production VM was started from the copies on this Hyper-V host.",
+    "steps": [
+     "Use Roll back beside the server below. It shuts the production VM down and disconnects it, checks it is off, then asks the agent to start the services the cutover stopped and to pause the job.",
+     "If the cutover shut the source server down, its agent cannot answer: turn the server on (hypervisor, iLO/iDRAC or power button), then press Roll back again to finish.",
+     "To migrate again, remove the new VM in Hyper-V Manager (its disks are the copies) and Resume the job: its first round rescans, so only what differs is sent."
+    ],
+    "warnings": [
+     "Anything written on the new machine since the cutover is not on the old one.",
+     "Domain controllers: roll back only if the new one never replicated with the others, or USN rollback breaks replication. Prefer fixing or demoting the new one."
+    ]
+   },
+   {
+    "id": "rolling",
+    "title": "Rolling conversion after a host was rebuilt (same hardware)",
+    "automatic": "no",
+    "covers": "VMs whose original lived on an ESXi host, its local datastore or a reused LUN that was rebuilt or formatted for Hyper-V.",
+    "steps": [
+     "Before each host is rebuilt, the plan's stage lists the VMs whose rollback ends there. Test every VM already moved and roll back the ones that do not work while the host still exists.",
+     "Once the host is rebuilt or its LUN reused, the old VM's files are gone: Roll back cannot bring it back.",
+     "Recover from backup to a remaining ESXi host, or keep the new VM and fix it (Prepare and fix up, or the Hyper-V console).",
+     "While the host is still in vCenter but in maintenance mode, the old VMs can still be registered and powered on from a remaining host if they are on shared storage: browse the datastore, right-click the .vmx file and Register VM."
+    ],
+    "warnings": [
+     "Rebuilding a host erases its local datastores; presenting a reused LUN to Hyper-V formats it."
+    ]
+   },
+   {
+    "id": "p2v",
+    "title": "Physical to virtual (agent replication, Send by hand or Convert disk images)",
+    "automatic": "no",
+    "covers": "A physical server copied to a VM. Replicate servers is covered above; these steps are for Send by hand and Convert disk images.",
+    "steps": [
+     "Shut the new VM down and set its network adapters to Not connected (Hyper-V Manager or the platform's console).",
+     "Turn the physical server on and check it answers on its usual address. Nothing on it was changed by the copy.",
+     "Check it is still joined to the domain (Test-ComputerSecureChannel). If the new VM ran on the network for days, reset the secure channel (Test-ComputerSecureChannel -Repair)."
+    ],
+    "warnings": [
+     "Anything written on the new machine since the cutover is not on the old one.",
+     "Domain controllers: roll back only if the new one never replicated with the others, or USN rollback breaks replication. Prefer fixing or demoting the new one."
+    ]
+   },
+   {
+    "id": "v2p",
+    "title": "Virtual to physical (receiver media on the new server)",
+    "automatic": "no",
+    "covers": "A VM copied onto a physical server's disks with the boot-media receiver.",
+    "steps": [
+     "Shut the new physical server down and unplug or disable its network.",
+     "Start the old VM in vCenter or Hyper-V (tick Connect at power on for its adapters if they were disconnected).",
+     "Keep the physical server off the network until it is rebuilt or copied again."
+    ],
+    "warnings": [
+     "Anything written on the new machine since the cutover is not on the old one."
+    ]
+   },
+   {
+    "id": "convert",
+    "title": "Convert disk images and Send to a host",
+    "automatic": "no",
+    "covers": "Disks converted from files of a VM that was shut down, and VMs created from them on another host.",
+    "steps": [
+     "Shut the new VM down and disconnect its network adapters on its host.",
+     "Start the original VM where it was: the conversion only read its disk files, so it is unchanged.",
+     "If you ran Fix up on the converted disk, that only changed the new image; Undo is in Convert disk images."
+    ],
+    "warnings": [
+     "Anything written on the new machine since the cutover is not on the old one."
+    ]
+   },
+   {
+    "id": "shares",
+    "title": "Move file shares",
+    "automatic": "partly",
+    "covers": "Shares, files and permissions moved to a new file server.",
+    "steps": [
+     "In Move file shares, use Undo read-only on the old server: it puts back the share and NTFS permissions saved before Make the old server read-only.",
+     "Point users back to the old server's shares (logon scripts, mapped drives, DFS targets). If the old name was added to the new server as an alias, remove it there (netdom computername <new> /remove:<old name>) and restart it.",
+     "Copy files changed on the new server since the cutover back to the old one (robocopy with /XO so newer files on the old side are kept)."
+    ],
+    "warnings": [
+     "The new shares stay; remove them on the new server when no longer needed."
+    ]
+   },
+   {
+    "id": "restore",
+    "title": "Restore (configuration restore onto a server)",
+    "automatic": "no",
+    "covers": "Configuration restored from a collection package.",
+    "steps": [
+     "Before each item was changed, Restore saved that item's configuration in %LOCALAPPDATA%\\Server Inventory Configuration Manager\\Restore-Rollback on the restored server.",
+     "Restore the saved files from that folder: registry .reg files with reg import, DHCP with Import-DhcpServer, DNS zones from their files, NPS with Import-NpsConfiguration.",
+     "The NPS rollback holds shared secrets: delete it once you no longer need it."
+    ],
+    "warnings": [
+     "Items restored after the one that failed were not changed."
+    ]
+   }
+  ]
+ }
+}

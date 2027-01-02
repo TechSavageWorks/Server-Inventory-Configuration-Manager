@@ -70,7 +70,6 @@ const (
 	stripTabMax = 255.0
 	stripTabGap = 4.0
 	stripPad    = 8.0
-	stripWheel  = 100.0 / 3
 )
 
 // NewTabStrip makes a strip with the file icon, menu and new buttons.
@@ -401,7 +400,7 @@ func (t *TabStrip) Event(x *Ctx, e *Event) bool {
 		if e.Ctrl() {
 			return false // Ctrl+wheel is the Interface size
 		}
-		t.scroll = math.Max(0, t.scroll-e.Wheel*stripWheel)
+		t.scroll = math.Max(0, t.scroll-e.Wheel*WheelLine)
 		t.clamp(x)
 		x.Invalidate()
 		return true

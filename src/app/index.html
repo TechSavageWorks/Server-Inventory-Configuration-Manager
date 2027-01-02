@@ -8129,6 +8129,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
 .upd-card.ready,.upd-card.uptodate{border-top-color:var(--success)}
 .upd-card.error,.upd-card.warning{border-top-color:var(--danger)}
 .upd-card-actions{display:flex;flex-wrap:wrap;gap:calc(8*var(--sp));align-items:center;margin-top:calc(14*var(--sp))}
+#updBackRow{align-items:center}
 .upd-facts{display:flex;flex-wrap:wrap;gap:6px 18px;margin:calc(6*var(--sp)) 0;font-size:max(10.5px,calc(12.5*var(--fz)))}
 @media(max-width:900px){html body .update-banner{grid-template-columns:auto minmax(0,1fr)}html body .update-banner .update-actions{grid-column:1 / -1;justify-content:flex-start}.upd-tags-under{margin-left:0}}
 </style>
@@ -11565,6 +11566,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
           <div class="set-row"><label class="set-name" for="motionSelect">Animations</label><select id="motionSelect" data-setting="motion" aria-describedby="motionHint"><option value="">Automatic</option><option value="on">On</option><option value="off">Off</option></select><small class="set-hint" id="motionHint"></small></div>
           <div class="set-row"><label class="set-name" for="roleDetectSelect">Find server roles</label><select id="roleDetectSelect" data-setting="roleDetect" aria-describedby="roleDetectHint"><option value="on">Automatically, inside running Windows VMs</option><option value="off">Only when I ask</option></select><small class="set-hint" id="roleDetectHint"></small></div>
           <div class="set-row"><label class="set-name" for="strictSecuritySelect">Stricter security</label><select id="strictSecuritySelect" data-setting="strictSecurity" aria-describedby="strictSecurityHint"><option value="off">Off (recommended)</option><option value="on">On, with extra steps</option></select><small class="set-hint" id="strictSecurityHint"></small></div>
+          <div class="set-row hidden" id="windowRow"><label class="set-name" for="windowSelect">Open the application in</label><select id="windowSelect" data-setting="window" aria-describedby="windowHint"><option value="">Windows app (recommended)</option><option value="browser">Browser window, as before</option></select><small class="set-hint" id="windowHint"></small></div>
         </fieldset>
         <div class="helper set-status" id="settingsStatus" role="status" aria-live="polite">Saved for your Windows account on this computer.</div>
       </section>
@@ -11713,6 +11715,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
             <div class="upd-card-actions"><button class="primary-button upd-icon-btn hidden" id="updPageDownload" type="button">Download update</button><button class="primary-button upd-icon-btn hidden" id="updPageInstall" type="button">Review and restart</button><button class="secondary-button hidden" id="updPageLater" type="button" title="Hides the update bar for this version until this time tomorrow. It stays here.">Not now</button><button class="secondary-button upd-icon-btn" id="updPageCheck" type="button">Check for updates</button><button class="link-button upd-quiet" id="updPageReleases" type="button">Release notes</button></div>
           </div>
           <div class="upd-facts"><span>Installed version <strong id="updInstalled">__APP_VERSION__</strong></span><span id="updChannel">Update channel: Stable</span></div>
+          <div class="upd-facts hidden" id="updBackRow"><span id="updBackText"></span><button class="secondary-button" id="updBack" type="button">Go back…</button></div>
           <p class="helper">Every download is checked against the SHA-256 the release publishes and against this app's own identity before anything is installed. Only the program file is replaced; your settings, jobs and saved sign-ins stay. The current version is kept as a rollback copy, and a failed install puts it back and says why.</p>
         </div>
       </section>
@@ -13456,6 +13459,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     updRenderTags(byId('updPageTags'),update,true);
     byId('updInstalled').textContent=update.installedVersion||'';byId('updChannel').textContent=updChannelLine(update)+'.';
     if(!updPrefsBusy){byId('updAutoCheck').checked=update.autoCheck!==false;}
+    var prev=update.previousVersion||'';byId('updBackRow').classList.toggle('hidden',!prev||!!update.testBuild);
+    byId('updBackText').textContent='Previous version '+prev+' is kept on this computer.';byId('updBack').textContent='Go back to '+prev+'…';
+    byId('updBack').disabled=uiLifecycle!=='active'||!!update.checking||!!update.downloading||update.status==='installing';
     var auto=update.autoCheck===false?'Automatic checks are turned off. Check for updates still works.':(update.nextCheckUnixMs?'Next automatic check at about '+fmtClock(update.nextCheckUnixMs)+'.':'Automatic checks start once the window has opened.');
     if(updSnoozed(update)){auto+=' The update bar hides '+update.latestVersion+' until '+(new Date(update.remindUntilUnixMs).toDateString()===new Date().toDateString()?'':'tomorrow at ')+fmtClock(update.remindUntilUnixMs)+'.';}
     byId('updAutoStatus').textContent=auto;
@@ -18380,12 +18386,15 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     else if(t.hasAttribute('data-rb-stop')){request('POST','/api/rollback/stop',{},function(err){if(err){notice(err,true);}});}
     else if(t.hasAttribute('data-rb-log')){request('POST','/api/open',{kind:'rollbacklog:'+t.getAttribute('data-rb-log')},function(err){if(err){notice(err,true);}});}
   });
+  var windowNoticeSaid=false;
   function renderState(state){
     if(state&&state.ui){var tv=state.ui.theme||'';if(themeResolve(tv)!==themeNow){themeApply(tv);}else{try{localStorage.setItem('simm.theme',tv);}catch(e){}}}
     if(state.closing||(state.update&&state.update.status==='installing')){quiesceInterface('installing');return;}
     if(!latestState||latestState.runId!==state.runId){aclSkipPending=false;}
     latestState=state;uiMoSync(state);hourSync();
     cfmApplyStyle();
+    // A native build whose window stopped as it opened: this page opened instead.
+    if(state.windowNotice&&!windowNoticeSaid){windowNoticeSaid=true;notice(state.windowNotice,false);}
     renderACLExport(state);
     renderUpdate(state.update,!!state.running);
     renderRestore(state);
@@ -18512,16 +18521,28 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // box: the copies a migration plan runs are stopped safely first (never a
   // cutover) and carry on from where they stopped after the restart. The
   // update window is the confirmation (no browser confirm box, rule 332).
-  function installUpdate(stopCopies){
-    stopCopies=stopCopies===true;
+  function installUpdate(stopCopies){installFrom('/api/update/install',stopCopies===true);}
+  // Going back to the version before the last update: the install's own
+  // steps the other way (update_back_windows.go). Copies stop safely first.
+  function updBackText(u,copies){
+    return ['The app closes, puts version '+u.previousVersion+' back and opens again by itself. Your settings, jobs and saved sign-ins stay as they are.',
+      copies?'The running copies stop safely first and carry on from where they stopped.':'',u.previousNote||'',
+      'Version '+(u.installedVersion||'')+' is kept on this computer. The update bar leaves it out until this time tomorrow.'];
+  }
+  function goBackVersion(){
+    var u=latestUpdateState;if(!u||!u.previousVersion||uiLifecycle!=='active'){return;}
+    var copies=function(){return !!(latestState&&latestState.vmware&&latestState.vmware.planCopy);};
+    cfmAsk({title:'Go back to version '+u.previousVersion+'?',text:updBackText(u,copies()),button:'Go back and restart',force:true},function(){installFrom('/api/update/back',copies());});
+  }
+  function installFrom(path,stopCopies){
     if(uiLifecycle!=='active'){return;}
     if(latestState&&latestState.running){var busy='A collection is running. Finish or cancel it before installing an update.';showUpdateActionError(busy);updShowError(busy);return;}
     updateUiError='';updateStopCopiesOffered=false;updShowError('');quiesceInterface('installing');setInstallControls(true);
     byId('updateStatus').textContent=stopCopies?'Stopping the copies safely, then installing and restarting...':'Installing update and restarting...';
     byId('updDialogAsk').textContent=byId('updateStatus').textContent;
     if(latestUpdateState){updRenderProgress(byId('updDialogProgress'),Object.assign({},latestUpdateState,{status:'installing'}));}
-    request('POST','/api/update/install',stopCopies?{stopCopies:true}:{},function(err,data){
-      if(err){uiLifecycle='active';setInstallControls(false);updateStopCopiesOffered=!!(data&&data.stopCopies);showUpdateActionError(err,updateStopCopiesOffered);if(latestUpdateState){updRenderDialog(latestUpdateState);}poll();return;}
+    request('POST',path,stopCopies?{stopCopies:true}:{},function(err,data){
+      if(err){if(path!=='/api/update/install'){notice(err,true);}uiLifecycle='active';setInstallControls(false);updateStopCopiesOffered=!!(data&&data.stopCopies);showUpdateActionError(err,updateStopCopiesOffered);if(latestUpdateState){updRenderDialog(latestUpdateState);}poll();return;}
       uiLifecycle='closing';
     },true);
   }
@@ -18559,6 +18580,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function updRemindLater(){var key=updRemindKey(latestUpdateState);if(!key){return;}updSavePrefs({remind:key},function(err){if(!err){notice('The update bar hides '+latestUpdateState.latestVersion+' until this time tomorrow. Settings, Updates still shows it.',false);}});}
   byId('updateLaterButton').addEventListener('click',updRemindLater);
   byId('updPageLater').addEventListener('click',updRemindLater);
+  byId('updBack').addEventListener('click',goBackVersion);
   byId('updDialogGo').addEventListener('click',function(){if(updDialogMode==='install'){installUpdate(byId('updStopCopies').checked);}else{downloadUpdate();}});
   byId('updDialogCancel').addEventListener('click',closeUpdateDialog);
   byId('updateDialog').addEventListener('cancel',function(e){if(uiLifecycle!=='active'){e.preventDefault();return;}updDialogMode='';});
@@ -19213,12 +19235,13 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     theme:{'':'Light or dark, as Windows is set. It changes when Windows does.',light:'Dark text on light backgrounds.',dark:'Light text on dark backgrounds, easier on the eyes in a dark room.'},
     motion:{'':'Drawers, windows and tabs open with a short, gentle animation, except on slower computers and over Remote Desktop.',on:'Always animate, also over Remote Desktop and on slower computers.',off:'Everything opens at once, without animation.'},
     roleDetect:{on:'Reads over PowerShell remoting, once a day per VM, which roles Windows runs (SQL Server, domain controller, DNS, DHCP, IIS, file and print sharing and more), so badges show what is real. Read only.',off:'Roles are read only by Detect roles again and the SQL Server and DC checks.'},
-    strictSecurity:{off:'Pairings work on every console you use, and nothing has to be set up again.',on:'Only one console per agent, a separate key for each target server, and scheduled tasks picked one by one from a protected package. Existing targets and second consoles must be set up again.'}
+    strictSecurity:{off:'Pairings work on every console you use, and nothing has to be set up again.',on:'Only one console per agent, a separate key for each target server, and scheduled tasks picked one by one from a protected package. Existing targets and second consoles must be set up again.'},
+    window:{'':'The application opens in a Windows window the next time you start it. No browser is needed.',browser:'The application opens in a browser window, as earlier versions did.'}
   };
-  function setValues(){return {confirmStyle:cfmStyle(),timeFormat:timeIs24()?'24':'12',theme:themeSetting(),motion:uiMo.set,roleDetect:latestState&&latestState.ui&&latestState.ui.noRoleDetect?'off':'on',strictSecurity:strictOn()?'on':'off'};}
+  function setValues(){return {confirmStyle:cfmStyle(),timeFormat:timeIs24()?'24':'12',theme:themeSetting(),motion:uiMo.set,roleDetect:latestState&&latestState.ui&&latestState.ui.noRoleDetect?'off':'on',strictSecurity:strictOn()?'on':'off',window:(latestState&&latestState.ui&&latestState.ui.window)||''};}
   function setHintFor(sel){var h=byId(sel.getAttribute('aria-describedby'));if(!h){return;}var key=sel.getAttribute('data-setting'),t=(setHints[key]||{})[sel.value]||'';
     if(key==='motion'&&!sel.value){var why=uiMoWhyOff();t+=why?' Off here now: '+why:' On here now.';}h.textContent=t;}
-  function setGeneralFill(){var v=setValues();Array.prototype.forEach.call(document.querySelectorAll('#generalSettings select[data-setting]'),function(sel){sel.value=v[sel.getAttribute('data-setting')];setHintFor(sel);});}
+  function setGeneralFill(){var v=setValues();byId('windowRow').classList.toggle('hidden',!(latestState&&latestState.nativeBuild));Array.prototype.forEach.call(document.querySelectorAll('#generalSettings select[data-setting]'),function(sel){sel.value=v[sel.getAttribute('data-setting')];setHintFor(sel);});}
   byId('settingsDialog').addEventListener('change',function(e){
     var r=e.target;if(!r.matches||!r.matches('#generalSettings select[data-setting]')){return;}var key=r.getAttribute('data-setting'),before=setValues()[key],status=byId('settingsStatus'),body={};body[key]=r.value;if(key==='roleDetect'){body={noRoleDetect:r.value==='off'};}if(key==='strictSecurity'){body[key]=r.value==='on';}setHintFor(r);
     if(key==='theme'){themeApply(r.value);}if(key==='motion'){uiMo.set=r.value;uiMoApply();}
@@ -19228,7 +19251,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       var name=r.options[r.selectedIndex].textContent;
       if(key==='strictSecurity'){syncStrictSecurity();
         // What a target needs changed with it: ask them now, so the rows say so without a restart (rule 381).
-        if(rpState&&vmArr(rpState.targets).length){request('POST','/api/repl/targets',{action:'refresh'},function(tErr,tData){if(!tErr&&tData&&tData.targets){rpState.targets=vmArr(tData.targets);renderRpTargets();renderRpAgents();}});}}status.textContent=key==='strictSecurity'?'Saved. Stricter security: '+(r.value==='on'?'On':'Off')+'.':key==='timeFormat'?'Saved. Times now show as '+fmtClock(new Date())+'.':key==='roleDetect'?'Saved. Server roles: '+name+'.':key==='theme'?'Saved. Appearance: '+name+'.':key==='motion'?'Saved. Animations: '+name+'.':'Saved. Confirmations now: '+name+'.';status.className='helper set-status';
+        if(rpState&&vmArr(rpState.targets).length){request('POST','/api/repl/targets',{action:'refresh'},function(tErr,tData){if(!tErr&&tData&&tData.targets){rpState.targets=vmArr(tData.targets);renderRpTargets();renderRpAgents();}});}}status.textContent=key==='strictSecurity'?'Saved. Stricter security: '+(r.value==='on'?'On':'Off')+'.':key==='timeFormat'?'Saved. Times now show as '+fmtClock(new Date())+'.':key==='roleDetect'?'Saved. Server roles: '+name+'.':key==='theme'?'Saved. Appearance: '+name+'.':key==='motion'?'Saved. Animations: '+name+'.':key==='window'?'Saved. It opens that way the next time you start the application.':'Saved. Confirmations now: '+name+'.';status.className='helper set-status';
       if(latestState){renderState(latestState);}if(typeof renderNw==='function'&&activeTab==='wizard'){renderNw();}
       if(typeof mhRedrawForTimeFormat==='function'){mhRedrawForTimeFormat();}
     });

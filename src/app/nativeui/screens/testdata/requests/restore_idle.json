@@ -1,0 +1,34 @@
+{
+ "GET /api/state": {
+  "ui": {
+   "schema": 1,
+   "confirmStyle": "tick",
+   "timeFormat": "12"
+  },
+  "computerName": "HV01",
+  "signedInAccount": "EXAMPLE\\admin",
+  "isAdministrator": true,
+  "running": false,
+  "restore": {
+   "status": "idle",
+   "packages": {
+    "lastCollection": "D:\\Reports\\HV01_2026-11-27_1810",
+    "loadedReport": "D:\\Reports\\HV01_2026-11-27_1810"
+   },
+   "items": []
+  },
+  "serverMove": {
+   "status": "idle"
+  }
+ },
+ "GET /api/restore/browse": {
+  "ok": true,
+  "selected": true,
+  "path": "D:\\Restore\\FS-OLD-07_2026-11-21_0914"
+ },
+ "POST /api/restore/browse": {
+  "ok": true,
+  "selected": true,
+  "path": "D:\\Restore\\FS-OLD-07_2026-11-21_0914"
+ }
+}

@@ -71,13 +71,17 @@ const (
 	KeyF12        Key = 0x7B
 )
 
+// WheelLine is how far one line of the wheel scrolls: Edge moves the page
+// 100 px for a notch of three lines, in every list and panel.
+const WheelLine = 100.0 / 3
+
 // Event is one input event. Positions are in DIPs, window coordinates.
 type Event struct {
 	Kind   EventKind
 	Pos    Point
 	Button int
 	Clicks int     // 2 for a double click
-	Wheel  float64 // positive scrolls up, in lines (3 per notch, as the page)
+	Wheel  float64 // positive scrolls up, in lines of WheelLine (3 per notch unless Windows says otherwise)
 	Key    Key
 	Rune   rune
 	Mods   Mods

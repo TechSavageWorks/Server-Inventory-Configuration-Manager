@@ -1,6 +1,9 @@
 package nativeui
 
-import "strings"
+import (
+	"math"
+	"strings"
+)
 
 // Warnings, errors, Check now and confirmations (rules 55 and 136): every
 // message says what happened and what to do in plain words, with a button
@@ -63,6 +66,14 @@ func NewMsgLine(m UserMsg) *MsgLine {
 	l.Children = []Widget{l.say, l.do, l.fix, l.result, &detailsLink{owner: l}}
 	l.Children[4].Base().Hidden = m.Details == "" || m.Details == m.Say
 	return l
+}
+
+// FixWidth is how wide the fix button wants to be, 0 without one.
+func (l *MsgLine) FixWidth(x *Ctx) float64 {
+	if l.fix.Hidden {
+		return 0
+	}
+	return l.fix.Measure(x, Size{W: 1000, H: 1000}).W
 }
 
 // detailsLink is the "Details ›" link that opens the raw text in a fold
@@ -131,6 +142,8 @@ type ConfirmTick struct {
 	typed      *Box
 	field      *TextField
 	synced     bool
+	// Auto is set while Settings' style confirms without a box.
+	Auto bool
 }
 
 // ConfirmStyle is Help > Settings' confirmation style (ui.confirmStyle:
@@ -232,8 +245,12 @@ func (t *ConfirmTick) Measure(x *Ctx, avail Size) Size {
 			widest = mw
 		}
 	}
-	return Size{15 + gap + widest, float64(len(lines)) * f.Size * 1.35}
+	// Rounded up, so a row giving it just this much never wraps the words.
+	return Size{15 + gap + math.Floor(widest) + 1, math.Max(tickBottom, float64(len(lines))*f.Size*1.35)}
 }
+
+// tickBottom is where the 15 px box ends, 2 px below the control's top.
+const tickBottom = 17.0
 
 func (t *ConfirmTick) Layout(x *Ctx, r Rect) {
 	t.Bounds = r
@@ -251,7 +268,7 @@ func (t *ConfirmTick) Paint(x *Ctx, c Canvas) {
 	}
 	f := t.font(x)
 	r := t.Bounds
-	paintTick(x, c, Rect{r.X, r.Y + 2, 15, 15}, t.Checked)
+	PaintTickBox(x, c, Rect{r.X, r.Y + 2, 15, 15}, t.Checked, t.Disabled)
 	tx := r.X + 15 + 8*x.Sp()
 	lh := f.Size * 1.35
 	ink := x.Theme.Themed(Hex("#23334b"), TwinText)

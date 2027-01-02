@@ -22,6 +22,11 @@ on:
         required: false
         type: boolean
         default: false
+      as_release:
+        description: With signed_preview, build the native interface as its release will be, not named a test build and with updates on; nothing is published
+        required: false
+        type: boolean
+        default: false
       resign_scripts:
         description: Allow more than 8 new script signatures (each uses one of the monthly signatures)
         required: false
@@ -124,6 +129,14 @@ jobs:
           $releases=@(gh release list --limit 100 --json tagName|ConvertFrom-Json)
           if($LASTEXITCODE -ne 0){throw 'Release lookup failed'}
           if(@($releases|Where-Object{$_.tagName -eq $tag}).Count){throw 'Existing releases are never overwritten'}
+      - name: Stamp the rehearsal version of a preview
+        if: steps.version.outputs.preview == 'true'
+        shell: powershell
+        run: |
+          # The update rehearsal needs signed previews of versions that no
+          # release has (native-switch.yml). Only this checkout is changed.
+          python .\scripts\set_version.py '${{ inputs.version }}'
+          if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
       - name: Verify SVG-derived icon assets
         shell: powershell
         run: |
@@ -255,9 +268,31 @@ jobs:
           if ($env:GOOGLE_DESKTOP_ID -and $env:GOOGLE_DESKTOP_KEY) {
             $flags += " -X main.alGoogleID=$env:GOOGLE_DESKTOP_ID -X main.alGoogleDesktopKey=$env:GOOGLE_DESKTOP_KEY"
           }
+          # A signed test build of the native interface opens it on a plain
+          # double-click; SIMM_NATIVE_WINDOW=0 turns that off (docs/NATIVE_UI.md).
+          $native = '${{ steps.version.outputs.preview }}' -eq 'true'
+          $size = @()
+          if ($native) {
+            # Versions up to 3.6.43 refuse an update over 64 MiB. Without
+            # inlining in the interface and the VMware library, and with its
+            # page compressed, the program stays under that; copying and
+            # encryption code keep their inlining.
+            python .\scripts\pack_page.py
+            if($LASTEXITCODE -ne 0){throw 'Packing the page failed'}
+            $size = @('-tags=packedpage', '-gcflags=serverinventory/...=-l', '-gcflags=github.com/vmware/...=-l')
+            $flags += ' -X main.nativeWindowDefault=1'
+            # as_release makes what a release of the native interface will be:
+            # not named a test build, and it checks for updates.
+            if ('${{ inputs.as_release }}' -ne 'true') { $flags += ' -X main.nativeTestBuild=1' }
+          }
           # No commit stamp: the same source gives the same bytes, so a second
           # build of it finds its signed copy (rule 670).
-          go build -buildvcs=false -trimpath -ldflags $flags -o .\build\Server-Inventory-Configuration-Manager.exe ./src/app
+          go build -buildvcs=false -trimpath @size -ldflags $flags -o .\build\Server-Inventory-Configuration-Manager.exe ./src/app
+          if($LASTEXITCODE -ne 0){throw 'The build failed'}
+          $bytes = (Get-Item .\build\Server-Inventory-Configuration-Manager.exe).Length
+          Write-Output "Program size: $bytes bytes"
+          # 64 KB is room for the signature.
+          if ($native -and $bytes -gt 64MB - 64KB) { throw "The program is $bytes bytes. Installed versions up to 3.6.43 refuse an update over 64 MiB, so it could never reach them." }
       - name: Sign the executable before validation and checksums
         id: exe
         if: steps.signing.outputs.enabled == 'true'
@@ -412,6 +447,14 @@ jobs:
           $releases=@(gh release list --limit 100 --json tagName|ConvertFrom-Json)
           if($LASTEXITCODE -ne 0){throw 'Release lookup failed'}
           if(@($releases|Where-Object{$_.tagName -eq $tag}).Count){throw 'Existing releases are never overwritten'}
+      - name: Stamp the rehearsal version of a preview
+        if: needs.build.outputs.preview == 'true'
+        shell: powershell
+        run: |
+          # The update rehearsal needs signed previews of versions that no
+          # release has (native-switch.yml). Only this checkout is changed.
+          python .\scripts\set_version.py '${{ inputs.version }}'
+          if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
       - name: Collect the Go test results of every shard
         shell: powershell
         run: |

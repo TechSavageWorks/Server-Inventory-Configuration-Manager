@@ -68,7 +68,7 @@ const (
 	lrLoadFromFile = 0x0010
 )
 
-//go:embed Export-ServerInventory.ps1 Run-Inventory.ps1 Restore-ServerConfiguration.ps1 Export-MigrationBundle.ps1 Invoke-ServerMoveRemote.ps1 Invoke-RemoteDiscovery.ps1 Install-ReplicationAgent.ps1 Read-Directory.ps1 Set-Directory.ps1 Migrate-FileShares.ps1 Invoke-ShareMigrationRemote.ps1 Migrate-VmGuest.ps1 Build-ReceiverMedia.ps1 index.html favicon.ico app-icon.png assets/icons/server-inventory.svg
+//go:embed Export-ServerInventory.ps1 Run-Inventory.ps1 Restore-ServerConfiguration.ps1 Export-MigrationBundle.ps1 Invoke-ServerMoveRemote.ps1 Invoke-RemoteDiscovery.ps1 Install-ReplicationAgent.ps1 Read-Directory.ps1 Set-Directory.ps1 Migrate-FileShares.ps1 Invoke-ShareMigrationRemote.ps1 Migrate-VmGuest.ps1 Build-ReceiverMedia.ps1 favicon.ico app-icon.png assets/icons/server-inventory.svg
 var embeddedPayloads embed.FS
 
 var (
@@ -144,63 +144,66 @@ type logEntry struct {
 }
 
 type stateResponse struct {
-	ACLExport               aclExportState         `json:"aclExport"`
-	CollectionPreferences   *collectionPreferences `json:"collectionPreferences,omitempty"`
-	UI                      uiSettings             `json:"ui"`
-	MotionHost              motionHost             `json:"motionHost"`
-	RoleDetect              roleDetectState        `json:"roleDetect"`
-	Production              pgView                 `json:"production"`
-	RecoveryPoints          vmPointPolicy          `json:"recoveryPoints"`
-	TargetCheckpoints       []tcRecord             `json:"targetCheckpoints"`
-	TargetCheckpointScan    *tcScanView            `json:"targetCheckpointScan,omitempty"`
-	AppVersion              string                 `json:"appVersion"`
-	Closing                 bool                   `json:"closing"`
-	CollectorVersion        string                 `json:"collectorVersion"`
-	Update                  updateStateResponse    `json:"update"`
-	BuildIdentity           string                 `json:"buildIdentity"`
-	ComputerName            string                 `json:"computerName"`
-	SignedInAccount         string                 `json:"signedInAccount"`
-	IsAdministrator         bool                   `json:"isAdministrator"`
-	PowerShellPath          string                 `json:"powerShellPath"`
-	PowerShellVersion       string                 `json:"powerShellVersion"`
-	DefaultOutputRoot       string                 `json:"defaultOutputRoot"`
-	Status                  string                 `json:"status"`
-	Phase                   string                 `json:"phase"`
-	Message                 string                 `json:"message"`
-	CurrentStep             string                 `json:"currentStep"`
-	Progress                int                    `json:"progress"`
-	CompletedSteps          int                    `json:"completedSteps"`
-	TotalSteps              int                    `json:"totalSteps"`
-	WarningCount            int                    `json:"warningCount"`
-	ErrorCount              int                    `json:"errorCount"`
-	StartedAtUnixMs         int64                  `json:"startedAtUnixMs"`
-	EndedAtUnixMs           int64                  `json:"endedAtUnixMs"`
-	Running                 bool                   `json:"running"`
-	RunID                   string                 `json:"runId"`
-	OutputRoot              string                 `json:"outputRoot"`
-	PackagePath             string                 `json:"packagePath"`
-	ZipPath                 string                 `json:"zipPath"`
-	DocxReportPath          string                 `json:"docxReportPath"`
-	HtmlReportPath          string                 `json:"htmlReportPath"`
-	SummaryTextPath         string                 `json:"summaryTextPath"`
-	Bundle                  string                 `json:"bundle"`
-	BundleFailed            bool                   `json:"bundleFailed"`
-	LauncherLogPath         string                 `json:"launcherLogPath"`
-	DiagnosticPath          string                 `json:"diagnosticPath"`
-	LoadedReportAvailable   bool                   `json:"loadedReportAvailable"`
-	LoadedReportPath        string                 `json:"loadedReportPath"`
-	LoadedReportPackage     string                 `json:"loadedReportPackage"`
-	LoadedReportDocxPath    string                 `json:"loadedReportDocxPath"`
-	LoadedReportSummaryPath string                 `json:"loadedReportSummaryPath"`
-	LoadedReportName        string                 `json:"loadedReportName"`
-	LoadedReportSerial      uint64                 `json:"loadedReportSerial"`
-	Restore                 restoreStateResponse   `json:"restore"`
-	ServerMove              smStateResponse        `json:"serverMove"`
-	Migrate                 migrateStateResponse   `json:"migrate"`
-	VMware                  vmwareStateResponse    `json:"vmware"`
-	Convert                 convertStateResponse   `json:"convert"`
-	Logs                    []logEntry             `json:"logs"`
-	NextLogIndex            int                    `json:"nextLogIndex"`
+	ACLExport             aclExportState         `json:"aclExport"`
+	CollectionPreferences *collectionPreferences `json:"collectionPreferences,omitempty"`
+	UI                    uiSettings             `json:"ui"`
+	MotionHost            motionHost             `json:"motionHost"`
+	// NativeBuild: Settings offers the Windows window beside the browser's.
+	NativeBuild             bool                 `json:"nativeBuild,omitempty"`
+	WindowNotice            string               `json:"windowNotice,omitempty"`
+	RoleDetect              roleDetectState      `json:"roleDetect"`
+	Production              pgView               `json:"production"`
+	RecoveryPoints          vmPointPolicy        `json:"recoveryPoints"`
+	TargetCheckpoints       []tcRecord           `json:"targetCheckpoints"`
+	TargetCheckpointScan    *tcScanView          `json:"targetCheckpointScan,omitempty"`
+	AppVersion              string               `json:"appVersion"`
+	Closing                 bool                 `json:"closing"`
+	CollectorVersion        string               `json:"collectorVersion"`
+	Update                  updateStateResponse  `json:"update"`
+	BuildIdentity           string               `json:"buildIdentity"`
+	ComputerName            string               `json:"computerName"`
+	SignedInAccount         string               `json:"signedInAccount"`
+	IsAdministrator         bool                 `json:"isAdministrator"`
+	PowerShellPath          string               `json:"powerShellPath"`
+	PowerShellVersion       string               `json:"powerShellVersion"`
+	DefaultOutputRoot       string               `json:"defaultOutputRoot"`
+	Status                  string               `json:"status"`
+	Phase                   string               `json:"phase"`
+	Message                 string               `json:"message"`
+	CurrentStep             string               `json:"currentStep"`
+	Progress                int                  `json:"progress"`
+	CompletedSteps          int                  `json:"completedSteps"`
+	TotalSteps              int                  `json:"totalSteps"`
+	WarningCount            int                  `json:"warningCount"`
+	ErrorCount              int                  `json:"errorCount"`
+	StartedAtUnixMs         int64                `json:"startedAtUnixMs"`
+	EndedAtUnixMs           int64                `json:"endedAtUnixMs"`
+	Running                 bool                 `json:"running"`
+	RunID                   string               `json:"runId"`
+	OutputRoot              string               `json:"outputRoot"`
+	PackagePath             string               `json:"packagePath"`
+	ZipPath                 string               `json:"zipPath"`
+	DocxReportPath          string               `json:"docxReportPath"`
+	HtmlReportPath          string               `json:"htmlReportPath"`
+	SummaryTextPath         string               `json:"summaryTextPath"`
+	Bundle                  string               `json:"bundle"`
+	BundleFailed            bool                 `json:"bundleFailed"`
+	LauncherLogPath         string               `json:"launcherLogPath"`
+	DiagnosticPath          string               `json:"diagnosticPath"`
+	LoadedReportAvailable   bool                 `json:"loadedReportAvailable"`
+	LoadedReportPath        string               `json:"loadedReportPath"`
+	LoadedReportPackage     string               `json:"loadedReportPackage"`
+	LoadedReportDocxPath    string               `json:"loadedReportDocxPath"`
+	LoadedReportSummaryPath string               `json:"loadedReportSummaryPath"`
+	LoadedReportName        string               `json:"loadedReportName"`
+	LoadedReportSerial      uint64               `json:"loadedReportSerial"`
+	Restore                 restoreStateResponse `json:"restore"`
+	ServerMove              smStateResponse      `json:"serverMove"`
+	Migrate                 migrateStateResponse `json:"migrate"`
+	VMware                  vmwareStateResponse  `json:"vmware"`
+	Convert                 convertStateResponse `json:"convert"`
+	Logs                    []logEntry           `json:"logs"`
+	NextLogIndex            int                  `json:"nextLogIndex"`
 }
 
 type runResult struct {
@@ -260,6 +263,8 @@ type internalState struct {
 }
 
 type application struct {
+	// windowNotice is why the browser window opened in a native build.
+	windowNotice         string
 	growGate             growGate    // operations on this Windows target
 	growUI               growConsole // previews and activity on this console
 	trustOnce            sync.Once
@@ -293,38 +298,45 @@ type application struct {
 	windowGeometry       windowGeometryRuntime
 	installing           bool
 	criticalOperations   int
+	criticalRunning      []criticalOperation
 	uiReady              bool
 	closing              bool
 	token                string
 	// launchKey opens the window's page (windowURL); it is never written to a file.
 	launchKey string
 	// rest is the REST API (restapi_windows.go, rule 227).
-	rest                    *restRuntime
-	computerName            string
-	signedInAccount         string
-	admin                   bool
-	powerShellPath          string
-	powerShellVersion       string
-	defaultOutputRoot       string
-	state                   internalState
-	logs                    []logEntry
-	nextLogIndex            int
-	completedCollectors     map[string]bool
-	cmd                     *exec.Cmd
-	launcherLog             *os.File
-	temporaryDirectory      string
-	aclControlPath          string
-	server                  *http.Server
-	shutdown                chan struct{}
-	shutdownOnce            sync.Once
-	lastClientActivity      time.Time
-	pageReads               map[*http.Request]struct{} // the page's requests being answered (rule 378)
-	lmTelling               sync.Map                   // jobs whose target is told of a rollback when it answers (rule 398)
-	moveHoldUntil           time.Time                  // a rollback of a live move goes on until then (rule 378)
-	webViewSetupRunning     bool
-	elevationPending        bool
-	browserCmd              *exec.Cmd
-	webView                 *webViewHost
+	rest                *restRuntime
+	computerName        string
+	signedInAccount     string
+	admin               bool
+	powerShellPath      string
+	powerShellVersion   string
+	defaultOutputRoot   string
+	state               internalState
+	logs                []logEntry
+	nextLogIndex        int
+	completedCollectors map[string]bool
+	cmd                 *exec.Cmd
+	launcherLog         *os.File
+	temporaryDirectory  string
+	aclControlPath      string
+	server              *http.Server
+	shutdown            chan struct{}
+	shutdownOnce        sync.Once
+	lastClientActivity  time.Time
+	pageReads           map[*http.Request]struct{} // the page's requests being answered (rule 378)
+	lmTelling           sync.Map                   // jobs whose target is told of a rollback when it answers (rule 398)
+	moveHoldUntil       time.Time                  // a rollback of a live move goes on until then (rule 378)
+	webViewSetupRunning bool
+	elevationPending    bool
+	browserCmd          *exec.Cmd
+	webView             *webViewHost
+	nativeWindowOpen    bool // the native window is open (docs/NATIVE_UI.md)
+	// nativeWindowHWND and nativeWindowClose let the updater confirm a
+	// healthy start and close the native window before an install, as it
+	// does for the built-in WebView2 window.
+	nativeWindowHWND        uintptr
+	nativeWindowClose       func()
 	browserProfileDirectory string
 	loadedReportPath        string
 	loadedReportPackage     string
@@ -1336,12 +1348,20 @@ func newApplication() (*application, error) {
 		signedInAccount:     signedInAccountName(),
 		admin:               isAdministrator(),
 		powerShellPath:      psPath,
-		powerShellVersion:   queryPowerShellVersion(psPath),
 		defaultOutputRoot:   defaultOutputRoot(),
 		completedCollectors: make(map[string]bool),
 		shutdown:            make(chan struct{}),
 		lastClientActivity:  time.Now(),
 	}
+	// Reading the PowerShell version starts a PowerShell and took about
+	// 0.75 s on Server 2025, most of the app's start. The page only shows
+	// it, so it is read in the background (docs/NATIVE_UI.md).
+	go func() {
+		version := queryPowerShellVersion(psPath)
+		app.mu.Lock()
+		app.powerShellVersion = version
+		app.mu.Unlock()
+	}()
 	app.state = internalState{
 		Status: "idle",
 		Phase:  "Ready", Message: "Choose an output directory and review the collection scope.",
@@ -1512,6 +1532,8 @@ func (a *application) snapshot(since int) stateResponse {
 		CollectionPreferences:   a.collectionPreferences,
 		UI:                      a.uiSettings,
 		MotionHost:              readMotionHost(),
+		NativeBuild:             nativeBuild(),
+		WindowNotice:            a.windowNotice,
 		RoleDetect:              a.roleDetectStateLocked(),
 		Production:              a.prodGuard.View(),
 		RecoveryPoints:          a.pointPolicy,
@@ -1603,7 +1625,7 @@ func (a *application) handleIndex(response http.ResponseWriter, request *http.Re
 		return
 	}
 	a.setLastClientActivity()
-	data, err := embeddedPayloads.ReadFile("index.html")
+	data, err := pageHTML()
 	if err != nil {
 		http.Error(response, "The embedded interface could not be loaded.", http.StatusInternalServerError)
 		return
@@ -2207,7 +2229,12 @@ func (a *application) handleUpdateInstall(response http.ResponseWriter, request 
 	if request.Body != nil {
 		_ = json.NewDecoder(io.LimitReader(request.Body, 4096)).Decode(&payload)
 	}
-	if err := a.installReadyUpdateWith(payload.StopCopies); err != nil {
+	writeInstallAnswer(response, a.installReadyUpdateWith(payload.StopCopies))
+}
+
+// writeInstallAnswer says that the install began, or why not.
+func writeInstallAnswer(response http.ResponseWriter, err error) {
+	if err != nil {
 		body := map[string]any{"ok": false, "error": err.Error()}
 		var copies installCopiesError
 		if errors.As(err, &copies) {
@@ -2699,6 +2726,10 @@ func (a *application) idleMonitor() {
 			if a.webView != nil && a.webView.alive() {
 				idleFor = 0
 			}
+			// The native window's close is authoritative too.
+			if a.nativeWindowOpen {
+				idleFor = 0
+			}
 			// Never abandon work part way through: wait for it to finish even
 			// if the interface has gone away (rule 363).
 			if a.idleWorkRunningLocked() {
@@ -3032,6 +3063,7 @@ func (a *application) serve(listener net.Listener) error {
 	mux.HandleFunc("/api/update/check", a.handleUpdateCheck)
 	mux.HandleFunc("/api/update/download", a.handleUpdateDownload)
 	mux.HandleFunc("/api/update/install", a.handleUpdateInstall)
+	mux.HandleFunc("/api/update/back", a.handleUpdateBack)
 	mux.HandleFunc("/api/update/channel", a.handleUpdateChannel)
 	mux.HandleFunc("/api/update/prefs", a.handleUpdatePrefs)
 	mux.HandleFunc("/api/reset", a.handleReset)
@@ -3119,7 +3151,7 @@ func runManager() {
 		waitForProcessExit(pid, 60*time.Second)
 	}
 	// Before anything is loaded: a second copy would run the same jobs.
-	if !onlyOpenCopy() {
+	if !onlyOpenCopy(healthToken != "") {
 		return
 	}
 
@@ -3159,17 +3191,35 @@ func runManager() {
 	if iconData, iconErr := embeddedPayloads.ReadFile("favicon.ico"); iconErr == nil {
 		_ = writeDesktopMetadata(windowIconPath, iconData)
 	}
-	if app.openWindow(app.windowURL(address.String(), profileID), runtimeDir, windowIconPath, profileID) {
+	opening := newNativeOpening(runtimeDir, nativeBuild(), healthToken, os.Getenv(nativeWindowEnv))
+	if app.openWindow(app.windowURL(address.String(), profileID), runtimeDir, windowIconPath, profileID, opening) {
 		go app.confirmHealthyWindowAndMark(healthToken)
 		// The authenticated UI-ready event starts the scheduler after the first paint.
 		<-app.shutdown
 	}
+	opening.clear()
 	removeCLIEndpoint(cliFile, address.Port)
 	_ = os.Remove(urlFile)
 	_ = os.Remove(windowIconPath)
 }
 
-func (app *application) openWindow(url, runtimeDir, windowIconPath, profileID string) bool {
+func (app *application) openWindow(url, runtimeDir, windowIconPath, profileID string, opening *nativeOpening) bool {
+	if nativeWindowRequested(app.uiSettings.Window) {
+		if opening.stopped {
+			app.logUpdate("The native window stopped while it opened last time; opening the browser window this once")
+			app.mu.Lock()
+			app.windowNotice = nativeStoppedNotice
+			app.mu.Unlock()
+		} else {
+			opening.begin()
+			if app.openNativeWindow(url) {
+				app.logUpdate("Opened the native window")
+				time.AfterFunc(nativeOpeningSettle, opening.clear)
+				return true
+			}
+			opening.clear()
+		}
+	}
 	browserCmd, browserProfileDirectory, openErr := openInterfaceURL(url, filepath.Join(runtimeDir, "Browser-"+profileID))
 	if openErr != nil {
 		// Managed PCs often turn off guest browsing. Show the same interface in
@@ -3190,11 +3240,23 @@ func (app *application) openWindow(url, runtimeDir, windowIconPath, profileID st
 				installed, cancelled = offerWebViewSetup(app, reason)
 				app.setLastClientActivity()
 				app.setWebViewSetupRunning(false)
+				if app.isClosing() {
+					// An update closes the application while the question is
+					// open: open no window, and let the closing finish.
+					app.stopServer()
+					return false
+				}
 				if installed {
 					host, hostErr = startWebViewHost(app, url, filepath.Join(runtimeDir, "WebView2"), windowIconPath)
 					cancelled = false
 				}
 			}
+		}
+		if hostErr != nil && nativeBuild() && app.openNativeWindow(url) {
+			// The earlier interface was chosen in Settings, but no browser and
+			// no WebView2 opens here: the application still opens.
+			app.logUpdate("Opened the native window: the browser window could not open: %v", hostErr)
+			return true
 		}
 		if hostErr != nil {
 			if !cancelled {

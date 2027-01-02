@@ -1,0 +1,470 @@
+{
+ "GET /api/state": {
+  "ui": {
+   "schema": 1,
+   "confirmStyle": "tick",
+   "timeFormat": "12"
+  },
+  "computerName": "HV01",
+  "signedInAccount": "EXAMPLE\\admin",
+  "isAdministrator": true,
+  "running": false,
+  "vmware": {
+   "running": false,
+   "action": "hvconnect",
+   "status": "hvconnecting",
+   "message": "Connecting to hvclu01.example.com with PowerShell remoting.",
+   "guestSerial": 3,
+   "guestMessage": "",
+   "guestError": false,
+   "guestWorkPath": "C:\\Users\\admin\\AppData\\Local\\Server Inventory Configuration Manager\\Guest-Migration",
+   "guestTarget": {
+    "mode": "direct",
+    "modeName": "PowerShell Direct",
+    "label": "APP01",
+    "vm": "APP01",
+    "user": "EXAMPLE\\admin",
+    "hasPassword": true,
+    "kept": "vcenter",
+    "keptSource": "vCenter",
+    "keptAt": "2026-12-20T15:00:00Z"
+   },
+   "guestAuto": {
+    "user": "EXAMPLE\\admin",
+    "hasPassword": true
+   },
+   "hyperVHere": true,
+   "remember": {
+    "enabled": false,
+    "entries": []
+   },
+   "connections": [
+    {
+     "server": "vcenter.example.com",
+     "kind": "vsphere",
+     "serverType": "vCenter Server",
+     "product": "VMware vCenter Server 8.0.2",
+     "account": "EXAMPLE\\svc-migrate",
+     "signedIn": true,
+     "active": true,
+     "vms": 16,
+     "hosts": 4,
+     "collectedAt": "2026-11-20T12:00:00Z",
+     "target": "hyperv",
+     "ready": 6,
+     "review": 6,
+     "blocked": 2,
+     "skip": 2
+    }
+   ],
+   "linuxFix": {
+    "accounts": [
+     {
+      "key": "vm:web02",
+      "user": "root",
+      "address": "192.0.2.52"
+     }
+    ],
+    "runs": [
+     {
+      "key": "vm:web02",
+      "vm": "WEB02",
+      "address": "192.0.2.52",
+      "mode": "fixup",
+      "modeTitle": "Fix up after the cutover",
+      "state": "running",
+      "message": "Installing the Hyper-V daemons.",
+      "started": "2026-12-21T16:38:00Z",
+      "steps": [
+       {
+        "step": "Network",
+        "status": "done",
+        "message": "eth0 keeps 192.0.2.52/24."
+       },
+       {
+        "step": "VMware Tools",
+        "status": "warning",
+        "message": "open-vm-tools is still running."
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ "GET /api/linuxfix": {
+  "ok": true,
+  "linuxFix": {
+   "accounts": [],
+   "runs": []
+  }
+ },
+ "POST /api/linuxfix": {
+  "ok": false,
+  "error": "The SSH host key of undefined is not trusted yet.",
+  "hostKey": "SHA256:ex4mpleHostKeyForTheDemoOnlyZm9vYmFy",
+  "changed": false
+ },
+ "GET /api/vmware/guest-target": {
+  "ok": true
+ },
+ "POST /api/vmware/guest-target": {
+  "ok": true
+ },
+ "GET /api/vmware/guest-target/vms": {
+  "ok": true,
+  "vms": [
+   {
+    "name": "PRINT01",
+    "id": "6f1c7a3e-1b2c-4d5e-8f90-0a1b2c3d4e51",
+    "state": "Running",
+    "host": "",
+    "cutOver": "2026-12-25T11:07:52.947Z",
+    "via": "Migration plan",
+    "fix": {
+     "vm": "PRINT01",
+     "hyperVId": "6f1c7a3e-1b2c-4d5e-8f90-0a1b2c3d4e51",
+     "host": "",
+     "via": "PowerShell Direct on this host",
+     "state": "done",
+     "message": "Fixed up: IP settings carried over, VMware Tools removed, Windows activated.",
+     "started": "2026-12-25T11:07:52.947Z",
+     "finished": "2026-12-25T11:15:52.947Z",
+     "steps": [
+      {
+       "step": "Wait for Windows",
+       "status": "done",
+       "message": "Windows in PRINT01 answered after 1 minute 50 seconds."
+      },
+      {
+       "step": "Hidden VMware adapters",
+       "status": "done",
+       "message": "Removed 1 hidden vmxnet3 adapter."
+      },
+      {
+       "step": "Network",
+       "status": "done",
+       "message": "Put 192.0.2.x/24, gateway 192.0.2.1 and DNS 192.0.2.21, 192.0.2.22 on \"Ethernet\" (matched by MAC). No duplicate address."
+      },
+      {
+       "step": "Data disks",
+       "status": "done",
+       "message": "All disks online."
+      },
+      {
+       "step": "VMware Tools",
+       "status": "done",
+       "message": "Removed VMware Tools and its leftovers; Windows restarts in 60 seconds."
+      },
+      {
+       "step": "Activation",
+       "status": "done",
+       "message": "Windows is activated (KMS)."
+      }
+     ]
+    }
+   },
+   {
+    "name": "HV-TEST01",
+    "id": "98f13acd-ff27-4ca0-8a76-a101ba8f87f2",
+    "state": "Running",
+    "host": ""
+   },
+   {
+    "name": "JUMP01",
+    "id": "06e35170-5a3e-4606-8e37-b8be5f44685b",
+    "state": "Running",
+    "host": ""
+   }
+  ]
+ },
+ "POST /api/vmware/guest-target/vms": {
+  "ok": true,
+  "vms": [
+   {
+    "name": "PRINT01",
+    "id": "6f1c7a3e-1b2c-4d5e-8f90-0a1b2c3d4e51",
+    "state": "Running",
+    "host": "",
+    "cutOver": "2026-12-25T11:07:52.947Z",
+    "via": "Migration plan",
+    "fix": {
+     "vm": "PRINT01",
+     "hyperVId": "6f1c7a3e-1b2c-4d5e-8f90-0a1b2c3d4e51",
+     "host": "",
+     "via": "PowerShell Direct on this host",
+     "state": "done",
+     "message": "Fixed up: IP settings carried over, VMware Tools removed, Windows activated.",
+     "started": "2026-12-25T11:07:52.947Z",
+     "finished": "2026-12-25T11:15:52.947Z",
+     "steps": [
+      {
+       "step": "Wait for Windows",
+       "status": "done",
+       "message": "Windows in PRINT01 answered after 1 minute 50 seconds."
+      },
+      {
+       "step": "Hidden VMware adapters",
+       "status": "done",
+       "message": "Removed 1 hidden vmxnet3 adapter."
+      },
+      {
+       "step": "Network",
+       "status": "done",
+       "message": "Put 192.0.2.x/24, gateway 192.0.2.1 and DNS 192.0.2.21, 192.0.2.22 on \"Ethernet\" (matched by MAC). No duplicate address."
+      },
+      {
+       "step": "Data disks",
+       "status": "done",
+       "message": "All disks online."
+      },
+      {
+       "step": "VMware Tools",
+       "status": "done",
+       "message": "Removed VMware Tools and its leftovers; Windows restarts in 60 seconds."
+      },
+      {
+       "step": "Activation",
+       "status": "done",
+       "message": "Windows is activated (KMS)."
+      }
+     ]
+    }
+   },
+   {
+    "name": "HV-TEST01",
+    "id": "8382b0ad-72f8-4150-8729-6d2f0ff79f94",
+    "state": "Running",
+    "host": ""
+   },
+   {
+    "name": "JUMP01",
+    "id": "a05f3f08-b068-4d85-8854-580dc9704824",
+    "state": "Running",
+    "host": ""
+   }
+  ]
+ },
+ "GET /api/vmware/guest": {
+  "ok": true,
+  "serial": 3,
+  "result": {
+   "State": {
+    "ComputerName": "APP01",
+    "Domain": "example.com",
+    "OperatingSystem": "Windows Server 2019 Standard",
+    "Firmware": "UEFI",
+    "SecureBoot": true,
+    "Platform": {
+     "Name": "Hyper-V"
+    },
+    "Adapters": [
+     {
+      "InterfaceIndex": 7,
+      "Name": "Ethernet 2",
+      "Description": "Microsoft Hyper-V Network Adapter",
+      "MacAddress": "00-15-5D-01-02-03",
+      "Addresses": [
+       {
+        "Address": "169.254.10.4",
+        "PrefixLength": 16,
+        "Origin": "WellKnown"
+       }
+      ]
+     }
+    ],
+    "Disks": [
+     {
+      "Number": 0,
+      "FriendlyName": "Msft Virtual Disk",
+      "SizeBytes": 137438953472,
+      "IsBoot": true,
+      "IsSystem": true
+     },
+     {
+      "Number": 1,
+      "FriendlyName": "Msft Virtual Disk",
+      "SizeBytes": 536870912000,
+      "IsOffline": true,
+      "OfflineReason": "Policy"
+     }
+    ],
+    "VmwareTools": {
+     "Installed": true,
+     "Version": "12.3.0"
+    }
+   },
+   "Capture": {
+    "CapturedAt": "2026-12-20T15:00:00Z",
+    "Findings": [
+     {
+      "Severity": "warning",
+      "Message": "BitLocker is off on every drive."
+     }
+    ],
+    "State": {
+     "Adapters": [
+      {
+       "Name": "Ethernet0",
+       "MacAddress": "00-50-56-AA-BB-CC",
+       "Static": true,
+       "Addresses": [
+        {
+         "Address": "192.0.2.40",
+         "PrefixLength": 24,
+         "Origin": "Manual"
+        }
+       ],
+       "Gateways": [
+        {
+         "NextHop": "192.0.2.1"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "TargetChecks": [
+    {
+     "Target": "hyperv",
+     "Severity": "good",
+     "Message": "The Hyper-V storage and network drivers are in the driver store."
+    }
+   ],
+   "Ghosts": [
+    {
+     "InstanceId": "PCI\\VEN_15AD&DEV_07B0\\1",
+     "Description": "vmxnet3 Ethernet Adapter",
+     "Vmware": true
+    }
+   ],
+   "MissingAddresses": [
+    "192.0.2.40"
+   ],
+   "Activation": {
+    "Severity": "warning",
+    "Message": "Windows is not activated.",
+    "Licensed": false,
+    "Channel": "Volume:GVLK",
+    "Status": "Notification",
+    "CanActivate": true
+   },
+   "RollbackAvailable": false
+  }
+ },
+ "POST /api/vmware/guest": {
+  "ok": true,
+  "serial": 3,
+  "result": {
+   "State": {
+    "ComputerName": "APP01",
+    "Domain": "example.com",
+    "OperatingSystem": "Windows Server 2019 Standard",
+    "Firmware": "UEFI",
+    "SecureBoot": true,
+    "Platform": {
+     "Name": "Hyper-V"
+    },
+    "Adapters": [
+     {
+      "InterfaceIndex": 7,
+      "Name": "Ethernet 2",
+      "Description": "Microsoft Hyper-V Network Adapter",
+      "MacAddress": "00-15-5D-01-02-03",
+      "Addresses": [
+       {
+        "Address": "169.254.10.4",
+        "PrefixLength": 16,
+        "Origin": "WellKnown"
+       }
+      ]
+     }
+    ],
+    "Disks": [
+     {
+      "Number": 0,
+      "FriendlyName": "Msft Virtual Disk",
+      "SizeBytes": 137438953472,
+      "IsBoot": true,
+      "IsSystem": true
+     },
+     {
+      "Number": 1,
+      "FriendlyName": "Msft Virtual Disk",
+      "SizeBytes": 536870912000,
+      "IsOffline": true,
+      "OfflineReason": "Policy"
+     }
+    ],
+    "VmwareTools": {
+     "Installed": true,
+     "Version": "12.3.0"
+    }
+   },
+   "Capture": {
+    "CapturedAt": "2026-12-20T15:00:00Z",
+    "Findings": [
+     {
+      "Severity": "warning",
+      "Message": "BitLocker is off on every drive."
+     }
+    ],
+    "State": {
+     "Adapters": [
+      {
+       "Name": "Ethernet0",
+       "MacAddress": "00-50-56-AA-BB-CC",
+       "Static": true,
+       "Addresses": [
+        {
+         "Address": "192.0.2.40",
+         "PrefixLength": 24,
+         "Origin": "Manual"
+        }
+       ],
+       "Gateways": [
+        {
+         "NextHop": "192.0.2.1"
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "TargetChecks": [
+    {
+     "Target": "hyperv",
+     "Severity": "good",
+     "Message": "The Hyper-V storage and network drivers are in the driver store."
+    }
+   ],
+   "Ghosts": [
+    {
+     "InstanceId": "PCI\\VEN_15AD&DEV_07B0\\1",
+     "Description": "vmxnet3 Ethernet Adapter",
+     "Vmware": true
+    }
+   ],
+   "MissingAddresses": [
+    "192.0.2.40"
+   ],
+   "Activation": {
+    "Severity": "warning",
+    "Message": "Windows is not activated.",
+    "Licensed": false,
+    "Channel": "Volume:GVLK",
+    "Status": "Notification",
+    "CanActivate": true
+   },
+   "RollbackAvailable": false
+  }
+ },
+ "GET /api/vmware/guest-load": {
+  "ok": true,
+  "selected": true
+ },
+ "POST /api/vmware/guest-load": {
+  "ok": true,
+  "selected": true
+ }
+}

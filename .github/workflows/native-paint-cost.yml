@@ -1,0 +1,35 @@
+name: Native paint cost
+# Development branch of the native window only: measures what a repaint costs.
+on:
+  push:
+    branches: [claude/project-thread-ozmk03]
+    paths: [.github/workflows/native-paint-cost.yml, scripts/Measure-NativeOpening.ps1, src/app/nativeui/stills.go, src/app/nativeui/win32/**]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.20.14'
+      - name: Measure the real window
+        shell: powershell
+        run: |
+          go test ./src/app/nativeui/win32
+          $tests=$LASTEXITCODE
+          python scripts/pack_page.py
+          go build -tags packedpage -trimpath "-gcflags=serverinventory/...=-l" "-gcflags=github.com/vmware/...=-l" -ldflags "-s -w -H=windowsgui" -o build\Server-Inventory-Configuration-Manager.exe ./src/app
+          if($LASTEXITCODE){exit 1}
+          .\scripts\Measure-NativeOpening.ps1 -ExecutablePath build\Server-Inventory-Configuration-Manager.exe -OutFolder build\measure
+          if($tests){throw 'The tests of the window failed.'}
+      # How thick Edge and the native window draw the same text.
+      - name: Ink of text in Edge
+        if: always()
+        shell: powershell
+        run: |
+          $env:SIMM_TEXT_INK=Join-Path $env:RUNNER_TEMP 'ink'
+          New-Item -ItemType Directory -Force $env:SIMM_TEXT_INK | Out-Null
+          go test -count=1 -v -run TestTextInkAgainstEdge ./src/app/nativeui/win32

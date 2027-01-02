@@ -52,11 +52,13 @@ type pagePane struct {
 	nSel   int
 	// room is the space the pane shares with its list (dpScroller's
 	// clientHeight and the list's width).
-	room   Size
-	short  bool // the window is under 700 px tall
-	right  bool
-	x      *Ctx
-	change func()
+	room  Size
+	short bool // the window is under 700 px tall
+	// least is the largest BodyLeast so far, while heights gives leastIn.
+	least, leastIn float64
+	right          bool
+	x              *Ctx
+	change         func()
 }
 
 // UsePage gives the pane the page's look and controls. change lays the
@@ -66,7 +68,7 @@ func (p *DetailsPane) UsePage(store PaneStore, inline bool, change func()) {
 	p.Remember(store, change)
 	g := p.page
 	g.on, g.inline = true, inline
-	p.title.Mono, p.title.Size, p.title.FzMin, p.title.Weight = false, 13.5, 10.5, WeightSemibold
+	p.title.Mono, p.title.Size, p.title.FzMin, p.title.Weight = false, 13.5, 10.5, WeightBold
 	p.title.ColorFn = func(x *Ctx) Color {
 		if g.nSel >= 2 {
 			return x.Theme.Themed(Hex("#1d4ed8"), TwinText)
@@ -155,6 +157,9 @@ func (p *DetailsPane) dockedRight(x *Ctx) bool {
 	return s.Right && !s.Hide
 }
 
+// DockedRight says whether the pane stands beside its list now.
+func (p *DetailsPane) DockedRight(x *Ctx) bool { return p.dockedRight(x) }
+
 // widths is dpRightWidthLimits.
 func (g *pagePane) widths() (max, def float64) {
 	max = math.Max(paneRightMinW, math.Min(paneRightMaxW, math.Round(g.room.W*0.48)))
@@ -174,20 +179,36 @@ func (p *DetailsPane) rightW() float64 {
 	return math.Max(paneRightMinW, math.Min(max, w))
 }
 
+// SetRoom gives the size of the area the pane shares with its list
+// (dpScroller's), for a window that lays the pane out itself.
+func (p *DetailsPane) SetRoom(s Size) { p.page.room = s }
+
 // heights is dpLimits, for the body.
 func (p *DetailsPane) heights() (max, def float64) {
 	h := p.page.room.H
 	if h <= 0 {
 		h = 600
 	}
+	if p.Low {
+		return math.Max(110, math.Round(h*0.62)), paneBodyMin
+	}
 	max = math.Max(110, math.Round(h*0.62))
 	if h < 600 {
-		def = math.Max(paneBodyMin, math.Round(h*0.2))
+		def = math.Max(paneBodyMin, math.Min(230, h-355))
 	} else {
 		def = math.Max(110, math.Min(340, math.Round(h*0.34)))
 	}
 	if !p.page.short {
-		def = math.Max(def, p.BodyLeast)
+		// The start height depends on the picked row. Picking another one never
+		// makes the pane lower: the list above would grow and its rows move
+		// away from under the pointer, so a double click opened another row
+		// (rule 543).
+		g := p.page
+		if g.leastIn != max {
+			g.least, g.leastIn = 0, max
+		}
+		g.least = math.Max(g.least, p.BodyLeast)
+		def = math.Max(def, g.least)
 	}
 	return max, math.Min(max, def)
 }
@@ -236,25 +257,31 @@ func (p *DetailsPane) arrange(right bool) {
 	buttons := HBox(8, p.tools, g.dock, g.hide)
 	buttons.Align = AlignCenter
 	p.tools.Hidden = len(p.tools.Children) == 0
-	p.badges.Hidden = len(p.badges.Children) == 0
+	p.badges.Hidden, p.act.Hidden = len(p.badges.Children) == 0, len(p.act.Children) == 0
 	p.badges.Wrap, p.badges.RowGap = right, 4
 	if !right {
 		p.head.Axis, p.head.Gap, p.head.Align = AxisRow, 8, AlignCenter
 		p.head.Style.Padding = Insets{Top: 4, Right: 10, Bottom: 4, Left: 10}
-		p.head.Children = []Widget{p.title, p.badges, p.meta, g.count, g.clear, Spacer(), buttons}
+		p.head.Children = []Widget{p.title, p.badges, p.meta, p.act, g.count, g.clear, Spacer(), buttons}
+		if g.inline && p.tools.Hidden {
+			// .dp-inline .dp-tools has no margin of its own: without tasks,
+			// Hide details stands beside the title.
+			p.head.Children = []Widget{p.title, p.badges, p.meta, p.act, g.count, g.clear, buttons, Spacer()}
+		}
 		return
 	}
 	first := HBox(8, p.title, g.count, g.clear)
 	first.Align = AlignCenter
 	p.head.Axis, p.head.Gap, p.head.Align = AxisColumn, 4, AlignStretch
 	p.head.Style.Padding = Insets{Top: 4, Right: 10, Bottom: 5, Left: 10}
-	p.head.Children = []Widget{first, p.badges, p.meta, HBox(0, Spacer(), buttons)}
+	p.head.Children = []Widget{first, p.badges, p.meta, p.act, HBox(0, Spacer(), buttons)}
 }
 
 // layoutPage lays the page look out in r.
 func (p *DetailsPane) layoutPage(x *Ctx, r Rect) {
 	g := p.page
 	right := p.dockedRight(x)
+	p.meta.Hidden = p.meta.Text == "" || (p.MetaOver > 0 && x.ViewW() <= p.MetaOver)
 	g.dock.Hidden = !p.canDockRight(x)
 	p.arrange(right)
 	in := p.inner()
@@ -268,6 +295,7 @@ func (p *DetailsPane) layoutPage(x *Ctx, r Rect) {
 	}
 	if hidden {
 		p.head.Layout(x, Rect{in.X, in.Y, in.W, pageHeadH - 1})
+		p.clearHidden()
 		return
 	}
 	if right {
@@ -389,7 +417,7 @@ func (p *DetailsPane) gripKey(k Key) bool {
 func (b *Box) layoutBeside(x *Ctx, in Rect, p *DetailsPane) {
 	at, pane := -1, -1
 	for i, c := range b.Children {
-		if c == Widget(p) {
+		if h, ok := c.(interface{ HeldPane() *DetailsPane }); ok && h.HeldPane() == p {
 			pane = i
 		}
 		if at < 0 && (c == b.LeftFrom || b.LeftFrom == nil && c.Base().Grow > 0 && Visible(c)) {
@@ -413,17 +441,86 @@ func (b *Box) layoutBeside(x *Ctx, in Rect, p *DetailsPane) {
 		in.H = math.Max(0, in.H-h-b.Gap)
 	}
 	w := p.rightW()
+	left := &Box{Axis: AxisColumn, Gap: b.Gap, beside: true}
+	left.Children = b.Children[at:pane]
+	leftH := left.Measure(x, Size{math.Max(0, in.W-w-8), math.Inf(1)}).H
 	col(b.Children[at:pane], Rect{in.X, in.Y, math.Max(0, in.W-w-8), in.H})
+	right := b.Children[pane:]
+	if band, ok := right[0].(*DockBand); ok {
+		// The band stands beside the list, so it has no line over it.
+		band.Bounds = Rect{in.Right() - w, in.Y, w, in.H}
+		band.beside = true
+		right = append(append([]Widget(nil), band.Children...), right[1:]...)
+	}
+	// The pane is as tall as its own details or the list beside it, whichever
+	// is more, and the lines after it stand right under it.
+	most := math.Max(p.besideH(x, w), leftH)
+	if after := (&Box{Axis: AxisColumn, Gap: b.Gap, Node: Node{Children: withoutPane(right, p)}}); len(after.visible()) > 0 {
+		most += after.Measure(x, Size{w, math.Inf(1)}).H + b.Gap
+	}
+	if most < in.H {
+		in.H = most
+	}
 	p.Grow = 1
-	col(b.Children[pane:], Rect{in.Right() - w, in.Y, w, in.H})
+	col(right, Rect{in.Right() - w, in.Y, w, in.H})
 	p.Grow = 0
+}
+
+func withoutPane(kids []Widget, p *DetailsPane) []Widget {
+	var out []Widget
+	for _, c := range kids {
+		if h, ok := c.(interface{ HeldPane() *DetailsPane }); ok && h.HeldPane() == p {
+			continue
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// besideH is how tall the pane docked right is for what it shows.
+func (p *DetailsPane) besideH(x *Ctx, w float64) float64 {
+	p.arrange(true)
+	in := w - 2 - pageGrip
+	h := 2 + MeasureOf(x, p.head, Size{in, math.Inf(1)}).H
+	h += math.Max(120, MeasureOf(x, p.content, Size{in, math.Inf(1)}).H)
+	if p.Tasks != nil && !p.Tasks.Hidden {
+		p.Tasks.Under = true
+		h += math.Min(pageTasksMaxH, p.Tasks.natural(in))
+	}
+	return math.Max(paneBesideMin, h)
+}
+
+const paneBesideMin = 260
+
+// HeldPane is the pane itself, for the column that places it.
+func (p *DetailsPane) HeldPane() *DetailsPane {
+	if p.paged() {
+		return p
+	}
+	return nil
+}
+
+// sizedPane is the pane whose height follows the room its column has: every
+// pane that remembers its state, Jobs' among them.
+func (b *Box) sizedPane() *DetailsPane {
+	if p := b.paneOf(); p != nil {
+		return p
+	}
+	for _, c := range b.Children {
+		if p, ok := c.(*DetailsPane); ok && p.page != nil {
+			return p
+		}
+	}
+	return nil
 }
 
 // paneOf is the details pane among a column's children, if any.
 func (b *Box) paneOf() *DetailsPane {
 	for _, c := range b.Children {
-		if p, ok := c.(*DetailsPane); ok && p.paged() {
-			return p
+		if h, ok := c.(interface{ HeldPane() *DetailsPane }); ok {
+			if p := h.HeldPane(); p != nil {
+				return p
+			}
 		}
 	}
 	return nil
@@ -509,7 +606,7 @@ func (l *TaskList) placePage() ([]taskText, float64) {
 			put(t, pageTaskH, false, danger)
 		}
 	}
-	if l.Primary == nil && len(l.Groups) == 0 && len(l.Danger) == 0 {
+	if l.empty() {
 		return nil, 0
 	}
 	gap()
@@ -519,6 +616,29 @@ func (l *TaskList) placePage() ([]taskText, float64) {
 		gap()
 		put(l.Primary, pageTaskPrim, true, false)
 		y += 4
+	} else if !l.Flow {
+		gap()
+		y += pageTaskPrim + 4
+	}
+	lead := l.dangerLeads()
+	danger := func() {
+		n := float64(len(l.Danger))
+		if n == 0 {
+			return
+		}
+		gap()
+		need := 9 + n*pageTaskH + (n-1)*6
+		if bottom := r.Bottom() - 8 - need - l.alsoH(pageTaskH, 8) - l.offset; !lead && bottom > y {
+			y = bottom
+		}
+		if !lead {
+			heads = append(heads, taskText{"\x00line", math.Round(y)})
+			y += 9
+		}
+		rows(l.Danger, true)
+	}
+	if lead {
+		danger()
 	}
 	for _, g := range l.Groups {
 		gap()
@@ -530,18 +650,18 @@ func (l *TaskList) placePage() ([]taskText, float64) {
 		}
 		rows(g.Tasks, false)
 	}
-	if n := float64(len(l.Danger)); n > 0 {
+	if !lead {
+		danger()
+	}
+	if len(l.Also) > 0 {
 		gap()
-		need := 9 + n*pageTaskH + (n-1)*6
-		if bottom := r.Bottom() - 8 - need - l.offset; bottom > y {
-			y = bottom
-		}
-		heads = append(heads, taskText{"\x00line", math.Round(y)})
-		y += 9
-		rows(l.Danger, true)
+		rows(l.Also, false)
 	}
 	return heads, y - top + 16
 }
+
+// NaturalH is the column's own height at width w.
+func (l *TaskList) NaturalH(w float64) float64 { return l.natural(w) }
 
 // natural is the column's own height at width w, for a pane docked right.
 func (l *TaskList) natural(w float64) float64 {
@@ -573,7 +693,7 @@ func (l *TaskList) paintPageHead(x *Ctx, c Canvas, h taskText, first bool) {
 		c.FillRect(Rect{left, h.y, r.Right() - 8 - left, 1}, t.Themed(Hex("#e4e8ef"), TwinFill))
 		return
 	}
-	f, ink := t.SansFont(x.FzSize(12.5, 10.5), WeightSemibold), t.Themed(Hex("#1b2942"), TwinText)
+	f, ink := t.SansFont(x.FzSize(12.5, 10.5), WeightBold), t.Themed(Hex("#1b2942"), TwinText)
 	if !first {
 		f, ink = t.SansFont(x.FzSize(11, 10.5), WeightNormal), t.Themed(Hex("#52647c"), TwinText)
 	}
@@ -625,7 +745,7 @@ func (l *TaskList) paintPageTask(x *Ctx, c Canvas, s taskSpot) {
 			ink, ic = t.Themed(Hex("#101828"), TwinText), t.Primary
 		}
 	}
-	if off {
+	if off { // .dp-tasks button:disabled is 45%, red ones too
 		back := t.Themed(Hex("#f6f8fc"), TwinFill)
 		ink, ic = Mix(ink, 0.45, back), Mix(ic, 0.45, back)
 	}
@@ -647,4 +767,16 @@ func (p *DetailsPane) SetState(s PaneState) {
 	if p.page != nil {
 		p.setState(s)
 	}
+}
+
+// NewCountPill is the head's "N selected".
+func NewCountPill(n int) Widget {
+	return &bulkPill{fill: true, text: fmt.Sprintf("%d selected", n)}
+}
+
+// NewClearPill is the head's Clear button beside "N selected".
+func NewClearPill(run func()) Widget {
+	b := &bulkPill{text: "Clear", run: run}
+	b.Focusable, b.Cursor, b.Label = true, CursorHand, "Clear"
+	return b
 }

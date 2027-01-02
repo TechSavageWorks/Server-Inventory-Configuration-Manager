@@ -43,7 +43,12 @@ type uiSettings struct {
 	// StrictSecurity turns on the protections that need extra setup
 	// (strict_security.go); off by default, rule 372.
 	StrictSecurity bool `json:"strictSecurity,omitempty"`
+	// Window is "" (the Windows window, in a build that has it) or
+	// "browser": the earlier interface, at the next start.
+	Window string `json:"window,omitempty"`
 }
+
+const windowBrowser = "browser"
 
 // Appearance (2026-12-02, owner: "also add light and dark mode").
 const (
@@ -87,6 +92,10 @@ func validateUISettings(settings *uiSettings) error {
 	settings.Motion = strings.ToLower(strings.TrimSpace(settings.Motion))
 	if settings.Motion != motionAuto && settings.Motion != motionOn && settings.Motion != motionOff {
 		return errors.New("Choose the animations: Automatic, On or Off.")
+	}
+	settings.Window = strings.ToLower(strings.TrimSpace(settings.Window))
+	if settings.Window != "" && settings.Window != windowBrowser {
+		return errors.New("Choose the interface: Windows app or Browser window.")
 	}
 	settings.Schema = 1
 	return nil

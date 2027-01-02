@@ -30,7 +30,7 @@ var receiverServiceUpdate sync.Mutex
 // running round, drive copy, cutover or move to end; the next round goes to
 // the new version.
 func (a *application) keepReceiverServiceCurrent() {
-	if !isAdministrator() {
+	if !isAdministrator() || testBuild() {
 		return
 	}
 	self, err := os.Executable()

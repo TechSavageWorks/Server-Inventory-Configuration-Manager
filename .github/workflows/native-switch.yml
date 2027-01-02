@@ -1,0 +1,76 @@
+name: Native switch rehearsal
+# Development branches of the native window only. The published program updates
+# to a native build, the native build to a newer one, a failed update goes back,
+# and Go back returns to the published version, while a job copies. Everything
+# runs on this throwaway machine, which answers for github.com itself; nothing
+# is published.
+on:
+  push:
+    branches: [claude/project-thread-l2mv6b, claude/project-thread-ozmk03]
+    paths: [scripts/test_native_switch.cjs, .github/workflows/native-switch.yml]
+permissions:
+  contents: read
+  actions: read
+env:
+  # The signed as_release runs to rehearse, older version first. While they
+  # are empty, three published versions check the rehearsal itself.
+  RUN_A: '52060460714'
+  RUN_B: '52060477749'
+  OLD_VERSION: '3.6.77'
+  # A signed preview of the live app's next version to rehearse instead.
+  RUN_LIVE: '52074492311'
+  PUBLISHED_A: '3.6.73'
+  PUBLISHED_B: '3.6.74'
+jobs:
+  rehearsal:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        if: env.RUN_LIVE == '' && env.RUN_A != ''
+        with:
+          name: release-build
+          path: build/a
+          run-id: ${{ env.RUN_A }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        if: env.RUN_LIVE == '' && env.RUN_B != ''
+        with:
+          name: release-build
+          path: build/b
+          run-id: ${{ env.RUN_B }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        if: env.RUN_LIVE != ''
+        with:
+          name: release-build
+          path: build/a
+          run-id: ${{ env.RUN_LIVE }}
+          github-token: ${{ github.token }}
+      - name: Download the published programs
+        shell: powershell
+        run: |
+          $ProgressPreference='SilentlyContinue'
+          $get=@{old=$env:OLD_VERSION}
+          if(-not $env:RUN_A -and -not $env:RUN_LIVE){$get.a=$env:PUBLISHED_A;$get.b=$env:PUBLISHED_B}
+          foreach($k in $get.Keys){
+            New-Item -ItemType Directory -Force "build\$k"|Out-Null
+            Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/download/v$($get[$k])/Server-Inventory-Configuration-Manager.exe" -OutFile "build\$k\Server-Inventory-Configuration-Manager.exe"
+          }
+          foreach($k in 'old','a','b'){
+            if($k -eq 'b' -and $env:RUN_LIVE){continue}
+            $f=Get-Item "build\$k\Server-Inventory-Configuration-Manager.exe"
+            if((Get-AuthenticodeSignature $f.FullName).Status -ne 'Valid'){throw "$k is not validly signed"}
+            "{0}: {1}, {2} bytes" -f $k,$f.VersionInfo.ProductVersion,$f.Length
+          }
+      - name: Update, fail, go back, with a job copying
+        run: node scripts/test_native_switch.cjs --work build --out rehearsal ${{ env.RUN_LIVE != '' && '--live' || env.RUN_A != '' && '--native' || '' }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rehearsal
+          path: rehearsal

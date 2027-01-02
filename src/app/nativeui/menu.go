@@ -26,6 +26,8 @@ type MenuItem struct {
 	// Tip its tooltip: why it is off, or what it does.
 	Strong bool
 	Tip    string
+	// Danger is drawn in red in a task menu (.dp-task-danger).
+	Danger bool
 	// Ticked marks an action of the ticked rows in a row's menu.
 	Ticked bool
 }
@@ -58,6 +60,7 @@ type Menu struct {
 	choiceWidth float64
 	choices     []menuChoiceRow
 	row         bool // a row's right-click menu (.ctx-menu), sized by --fz and --sp.
+	task        bool // the rest of a pane's tasks (.dp-task-menu).
 	fz, sp      float64
 	chosen      *MenuItem
 	overlay     *Overlay
@@ -79,6 +82,9 @@ func (m *Menu) inset() float64 {
 	if m.row {
 		return 1 + 5*m.sp
 	}
+	if m.task {
+		return 1 + math.Max(4, 4*m.sp)
+	}
 	if m.choiceWidth > 0 {
 		return 6
 	}
@@ -91,6 +97,9 @@ func (m *Menu) inset() float64 {
 func (m *Menu) rowHeight(i int, it MenuItem) float64 {
 	if i < len(m.choices) {
 		return m.choices[i].height
+	}
+	if m.task {
+		return m.taskRowH()
 	}
 	if m.row {
 		switch {
@@ -117,6 +126,9 @@ func (m *Menu) rowHeight(i int, it MenuItem) float64 {
 func (m *Menu) Measure(x *Ctx, available Size) Size {
 	if m.row {
 		return m.measureRow(x)
+	}
+	if m.task {
+		return m.measureTask(x)
 	}
 	if m.choiceWidth > 0 {
 		width := math.Min(m.choiceWidth, math.Max(1, available.W-16))
@@ -215,6 +227,10 @@ func (m *Menu) rows() []Rect {
 func (m *Menu) Paint(x *Ctx, c Canvas) {
 	if m.row {
 		m.paintRow(x, c)
+		return
+	}
+	if m.task {
+		m.paintTask(x, c)
 		return
 	}
 	t := x.Theme
@@ -364,7 +380,10 @@ func (m *Menu) Event(x *Ctx, e *Event) bool {
 		}
 		return true
 	case MouseWheel:
-		m.scroll = clamp(m.scroll-e.Wheel*menuRowH, 0, m.maxScroll())
+		if e.Ctrl() {
+			return false // Ctrl+wheel zooms the window
+		}
+		m.scroll = clamp(m.scroll-e.Wheel*WheelLine, 0, m.maxScroll())
 		m.Active = m.indexAt(e.Pos)
 		return true
 	case KeyDown:
@@ -444,6 +463,9 @@ func openMenu(x *Ctx, anchor Rect, m *Menu) {
 		if r.Bottom() > win.H-8 {
 			r.H = math.Min(r.H, math.Max(0, win.H-16))
 			r.Y = math.Max(8, win.H-8-r.H)
+		}
+		if m.task {
+			r.X = math.Max(8, anchor.Right()-s.W)
 		}
 		if r.Right() > win.W-8 {
 			r.X = math.Max(8, win.W-8-r.W)

@@ -36,7 +36,8 @@ func TestChoiceGridColumnsMatchThePage(t *testing.T) {
 	if r := g7.rects; !near(r[0].W, 209.6) || r[6].Y <= r[0].Y || r[6].X != r[0].X {
 		t.Fatalf("seven cards %v", r)
 	}
-	// Nothing is picked at first; a click picks, arrows move the pick.
+	// Nothing is picked at first; a click picks, and Tab goes to the
+	// next card, which Enter picks.
 	var picked []int
 	g7.OnPick = func(i int) { picked = append(picked, i) }
 	if g7.Selected != -1 {
@@ -46,7 +47,8 @@ func TestChoiceGridColumnsMatchThePage(t *testing.T) {
 	u.Dispatch(&Event{Kind: MouseMove, Pos: p})
 	u.Dispatch(&Event{Kind: MouseDown, Pos: p, Button: ButtonLeft})
 	u.Dispatch(&Event{Kind: MouseUp, Pos: p, Button: ButtonLeft})
-	u.Dispatch(&Event{Kind: KeyDown, Key: KeyArrowRight})
+	u.Dispatch(&Event{Kind: KeyDown, Key: KeyTab})
+	u.Dispatch(&Event{Kind: KeyDown, Key: KeyEnter})
 	if g7.Selected != 4 || len(picked) != 2 || picked[0] != 3 {
 		t.Fatalf("selected %d picked %v", g7.Selected, picked)
 	}

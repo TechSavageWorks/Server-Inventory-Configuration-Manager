@@ -58,6 +58,11 @@ type Chip struct {
 	PadX, PadY float64
 	// Dashed is the unconfirmed role's dashed border (.role-badge.guess).
 	Dashed bool
+	// Strong draws a chip's words semibold.
+	Strong bool
+	// Weight and Radius, when set, replace the chip's own.
+	Weight int
+	Radius float64
 }
 
 // NewChip makes a status chip.
@@ -107,10 +112,13 @@ func NewRoleGuess(role string) *Chip {
 }
 
 func (c *Chip) font() Font {
+	if c.Weight > 0 {
+		return Font{Family: "Segoe UI", Size: 10.5, Weight: c.Weight}
+	}
 	if c.Dashed {
 		return Font{Family: "Segoe UI", Size: 10.5, Weight: 500}
 	}
-	if c.Role {
+	if c.Role || c.Strong {
 		return Font{Family: "Segoe UI", Size: 10.5, Weight: WeightSemibold}
 	}
 	return Font{Family: "Segoe UI", Size: 10.5, Weight: WeightNormal}
@@ -155,6 +163,9 @@ func (c *Chip) Paint(x *Ctx, cv Canvas) {
 	if c.Role {
 		rad = 9
 	}
+	if c.Radius > 0 {
+		rad = c.Radius
+	}
 	rad = math.Min(rad, r.H/2)
 	if col.Fill.A > 0 {
 		cv.FillRoundRect(r, rad, col.Fill)
@@ -191,10 +202,14 @@ func strokeDashedRound(c Canvas, r Rect, rad float64, col Color) {
 	dash(Point{in.X + rad, in.Bottom()}, Point{in.Right() - rad, in.Bottom()})
 	dash(Point{in.X, in.Y + rad}, Point{in.X, in.Bottom() - rad})
 	dash(Point{in.Right(), in.Y + rad}, Point{in.Right(), in.Bottom() - rad})
-	c.PushClip(Rect{r.X, r.Y, rad + 1, r.H})
-	c.StrokeRoundRect(r, rad, 1, col)
-	c.PopClip()
-	c.PushClip(Rect{r.Right() - rad - 1, r.Y, rad + 1, r.H})
-	c.StrokeRoundRect(r, rad, 1, col)
-	c.PopClip()
+	// Only the four corners: a clip as tall as the box would draw its sides
+	// solid.
+	k := math.Min(rad+1, math.Min(r.W, r.H)/2)
+	for _, y := range []float64{r.Y, r.Bottom() - k} {
+		for _, x := range []float64{r.X, r.Right() - k} {
+			c.PushClip(Rect{x, y, k, k})
+			c.StrokeRoundRect(r, rad, 1, col)
+			c.PopClip()
+		}
+	}
 }

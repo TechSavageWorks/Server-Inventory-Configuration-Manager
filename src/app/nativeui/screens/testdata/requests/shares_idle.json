@@ -1,0 +1,46 @@
+{
+ "GET /api/state": {
+  "ui": {
+   "schema": 1,
+   "confirmStyle": "tick",
+   "timeFormat": "12"
+  },
+  "computerName": "HV01",
+  "signedInAccount": "EXAMPLE\\admin",
+  "isAdministrator": true,
+  "running": false,
+  "migrate": {
+   "running": false,
+   "action": "",
+   "status": "idle",
+   "message": "",
+   "source": "",
+   "discovery": null,
+   "plan": [],
+   "space": [],
+   "prechecked": false,
+   "canCopy": false,
+   "canCutover": false,
+   "dfs": null,
+   "alias": null,
+   "sourceReadOnly": false,
+   "aliasAdded": "",
+   "workPath": "",
+   "cancelRequested": false,
+   "startedAtUnixMs": 0,
+   "endedAtUnixMs": 0,
+   "account": "",
+   "accessDenied": false,
+   "target": "",
+   "targetName": "",
+   "targetAccount": "",
+   "autoSyncMinutes": 0,
+   "nextAutoSyncUnixMs": 0,
+   "autoSyncWaiting": "",
+   "throttle": {
+    "limitMbps": 0
+   },
+   "throttleNowMbps": 0
+  }
+ }
+}

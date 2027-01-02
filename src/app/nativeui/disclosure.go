@@ -15,12 +15,20 @@ type Disclosure struct {
 	SummarySize   float64
 	SummaryWeight int
 	SummaryTone   Tone
+	// SummaryColor, when set, replaces SummaryTone (a report preview keeps
+	// the report's own colors).
+	SummaryColor *Color
 	// SummaryPad is the summary's vertical padding (6 px: padding:6px 0).
 	SummaryPad float64
+	// SummaryInset is the summary's space on the left and right.
+	SummaryInset float64
 	// Gap is the space between the summary and the open body.
 	Gap      float64
 	OnToggle func(open bool)
-	head     *disclosureHead
+	// NoMark leaves out the triangle; Scaled sizes the summary with the
+	// window as the page's text.
+	NoMark, Scaled bool
+	head           *disclosureHead
 }
 
 // NewDisclosure makes a closed-or-open disclosure around body.
@@ -32,6 +40,9 @@ func NewDisclosure(summary string, open bool, body Widget) *Disclosure {
 	return d
 }
 
+// Head is the summary line, for putting the keyboard focus on it.
+func (d *Disclosure) Head() Widget { return d.head }
+
 // SetOpen opens or closes the body without calling OnToggle.
 func (d *Disclosure) SetOpen(open bool) { d.Open = open }
 
@@ -39,6 +50,9 @@ func (d *Disclosure) font(x *Ctx) Font {
 	size, weight := d.SummarySize, d.SummaryWeight
 	if size <= 0 {
 		size = 12
+	}
+	if d.Scaled {
+		size = x.FzSize(size, 10.5)
 	}
 	if weight == 0 {
 		weight = WeightNormal
@@ -50,7 +64,7 @@ func (d *Disclosure) headH(x *Ctx) float64 { return LineHeight(d.font(x)) + 2*d.
 
 func (d *Disclosure) Measure(x *Ctx, avail Size) Size {
 	f := d.font(x)
-	w := d.markerW(f) + x.Measure(f, d.Summary).W
+	w := 2*d.SummaryInset + d.markerW(f) + x.Measure(f, d.Summary).W
 	h := d.headH(x)
 	if d.Body != nil {
 		d.Body.Base().Hidden = !d.Open
@@ -63,7 +77,12 @@ func (d *Disclosure) Measure(x *Ctx, avail Size) Size {
 	return measureFixed(&d.Node, Size{math.Ceil(w), h})
 }
 
-func (d *Disclosure) markerW(f Font) float64 { return math.Round(f.Size * 1.1) }
+func (d *Disclosure) markerW(f Font) float64 {
+	if d.NoMark {
+		return 0
+	}
+	return math.Round(f.Size * 1.1)
+}
 
 func (d *Disclosure) Layout(x *Ctx, r Rect) {
 	d.Bounds = r
@@ -101,7 +120,11 @@ func (h *disclosureHead) Paint(x *Ctx, c Canvas) {
 	d := h.d
 	f := d.font(x)
 	col := d.SummaryTone.Color(x.Theme)
+	if d.SummaryColor != nil {
+		col = *d.SummaryColor
+	}
 	r := h.Bounds
+	r.X, r.W = r.X+d.SummaryInset, r.W-2*d.SummaryInset
 	lh := LineHeight(f)
 	top := r.Y + d.SummaryPad
 	// Chromium's disclosure-closed/open marker: a filled triangle about
@@ -114,7 +137,9 @@ func (h *disclosureHead) Paint(x *Ctx, c Canvas) {
 	} else {
 		tri = []Point{{cx - s*0.35, cy - s/2}, {cx + s*0.5, cy}, {cx - s*0.35, cy + s/2}}
 	}
-	c.FillPath([][]Point{tri}, col)
+	if !d.NoMark {
+		c.FillPath([][]Point{tri}, col)
+	}
 	tx := r.X + d.markerW(f)
 	c.Text(f, col, tx, top, TextFits(c, f, d.Summary, r.Right()-tx))
 	if x.FocusVisible(h) {

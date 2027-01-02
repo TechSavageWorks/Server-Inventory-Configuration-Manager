@@ -45,3 +45,37 @@ func TestFocusRingIsDrawnLast(t *testing.T) {
 		t.Fatalf("focus %T, last drawn %v", u.Focus(), c.ops[len(c.ops)-1])
 	}
 }
+
+// A text field's and a list box's ring is whole in a box that ends at the
+// field's edge.
+func TestFieldRingIsNotCutOff(t *testing.T) {
+	for _, w := range []Widget{NewTextField("", nil), NewSelect(nil, "", nil)} {
+		u, _ := newTestUI(VBox(0, w, NewLinkButton("After", nil)))
+		u.Resize(Size{300, 100})
+		u.SetFocus(w)
+		c := &rec{}
+		u.Paint(c)
+		if len(c.ops) == 0 || c.ops[len(c.ops)-1][:6] != "stroke" {
+			t.Fatalf("%T: last drawn %v", w, c.ops)
+		}
+	}
+}
+
+// Escape that closes a menu opened with the mouse leaves focus invisible,
+// as in the page; a dialog's Escape counts as the keyboard.
+func TestEscapeOnAMenuShowsNoRing(t *testing.T) {
+	for _, modal := range []bool{false, true} {
+		l := NewLinkButton("Row", nil)
+		u, _ := newTestUI(VBox(0, l))
+		u.Resize(Size{300, 100})
+		u.SetFocus(l)
+		u.keyboard = false
+		o := &Overlay{Widget: NewLinkButton("Menu", nil), Modal: modal}
+		o.Dismiss = func() { u.CloseOverlay(o) }
+		u.Open(o)
+		u.Dispatch(&Event{Kind: KeyDown, Key: KeyEscape})
+		if len(u.overlays) != 0 || u.keyboard != modal {
+			t.Fatal("modal", modal, "open", len(u.overlays), "keyboard", u.keyboard)
+		}
+	}
+}

@@ -166,6 +166,15 @@ func (s *Stepper) Paint(x *Ctx, c Canvas) {
 
 }
 
+// TipAt is a step's title: its whole summary, which the pill may cut.
+func (s *Stepper) TipAt(p Point) string {
+	i := s.at(p)
+	if i < 0 || s.Steps[i].Sum == "" {
+		return ""
+	}
+	return s.Steps[i].Name + ": " + s.Steps[i].Sum + ". Go back to change it."
+}
+
 func (s *Stepper) at(p Point) int {
 	for i, r := range s.rects {
 		if r.Contains(p) {
@@ -224,7 +233,10 @@ type Choice struct {
 	Title    string
 	Desc     string
 	Disabled bool
-	Tooltip  string
+	// Faded shows a radio card at 0.6 (.cv-format.unavailable,
+	// .vm-scenario.off); it can still be clicked unless Disabled.
+	Faded   bool
+	Tooltip string
 	// For is a muted line under the description (.sr-choice-for) and
 	// Needs an amber one (.sr-needs), both 11.5 px.
 	For, Needs string
@@ -246,12 +258,26 @@ type ChoiceGrid struct {
 	// the two cards of .vm-role-pick, a little tighter. MinW is the least
 	// width of a card (190).
 	Radio, Pair bool
+	// Role is the two role cards of Add a server (.rp-role-opt): smaller
+	// type and colors of their own in both looks.
+	Role bool
+	// DescInk is the descriptions' color where it isn't the usual one.
+	DescInk Color
+	// DescVar says DescInk is a variable of the page, whose dark twin is the
+	// one of a fill.
+	DescVar bool
 	// Soft is a picked radio card with a thin line and a blue fill, its
 	// title 14 px (.vm-scenario); Cols fixes the number of columns, one
 	// where the grid is narrow.
 	Soft bool
 	Cols int
 	MinW float64
+	// Bar is the room a scroll bar beside the cards takes in the page: a
+	// card that would not fit next to it goes to the next row.
+	Bar float64
+	// LowTitles leaves only the titles, in tighter cards, in a window up to
+	// 720 px high (.cv-format).
+	LowTitles bool
 
 	rects []Rect
 	hover int
@@ -266,12 +292,27 @@ func NewChoiceGrid(choices ...*Choice) *ChoiceGrid {
 }
 
 func (g *ChoiceGrid) fonts(x *Ctx) (title, desc Font) {
+	if g.Role {
+		return Font{Family: "Segoe UI", Size: x.FzSize(12.5, 11.5), Weight: 650},
+			Font{Family: "Segoe UI", Size: x.FzSize(11.5, 10.5), Weight: WeightNormal}
+	}
 	size := 13.0
 	if g.Soft {
 		size = 14
 	}
 	return Font{Family: "Segoe UI", Size: size * x.Fz(), Weight: 700},
 		Font{Family: "Segoe UI", Size: x.FzSize(12, 10.5), Weight: WeightNormal}
+}
+
+// low reports whether the cards show only their titles now.
+func (g *ChoiceGrid) low(x *Ctx) bool { return g.LowTitles && x.ViewH() <= 720 }
+
+// gap is the room between two cards.
+func (g *ChoiceGrid) gap(x *Ctx) float64 {
+	if g.low(x) {
+		return 6
+	}
+	return 8 * x.Sp()
 }
 
 func (g *ChoiceGrid) cols(x *Ctx, w float64) int {
@@ -281,12 +322,12 @@ func (g *ChoiceGrid) cols(x *Ctx, w float64) int {
 		}
 		return g.Cols
 	}
-	gap := 8 * x.Sp()
+	gap := g.gap(x)
 	least := 190.0
-	if g.MinW > 0 {
+	if g.MinW > 0 && !g.low(x) {
 		least = g.MinW
 	}
-	n := int(math.Floor((w + gap) / (least + gap)))
+	n := int(math.Floor((w - g.Bar + gap) / (least + gap)))
 	if n < 1 {
 		n = 1
 	}
@@ -303,10 +344,14 @@ func (g *ChoiceGrid) pad(x *Ctx) (side, top, radio, under float64) {
 	switch {
 	case g.Soft:
 		return 8 * sp, 8 * sp, 13 + 3 + 8*sp, 2
+	case g.low(x):
+		return 8, 5, 13 + 3 + 9*sp, 2
 	case g.Radio:
 		return 10 * sp, 8 * sp, 13 + 3 + 9*sp, 2
 	case g.Pair:
 		return 12 * sp, 7 * sp, 0, 1
+	case g.Role:
+		return 12 * sp, 9 * sp, 0, 2
 	}
 	return 11 * sp, 9 * sp, 0, 3 * sp
 }
@@ -317,14 +362,14 @@ func (g *ChoiceGrid) cardH(x *Ctx, ch *Choice, w float64) float64 {
 	side, top, radio, under := g.pad(x)
 	inner := w - 2 - 2*side - radio
 	h := 2 + 2*top + float64(len(titleLines(x, title, ch.Title, inner)))*title.Size*1.45
-	if ch.Desc != "" {
+	if ch.Desc != "" && !g.low(x) {
 		lines := len(wrapText(x, desc, ch.Desc, inner))
 		h += under + float64(lines)*desc.Size*1.35
 	}
 	small := g.smallFont(x)
-	for _, s := range []string{ch.For, ch.Needs} {
+	for k, s := range []string{ch.For, ch.Needs} {
 		if s != "" {
-			h += 3*sp + float64(len(wrapText(x, small, s, inner)))*small.Size*1.35
+			h += 3*sp + float64(len(wrapText(x, noteFont(small, ch, k), s, inner)))*small.Size*1.35
 		}
 	}
 	return h
@@ -336,6 +381,15 @@ func titleLines(x *Ctx, f Font, s string, w float64) []string {
 		return lines
 	}
 	return []string{s}
+}
+
+// noteFont is small for a card's k-th note; the reason a card can't be picked
+// is semibold (.nw-choice-why).
+func noteFont(small Font, ch *Choice, k int) Font {
+	if k == 1 && ch.Disabled {
+		small.Weight = WeightSemibold
+	}
+	return small
 }
 
 func (g *ChoiceGrid) smallFont(x *Ctx) Font {
@@ -355,7 +409,7 @@ func (g *ChoiceGrid) place(x *Ctx, r Rect) float64 {
 	if len(g.Choices) == 0 {
 		return 0
 	}
-	gap := 8 * x.Sp()
+	gap := g.gap(x)
 	n := g.cols(x, r.W)
 	cw := (r.W - float64(n-1)*gap) / float64(n)
 	y := r.Y
@@ -396,14 +450,34 @@ var (
 )
 
 func (g *ChoiceGrid) Paint(x *Ctx, c Canvas) {
-	t := x.Theme
-	sp := x.Sp()
 	title, desc := g.fonts(x)
 	for i, ch := range g.Choices {
 		if i >= len(g.rects) {
 			break
 		}
 		r := g.rects[i]
+		if g.Radio {
+			// Only the radio button of a disabled card goes gray.
+			if ch.Faded {
+				WithOpacity(c, 0.6, func() { g.paintCard(x, c, i, ch, r, title, desc) })
+			} else {
+				g.paintCard(x, c, i, ch, r, title, desc)
+			}
+			continue
+		}
+		if ch.Disabled {
+			// .nw-choice:disabled: the whole card at 0.7 on a gray fill.
+			WithOpacity(c, 0.7, func() { g.paintCard(x, c, i, ch, r, title, desc) })
+			continue
+		}
+		g.paintCard(x, c, i, ch, r, title, desc)
+	}
+}
+
+func (g *ChoiceGrid) paintCard(x *Ctx, c Canvas, i int, ch *Choice, r Rect, title, desc Font) {
+	t := x.Theme
+	sp := x.Sp()
+	{
 		look := choiceLook
 		titleInk := choiceTitleInk
 		switch {
@@ -412,7 +486,21 @@ func (g *ChoiceGrid) Paint(x *Ctx, c Canvas) {
 		case i == g.hover && !ch.Disabled:
 			look = choiceHover
 		}
+		if g.Radio {
+			// .cv-format and .vm-scenario
+			if g.IsPicked(i) && !g.Soft {
+				look.Fill = Hex("#f7faff")
+			} else if !g.IsPicked(i) {
+				look.Border = Hex("#dbe3ed")
+			}
+		}
+		if ch.Disabled && !g.Radio {
+			look.Fill = Hex("#f6f8fb")
+		}
 		col := look.Themed(t)
+		if g.Role {
+			col = roleLook(t, g.IsPicked(i), i == g.hover)
+		}
 		c.FillRoundRect(r, 9, col.Fill)
 		w := 1.0
 		if g.IsPicked(i) && !g.Soft {
@@ -423,20 +511,21 @@ func (g *ChoiceGrid) Paint(x *Ctx, c Canvas) {
 		in := r.Inset(Insets{Top: 1 + top, Right: 1 + side, Bottom: 1 + top, Left: 1 + side + radio})
 		if g.Radio {
 			dot := Rect{r.X + 4 + side, r.Y + 1 + top + 2, 13, 13}
-			ring := t.Themed(Hex("#767676"), TwinFill)
-			if g.IsPicked(i) {
-				ring = t.Accent
-			}
-			c.FillRoundRect(dot, 6.5, t.Themed(Hex("#ffffff"), TwinFill))
-			c.StrokeRoundRect(dot, 6.5, 1, ring)
-			if g.IsPicked(i) {
-				c.FillRoundRect(dot.Inset(Uniform(3)), 3.5, t.Accent)
-			}
+			PaintRadio(x, c, dot, g.IsPicked(i), ch.Disabled)
 			titleInk = Hex("#1b2942")
 		}
 		ti, di := t.Themed(titleInk, TwinText), t.Themed(choiceDescInk, TwinText)
-		if ch.Disabled {
-			ti, di = Mix(ti, 0.55, col.Fill), Mix(di, 0.55, col.Fill)
+		if g.DescInk.A > 0 {
+			di = t.Themed(g.DescInk, TwinText)
+			if g.DescVar {
+				di = t.Themed(g.DescInk, TwinFill)
+			}
+		}
+		if g.Pair {
+			ti = t.Themed(Hex("#1b2942"), TwinText) // the same when picked
+		}
+		if g.Role {
+			ti, di = col.Ink, roleDescInk(t, g.IsPicked(i))
 		}
 		lh := title.Size * 1.45
 		y := in.Y
@@ -446,7 +535,11 @@ func (g *ChoiceGrid) Paint(x *Ctx, c Canvas) {
 		}
 		y += under
 		dl := desc.Size * 1.35
-		for _, line := range wrapText(x, desc, ch.Desc, in.W) {
+		about := ch.Desc
+		if g.low(x) {
+			about = ""
+		}
+		for _, line := range wrapText(x, desc, about, in.W) {
 			c.Text(desc, di, in.X, y+(dl-c.MeasureText(desc, "Ag").H)/2, line)
 			y += dl
 		}
@@ -459,17 +552,73 @@ func (g *ChoiceGrid) Paint(x *Ctx, c Canvas) {
 			ink := t.Themed(choiceDescInk, TwinText)
 			if k == 1 {
 				ink = t.Themed(Hex("#7a5410"), TwinText)
+				if ch.Disabled {
+					ink = t.Themed(Hex("#8a5610"), TwinText)
+				}
 			}
+			f := noteFont(small, ch, k)
 			y += 3 * sp
-			for _, line := range wrapText(x, small, s, in.W) {
-				c.Text(small, ink, in.X, y+(sl-c.MeasureText(small, "Ag").H)/2, line)
+			for _, line := range wrapText(x, f, s, in.W) {
+				c.Text(f, ink, in.X, y+(sl-c.MeasureText(small, "Ag").H)/2, line)
 				y += sl
 			}
 		}
-		if i == g.Selected && x.FocusVisible(g) {
+		if g.radios() && i == g.keyed() && x.FocusVisible(g) {
 			focusRing(c, x, r, 9)
 		}
 	}
+}
+
+// roleLook is a role card's colors (.rp-role-opt).
+func roleLook(t Theme, picked, hover bool) ChipColors {
+	ink, fill, line := "#1b2942", "#f8f9fb", "#d5dde8"
+	switch {
+	case picked:
+		ink, fill, line = "#1e4273", "#eff6ff", "#2b78c5"
+	case hover:
+		fill, line = "#eef3fb", "#b7cbef"
+	}
+	return ChipColors{Hex(ink), Hex(fill), Hex(line)}.Themed(t)
+}
+
+func roleDescInk(t Theme, picked bool) Color {
+	if picked {
+		return t.Themed(Hex("#2b528a"), TwinText)
+	}
+	return t.Themed(Hex("#52647c"), TwinText)
+}
+
+// radios is a grid of radio buttons: one Tab stop, its arrow keys pick. The
+// cards of any other are buttons or tick boxes of their own, as the page's
+// are: Tab goes through them, and only Enter or Space presses one.
+func (g *ChoiceGrid) radios() bool { return g.Radio && !g.Multi }
+
+// keyed is the radio card the keyboard is on: the picked one, else the first.
+func (g *ChoiceGrid) keyed() int { return int(math.Max(0, float64(g.Selected))) }
+
+// KeyParts are the cards that can be pressed.
+func (g *ChoiceGrid) KeyParts() []Rect {
+	var out []Rect
+	for i, r := range g.rects {
+		if i < len(g.Choices) && !g.Choices[i].Disabled {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// PartName is the title of the part-th card that can be pressed.
+func (g *ChoiceGrid) PartName(part int) string {
+	for _, ch := range g.Choices {
+		if ch.Disabled {
+			continue
+		}
+		if part == 0 {
+			return ch.Title
+		}
+		part--
+	}
+	return ""
 }
 
 func (g *ChoiceGrid) at(p Point) int {
@@ -531,31 +680,22 @@ func (g *ChoiceGrid) Event(x *Ctx, e *Event) bool {
 		}
 	case KeyDown:
 		n := len(g.Choices)
-		if n == 0 {
+		if n == 0 || !g.radios() {
 			return false
 		}
-		cur := g.Selected
-		if g.Multi {
-			switch e.Key {
-			case KeyArrowRight, KeyArrowDown:
-				g.Selected = (cur + 1) % n
-			case KeyArrowLeft, KeyArrowUp:
-				g.Selected = (cur - 1 + n) % n
-			case KeySpace, KeyEnter:
-				g.Pick(cur)
-			default:
-				return false
-			}
-			x.Invalidate()
-			return true
-		}
+		cur, d := g.keyed(), 0
 		switch e.Key {
+		case KeySpace:
 		case KeyArrowRight, KeyArrowDown:
-			cur = (cur + 1) % n
+			d = 1
 		case KeyArrowLeft, KeyArrowUp:
-			cur = (cur - 1 + n) % n
+			d = n - 1
 		default:
 			return false
+		}
+		// An arrow goes past cards that can't be picked.
+		for k := 0; k < n && (k == 0 || g.Choices[cur].Disabled); k++ {
+			cur = (cur + d) % n
 		}
 		g.Pick(cur)
 		x.Invalidate()
@@ -586,11 +726,21 @@ func NewWizardFooter(buttons ...Widget) *WizardFooter {
 	f := &WizardFooter{}
 	f.Why = &Label{Size: 10.5}
 	f.Why.ColorFn = func(x *Ctx) Color { return x.Theme.Themed(Hex("#596b80"), TwinText) }
-	f.Why.Grow, f.Why.Shrink = 1, true
+	f.Why.Grow, f.Why.Shrink, f.Why.Wrap = 1, true, true
 	f.Axis, f.Align, f.Gap = AxisRow, AlignCenter, 8.4
 	f.Children = append([]Widget{f.Why}, buttons...)
 	f.Style.Padding = Insets{Top: 7}
 	return f
+}
+
+// Say is wzWhy: the footer's reason, red and heavier for an error.
+func (f *WizardFooter) Say(text string, bad bool) {
+	ink, w := "#596b80", WeightNormal
+	if bad {
+		ink, w = "#a33b3b", WeightSemibold
+	}
+	f.Why.Text, f.Why.Weight = text, w
+	f.Why.ColorFn = func(x *Ctx) Color { return x.Theme.Themed(Hex(ink), TwinText) }
 }
 
 func (f *WizardFooter) Measure(x *Ctx, avail Size) Size {

@@ -211,7 +211,7 @@ async function fixture(browser,old=false){
    send(200,{ok:true,state:nc});return;
   }
   // Network Toolkit-style updater (rule 332): Remind me tomorrow, automatic checks, download and install.
-  if(url.pathname==='/api/update/prefs'||url.pathname==='/api/update/download'||url.pathname==='/api/update/install'){
+  if(url.pathname==='/api/update/prefs'||url.pathname==='/api/update/download'||url.pathname==='/api/update/install'||url.pathname==='/api/update/back'){
    if(req.headers['x-app-token']!=='workspace-test'){send(403,{});return;}
    let body='';for await(const chunk of req)body+=chunk;const data=body?JSON.parse(body):{};updateCalls.push({path:url.pathname,body:data});
    if(url.pathname==='/api/update/prefs'){if('autoCheck' in data){state.update={...state.update,autoCheck:data.autoCheck};}if('remind' in data){state.update={...state.update,remind:data.remind,remindUntilUnixMs:Date.now()+86400000};}send(200,{ok:true,update:state.update});return;}
@@ -17495,5 +17495,19 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
    assert.deepStrictEqual(f.dialogs,[]);
   }finally{await f.close();}
  });
+ // The native branch's own check comes last, so every part of the split run
+ // holds the same checks as on release/next and stays within its time.
+ await check('Settings, Updates goes back to the kept previous version after asking, and a native build says why this page opened',async()=>{const f=await fixture(browser);try{
+  f.state.update={status:'current',installedVersion:'3.6.80',canCheck:true,autoCheck:true};f.state.windowNotice='The Windows app stopped while it was opening last time.';await f.page.waitForTimeout(1300);
+  assert(await f.page.getByText('The Windows app stopped while it was opening last time.').first().isVisible());
+  await f.page.locator('#helpMenuButton').click();await f.page.locator('#helpSettings').click();await settingsTab(f,'updates');
+  assert(!await f.page.locator('#updBackRow').isVisible(),'nothing kept, nothing offered');
+  f.state.update={...f.state.update,previousVersion:'3.6.44',previousNote:'Check the Cutover times in Jobs first.'};await f.page.waitForTimeout(1300);
+  assert.equal(await f.page.locator('#updBack').textContent(),'Go back to 3.6.44…');
+  await f.page.locator('#updBack').click();const ask=await f.page.locator('#cfmDialogText').textContent();
+  assert(/puts version 3\.6\.44 back/.test(ask)&&/Check the Cutover times/.test(ask)&&/3\.6\.80 is kept/.test(ask),ask);assert.equal(f.updateCalls.length,0,'asks first');
+  await f.page.getByRole('button',{name:'Go back and restart'}).click();await f.page.waitForTimeout(400);
+  assert.deepEqual(f.updateCalls.map(c=>[c.path,!!c.body.stopCopies]),[['/api/update/back',false]]);
+ }finally{await f.close();}});
  report.status='passed';
  }finally{await browser.close();}})().catch(e=>{report.status='failed';report.error=e.stack;console.error(e);process.exitCode=1;}).finally(()=>fs.writeFileSync(out+'/results.json',JSON.stringify(report,null,2)));

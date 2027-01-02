@@ -70,3 +70,38 @@ func TestTabWalksTheOpenSteps(t *testing.T) {
 		}
 	}
 }
+
+// A read that brings the tasks up to date leaves the keys on the same task;
+// when that task is gone Enter starts nothing, and Tab goes on to the one
+// that took its place (rule 641).
+func TestTaskKeepsTheKeysAfterARead(t *testing.T) {
+	ran := ""
+	task := func(name string) *Task { return &Task{Text: name, OnClick: func() { ran = name }} }
+	set := func(l *TaskList, names ...string) {
+		l.Groups = []TaskGroup{{}}
+		for _, n := range names {
+			l.Groups[0].Tasks = append(l.Groups[0].Tasks, task(n))
+		}
+	}
+	list := &TaskList{}
+	set(list, "Sync now", "Log", "Stop")
+	u, _ := newTestUI(VBox(0, list))
+	u.Resize(Size{400, 400})
+	key := func(k Key) { u.Dispatch(&Event{Kind: KeyDown, Key: k}) }
+	enter := func(want string) {
+		t.Helper()
+		ran = ""
+		if key(KeyEnter); ran != want {
+			t.Fatalf("Enter ran %q, want %q", ran, want)
+		}
+	}
+	key(KeyTab)
+	key(KeyTab)
+	enter("Log")
+	set(list, "Check now", "Sync now", "Log", "Stop")
+	enter("Log")
+	set(list, "Check now", "Stop")
+	enter("")
+	key(KeyTab)
+	enter("Stop")
+}

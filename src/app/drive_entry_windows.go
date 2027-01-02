@@ -126,7 +126,7 @@ func runDriveExtender() error {
 			a.stopServer()
 		}
 	}()
-	if !a.openWindow(a.windowURL(listener.Addr().String(), profileID), runtimeDir, icon, profileID) {
+	if !a.openWindow(a.windowURL(listener.Addr().String(), profileID), runtimeDir, icon, profileID, &nativeOpening{}) {
 		return nil
 	}
 	go a.watchDriveWindow()

@@ -1,0 +1,158 @@
+{
+ "GET /api/state": {
+  "ui": {
+   "schema": 1,
+   "confirmStyle": "tick",
+   "timeFormat": "12"
+  },
+  "computerName": "HV01",
+  "signedInAccount": "EXAMPLE\\admin",
+  "isAdministrator": true,
+  "running": false,
+  "migrate": {
+   "running": false,
+   "action": "precheck",
+   "status": "ready",
+   "message": "Done.",
+   "source": "FS01",
+   "discovery": {
+    "source": "FS01",
+    "sourceFqdn": "fs01.example.com",
+    "currentComputer": "FS02",
+    "sameServer": false,
+    "isAdministrator": true,
+    "shares": [
+     {
+      "name": "Projects",
+      "path": "D:\\Shares\\Projects",
+      "description": "Projects files",
+      "system": false,
+      "remotePath": "\\\\FS01\\Projects",
+      "folderEnumerationMode": "AccessBased",
+      "cachingMode": "Manual",
+      "encryptData": false,
+      "concurrentUserLimit": 0,
+      "access": [
+       {
+        "account": "EXAMPLE\\Staff",
+        "type": "Allow",
+        "right": "Change"
+       }
+      ],
+      "warnings": []
+     },
+     {
+      "name": "Finance",
+      "path": "D:\\Shares\\Finance",
+      "description": "Finance files",
+      "system": false,
+      "remotePath": "\\\\FS01\\Finance",
+      "folderEnumerationMode": "AccessBased",
+      "cachingMode": "Manual",
+      "encryptData": false,
+      "concurrentUserLimit": 0,
+      "access": [
+       {
+        "account": "EXAMPLE\\Staff",
+        "type": "Allow",
+        "right": "Change"
+       }
+      ],
+      "warnings": []
+     }
+    ],
+    "localShares": [],
+    "volumes": [
+     {
+      "drive": "E:",
+      "freeBytes": 900000000000,
+      "sizeBytes": 1000000000000
+     },
+     {
+      "drive": "C:",
+      "freeBytes": 90000000000,
+      "sizeBytes": 100000000000
+     }
+    ],
+    "warnings": []
+   },
+   "plan": [
+    {
+     "name": "Projects",
+     "destName": "Projects",
+     "destPath": "E:\\Shares\\Projects",
+     "status": "ready",
+     "message": "",
+     "percent": 0,
+     "processed": 0,
+     "expected": 0,
+     "precheck": {
+      "ok": true,
+      "problems": [],
+      "warnings": [],
+      "files": 1200,
+      "bytes": 5000000000
+     },
+     "previouslySynced": false,
+     "lastSyncUnixMs": 0,
+     "createdShare": false,
+     "allowOverwrite": true,
+     "verified": false
+    },
+    {
+     "name": "Finance",
+     "destName": "Finance",
+     "destPath": "E:\\Shares\\Finance",
+     "status": "ready",
+     "message": "",
+     "percent": 0,
+     "processed": 0,
+     "expected": 0,
+     "precheck": {
+      "ok": true,
+      "problems": [],
+      "warnings": [],
+      "files": 1200,
+      "bytes": 5000000000
+     },
+     "previouslySynced": false,
+     "lastSyncUnixMs": 0,
+     "createdShare": false,
+     "allowOverwrite": false,
+     "verified": false
+    }
+   ],
+   "space": [
+    {
+     "drive": "E:",
+     "neededBytes": 10000000000,
+     "freeBytes": 900000000000,
+     "ok": true
+    }
+   ],
+   "prechecked": true,
+   "canCopy": true,
+   "canCutover": false,
+   "dfs": null,
+   "alias": null,
+   "sourceReadOnly": false,
+   "aliasAdded": "",
+   "workPath": "",
+   "cancelRequested": false,
+   "startedAtUnixMs": 0,
+   "endedAtUnixMs": 0,
+   "account": "EXAMPLE\\old",
+   "accessDenied": false,
+   "target": "FS02",
+   "targetName": "FS02",
+   "targetAccount": "EXAMPLE\\new",
+   "autoSyncMinutes": 0,
+   "nextAutoSyncUnixMs": 0,
+   "autoSyncWaiting": "",
+   "throttle": {
+    "limitMbps": 0
+   },
+   "throttleNowMbps": 0
+  }
+ }
+}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"sync"
 )
 
 // Icons maps the web interface's icon names to SVG path data. The page keeps
@@ -24,6 +25,9 @@ func LoadIcons(index []byte) error {
 		return err
 	}
 	Icons, iconRules = m, rules
+	iconsKnown.Lock()
+	iconsKnown.of = nil
+	iconsKnown.Unlock()
 	return nil
 }
 
@@ -61,12 +65,29 @@ var iconRuleRe = regexp.MustCompile(`\[/(.+?)/i,'(\w+)'\]`)
 
 // IconFor is uiIconFor: the icon that goes with a button's words, or "".
 func IconFor(label string) string {
+	iconsKnown.Lock()
+	defer iconsKnown.Unlock()
+	if icon, ok := iconsKnown.of[label]; ok {
+		return icon
+	}
+	icon := ""
 	for _, r := range iconRules {
 		if r.Words.MatchString(label) {
-			return r.Icon
+			icon = r.Icon
+			break
 		}
 	}
-	return ""
+	if iconsKnown.of == nil || len(iconsKnown.of) >= 2000 {
+		iconsKnown.of = map[string]string{}
+	}
+	iconsKnown.of[label] = icon
+	return icon
+}
+
+// iconsKnown keeps the answers: every button asks each time it is laid out.
+var iconsKnown struct {
+	sync.Mutex
+	of map[string]string
 }
 
 // ParseIconTable extracts uiIconPaths and vmIconPaths from index.html's source.
