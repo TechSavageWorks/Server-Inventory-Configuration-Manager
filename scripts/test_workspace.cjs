@@ -16121,6 +16121,9 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   // Rule 700: a job whose copy has no known age isn't ready, and the first disk of a job that only copied files is not up to date.
   const word=w=>p.waitForFunction(x=>document.querySelector('#rpAgents tr[data-rp-row="ag1|jobA"] .rp-progress-text')?.textContent===x,w,{timeout:20000});
   await word('Ready to cut over');job.recovery={ageSeconds:-1,verifiedAgeSeconds:-1,hold:'Waiting for a complete copy of every required disk and drive.',summary:''};job.rpoSeconds=-1;f.repl.serial++;await word('Recovery point unknown');
+  // Adding a disk clears the job's recovery point; the disk that was copied still says so (rule 724).
+  const point=job.status.recoveryPoint;delete job.status.recoveryPoint;f.repl.serial++;
+  await p.waitForFunction(()=>/Copied before; the next round checks it/.test(document.querySelector('#rpDetails').textContent)&&/Not copied yet/.test(document.querySelector('#rpDetails').textContent),null,{timeout:20000});job.status.recoveryPoint=point;
   delete job.recovery;job.spec.disks=[job.spec.disks[1]];job.status={state:'idle',rounds:4,disks:[job.status.disks[1]]};f.repl.serial++;
   await p.waitForFunction(()=>!/Up to date|Healthy/.test(document.querySelector('#rpDetails').textContent),null,{timeout:20000});assert.match(await p.locator('#rpDetails').textContent(),/Not copied yet/);
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);

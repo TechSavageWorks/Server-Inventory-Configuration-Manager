@@ -28614,7 +28614,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var fwd=d.forward?(' \u00b7 Next receiver: '+rpForwardText(d.forward)):'';
     var where='Goes to '+(d.target||'the receiver')+fwd;
     var rpAt=st.recoveryPoint&&!/^0001-/.test(st.recoveryPoint)?st.recoveryPoint:'';
-    var lastText=rpAt&&!fresh?('Last copy '+rpWhen(rpAt)):'Not copied yet';
+    var lastText=rpAt&&!fresh?('Last copy '+rpWhen(rpAt)):!fresh&&!syncing&&st.rounds>0&&d.chunks>0&&d.done>=d.chunks?'Copied before; the next round checks it':'Not copied yet';
     var inspectorSub='Goes to '+(d.target||'the receiver')+(d.size?' \u00b7 '+formatBytesShort(d.size)+' disk':'')+' \u00b7 '+lastText;
     var cueText='Healthy',cueCls='cue-good';
     if(badgeTone==='danger'){cueText='Details \u25b8';cueCls='cue-danger';}
