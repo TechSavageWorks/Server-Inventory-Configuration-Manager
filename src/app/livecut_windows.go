@@ -245,31 +245,76 @@ func (o *lcWindowsOps) lastDisks() error {
 	if o.plan == nil || !o.plan.Shutdown || vsFilesSystem(o.plan) || o.a.livecut.ShutdownTried() || o.Prepared() {
 		return nil
 	}
-	j, err := o.statusRetry(lcAgentRetryWait)
-	if err != nil {
-		return err
+	started := time.Now()
+	for done := 0; ; done++ {
+		j, err := o.statusRetry(lcAgentRetryWait)
+		if err != nil {
+			return err
+		}
+		again, left := lcDisksAgain(j, time.Now())
+		if done > 0 {
+			// Once more while something new is there (rule 735).
+			again, left = again && lcDisksNew(j, done, time.Since(started)), ""
+		}
+		if left != "" {
+			o.a.jobLog(o.job, "%s", left)
+			o.warn(left)
+		}
+		if !again {
+			return nil
+		}
+		o.stageName("last-look", "Sending what changed on the old server's copied disks since "+uiClock(j.Status.RecoveryPoint)+".")
+		o.a.jobLog(o.job, "The old server's disks are sent once more before its shutdown: their last round is from %s.", uiClock(j.Status.RecoveryPoint))
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		err = o.client.Action(ctx, o.job, replActLastRound)
+		cancel()
+		if err != nil && strings.Contains(err.Error(), "unknown action") {
+			o.a.jobLog(o.job, "The old server's agent is too old to send its disks again, so what was saved on them after %s is not on this computer.", uiClock(j.Status.RecoveryPoint))
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if err := o.waitCut(false, false); err != nil {
+			return err
+		}
 	}
-	again, left := lcDisksAgain(j, time.Now())
-	if left != "" {
-		o.a.jobLog(o.job, "%s", left)
-		o.warn(left)
+}
+
+// watchLateDisks reads on while the old server shuts down what its agent names
+// as changed since its disks were last sent (rule 735). The returned stop ends
+// the reading and reports.
+func (o *lcWindowsOps) watchLateDisks() func() {
+	if o.plan == nil || vsFilesSystem(o.plan) {
+		return func() {}
 	}
-	if !again {
-		return nil
+	ctx, cancel := context.WithCancel(context.Background())
+	got := make(chan *replLate, 1)
+	go func() {
+		var late *replLate
+		for misses := 0; misses < 5 && ctx.Err() == nil; {
+			one, done := context.WithTimeout(ctx, 10*time.Second)
+			j, err := o.status(one)
+			done()
+			if err != nil {
+				misses++
+			} else if misses = 0; j.Status.State == replStateCutDone && j.Status.Late != nil {
+				late = j.Status.Late
+			}
+			select {
+			case <-ctx.Done():
+			case <-time.After(lcLookEvery):
+			}
+		}
+		got <- late
+	}()
+	return func() {
+		cancel()
+		if text := strings.TrimSpace(replLateOld(<-got)); text != "" {
+			o.a.jobLog(o.job, "%s", text)
+			o.warn(text)
+		}
 	}
-	o.stageName("last-look", "Sending what changed on the old server's copied disks since "+uiClock(j.Status.RecoveryPoint)+".")
-	o.a.jobLog(o.job, "The old server's disks are sent once more before its shutdown: their last round is from %s.", uiClock(j.Status.RecoveryPoint))
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	err = o.client.Action(ctx, o.job, replActLastRound)
-	cancel()
-	if err != nil && strings.Contains(err.Error(), "unknown action") {
-		o.a.jobLog(o.job, "The old server's agent is too old to send its disks again, so what was saved on them after %s is not on this computer.", uiClock(j.Status.RecoveryPoint))
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	return o.waitCut(false, false)
 }
 
 func (o *lcWindowsOps) Cutover() (err error) {
@@ -1039,6 +1084,7 @@ func (o *lcWindowsOps) Shutdown() error {
 		}
 		r.AcceptShutdown()
 		defer o.watchWhileItStops(looked)()
+		defer o.watchLateDisks()()
 	}
 	// Rule 305: a window that ends while it still answers waits for a
 	// person (Keep waiting, Force power off, I turned it off myself, Roll

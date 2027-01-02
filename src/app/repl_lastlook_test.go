@@ -155,3 +155,50 @@ func TestTheConsoleKeepsWhatCameLate(t *testing.T) {
 		t.Fatalf("%+v", l)
 	}
 }
+
+// Rule 735: a cutover that the new server runs asks for the shutdown itself;
+// the old server still tells what came after its last round.
+func TestAnAskedShutdownTellsWhatCameLate(t *testing.T) {
+	a, base, _, recv, _ := replTestSetup(t)
+	p := &replLookFake{changes: [][]vsChange{{{Path: `Data\late.txt`, Reason: vsUsnFileCreate}}}}
+	p.disks, p.serials, p.snapshot = base.disks, base.serials, base.snapshot
+	a.platform = p
+	a.askedShutdownDelay = 0
+	view, err := a.SaveJob(replTestSpec(recv))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := view.Spec.ID
+	a.Tick()
+	before := replWaitIdle(t, a, id).Status.Rounds
+	if err := a.Action(id, "cutover"); err != nil {
+		t.Fatal(err)
+	}
+	a.Tick()
+	done := replWaitIdle(t, a, id)
+	if l := done.Status.Late; done.Status.Rounds != before+1 || l == nil || l.Count != 1 || strings.Contains(done.Status.Message, "late.txt") {
+		t.Fatalf("%d rounds after %d, %+v, %s", done.Status.Rounds, before, l, done.Status.Message)
+	}
+	if !lcDisksNew(done, 1, time.Second) || lcDisksNew(done, lcLookRounds, time.Second) || lcDisksNew(done, 1, lcLookWait) || lcDisksNew(replJobView{}, 1, 0) {
+		t.Fatal("when the disks are sent yet another time")
+	}
+	if err := a.Action(id, "shutdown"); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 400; i++ {
+		p.mu.Lock()
+		n := p.shutdown
+		p.mu.Unlock()
+		if n == 1 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	a.mu.Lock()
+	message := a.jobs[id].status.Message
+	a.stopping = true
+	a.mu.Unlock()
+	if p.shutdown != 1 || !strings.HasPrefix(message, replShutdownAsked) || !strings.Contains(message, `C:\Data\late.txt`) {
+		t.Fatal(p.shutdown, message)
+	}
+}

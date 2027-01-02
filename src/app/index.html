@@ -27177,8 +27177,17 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(want.size&&have.size!==want.size){return formatBytesShort(have.size)+', the job\'s disk was '+formatBytesShort(want.size);}
     return '';
   }
+  // An open list in the disks box would close when a later read draws the box
+  // again (rule 735): that drawing waits until the list is closed.
+  var rpOpenList=null;
+  function rpOpenListHolds(box){
+    if(!rpOpenList||rpOpenList.editing!==rpEditing||document.activeElement!==rpOpenList.list||!box.contains(rpOpenList.list)){rpOpenList=null;return false;}
+    rpOpenList.late=true;return true;
+  }
+  function rpOpenListDone(){var p=rpOpenList;rpOpenList=null;if(p&&p.late){setTimeout(function(){if(rpEditing===p.editing){renderRpJobDisks();syncRpButtons();}},200);}}
   function renderRpJobDisks(){
     var box=byId('rpJobDisks'),previous={};
+    if(rpOpenListHolds(box)){return;}
     if(box.hasAttribute('data-touched'))Array.prototype.forEach.call(box.querySelectorAll('[data-rp-disk]'),function(i){
       var id=i.getAttribute('data-rp-disk'),how=box.querySelector('[data-rp-how="'+id+'"]');
       previous[id]={on:i.checked,target:(box.querySelector('[data-rp-target="'+id+'"]')||{}).value,how:how?how.value:'',
@@ -32415,6 +32424,9 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   byId('rpJobCancel').addEventListener('click',rpEditorDone);byId('rpEditorClose').addEventListener('click',rpEditorDone);
   byId('rpRecvCheck').addEventListener('click',checkRpReceiver);
   byId('rpDisksRefresh').addEventListener('click',function(){rpReadDisks(true);});
+  byId('rpJobDisks').addEventListener('mousedown',function(e){var s=e.target.closest('select');if(s&&!(rpOpenList&&rpOpenList.list===s)){rpOpenList={list:s,editing:rpEditing,late:false};}});
+  byId('rpJobDisks').addEventListener('keydown',function(e){var s=e.target.closest('select');if(!s){return;}if(e.key==='Escape'||e.key==='Tab'){rpOpenListDone();}else if(!rpOpenList&&(e.key===' '||e.key==='Enter'||e.key==='F4'||e.altKey)){rpOpenList={list:s,editing:rpEditing,late:false};}});
+  ['change','focusout'].forEach(function(n){byId('rpJobDisks').addEventListener(n,rpOpenListDone);});
   byId('rpJobDisks').addEventListener('input',function(e){this.setAttribute('data-touched','');if(e.target.matches('input[data-rp-target]')){rpDiskFields();}});
   byId('rpJobDisks').addEventListener('change',function(e){this.setAttribute('data-touched','');var how=e.target.closest('[data-rp-how]');if(how){var sys=!!how.querySelector('option[value="auto"]'),t=byId('rpJobDisks').querySelector('[data-rp-target="'+how.getAttribute('data-rp-how')+'"]');if(t){t.classList.toggle('hidden',sys?rpSysFiles(how.value):how.value==='files');}if(sys){rpSysPost(how.value);}}vsShowBlock();});
   byId('rpJobName').addEventListener('change',function(){if(rpDisks&&!(rpEditing&&rpEditing.spec)){Array.prototype.forEach.call(document.querySelectorAll('input[data-rp-target]'),function(i){i.value=rpDefaultTarget(trimText(byId('rpJobName').value),i.getAttribute('data-rp-target'));});rpDiskFields();}});
