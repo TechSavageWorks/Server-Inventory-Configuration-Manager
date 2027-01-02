@@ -79,3 +79,16 @@ func TestACopyThatEndedOnSilenceIsNotRepeated(t *testing.T) {
 		t.Fatal("only a drive that ended on the silence counts")
 	}
 }
+
+// Windows tries a dead share for a minute and a half; a last copy that
+// already waited doesn't wait for that too (rule 721).
+func TestWithinTakesALateAnswerAsNone(t *testing.T) {
+	hold := make(chan struct{})
+	defer close(hold)
+	if _, ok := vsWithin(10*time.Millisecond, func() error { <-hold; return nil }); ok {
+		t.Fatal("a read that never ends counted as answered")
+	}
+	if err, ok := vsWithin(5*time.Second, func() error { return errVSSilent }); !ok || err != errVSSilent {
+		t.Fatal("an answer in time was lost", err, ok)
+	}
+}
