@@ -302,6 +302,9 @@ func (a *application) proxyToTarget(response http.ResponseWriter, request *http.
 			go targets.RefreshOne(context.Background(), targetID)
 		}
 	}
+	if subPath == "failover" && request.Method == http.MethodPost && status >= 200 && status < 300 {
+		a.tellJobsOfRemoteTest(body, respBody)
+	}
 	if subPath == "failover" && status >= 200 && status < 300 && targetID != "" && targets != nil {
 		for _, row := range targets.List() {
 			if row.ID == targetID {

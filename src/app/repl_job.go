@@ -813,6 +813,9 @@ type replAgent struct {
 	// probeReceiver asks a receiver for its disks with the job's pin and
 	// code; reachReceiver uses it to choose between the receiver's addresses.
 	probeReceiver func(ctx context.Context, address, thumbprint, code string) (bool, []vmReceiverDisk, error)
+	// heldCopies asks a receiver which disks it holds for a VM, before a
+	// cutover stops anything (rule 707). Receivers before 3.6.182 don't say.
+	heldCopies func(ctx context.Context, link replReceiverLink) (map[string]string, error)
 	// spaceFree reads a mounted volume's free and total bytes for the
 	// space check; nil skips it.
 	spaceFree func(mount string) (free, total uint64, ok bool)
@@ -932,6 +935,7 @@ func newReplAgent(dir string, platform replPlatform) (*replAgent, error) {
 		return newVMRemoteSink(ctx, link.Address, link.Thumbprint, link.Code, target)
 	}
 	a.probeReceiver = vmReceiverDescribe
+	a.heldCopies = vmReceiverHolds
 	if local, ok := platform.(interface{ bootDeviceID() string }); ok {
 		if id := local.bootDeviceID(); recoveryDigest(id) {
 			a.bootDevice = id
@@ -3496,6 +3500,10 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 		job.pauseReturn("The final copy stopped. Check the replacement services.")
 		a.saveLocked()
 		a.mu.Unlock()
+	}
+	if why := a.cutoverHeld(ctx, spec); why != "" {
+		fail(why)
+		return
 	}
 	var stopDur float64
 	if len(spec.StopServices) > 0 {

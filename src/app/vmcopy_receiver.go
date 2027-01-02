@@ -292,6 +292,17 @@ func (r *vmReceiver) Hold(names []string, reason string) error {
 	return nil
 }
 
+// Holds lists the held disk names (lower case) and why each is held.
+func (r *vmReceiver) Holds() map[string]string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make(map[string]string, len(r.holds))
+	for name, reason := range r.holds {
+		out[name] = reason
+	}
+	return out
+}
+
 // Release lets copies into the named disks again.
 func (r *vmReceiver) Release(names []string) {
 	r.mu.Lock()
@@ -946,7 +957,7 @@ func (r *vmReceiver) ServeHTTP(w http.ResponseWriter, request *http.Request) {
 		computer, _ := os.Hostname()
 		// deflate tells a sender it may compress chunks (enc=deflate);
 		// receivers that do not say so are sent chunks uncompressed.
-		vmReceiverJSON(w, map[string]interface{}{"folder": r.folder != "", "folderPath": r.folder, "computer": computer, "disks": r.Disks(), "deflate": true})
+		vmReceiverJSON(w, map[string]interface{}{"folder": r.folder != "", "folderPath": r.folder, "computer": computer, "disks": r.Disks(), "deflate": true, "holds": r.Holds()})
 	case "open":
 		r.open(w, request)
 	case "chunk":
