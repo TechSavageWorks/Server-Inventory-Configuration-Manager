@@ -1073,7 +1073,7 @@ func newReplAgent(dir string, platform replPlatform) (*replAgent, error) {
 			if job.status.State == replStateSyncing || job.status.State == replStateCutover {
 				job.status.Consistent = false
 				// The agent stopped during a round: run it again.
-				if job.status.State == replStateCutover && len(job.spec.StopServices) > 0 {
+				if job.status.State == replStateCutover && (len(job.spec.StopServices) > 0 || job.holdsSource()) {
 					job.restartServices = true
 				}
 				if job.status.State == replStateCutover {
@@ -2161,7 +2161,7 @@ func (a *replAgent) actionAs(caller, id, action, attempt string, finished time.T
 		}
 		oldStatus, oldRecovery, oldCut, oldAt, oldAttempt := job.status, job.recovery, job.cutover, job.spec.CutoverAt, job.liveAttempt
 		services := job.restoreNames()
-		job.recovery = &replServiceRecovery{Names: services, RestartPending: len(services) > 0}
+		job.recovery = &replServiceRecovery{Names: services, RestartPending: len(services) > 0 || len(job.status.ShareLocks) > 0}
 		job.cutover, job.spec.CutoverAt = false, nil
 		job.liveAttempt = ""
 		// A shutdown asked for by the rolled-back cutover must not make the
@@ -2181,13 +2181,15 @@ func (a *replAgent) actionAs(caller, id, action, attempt string, finished time.T
 		a.clearAlertsLocked(job, replShutdownAlert)
 		a.clearAlertsLocked(job, replLateAlert)
 		a.logLocked(job, "Rolled back after cutover. The job is paused and the next round rescans the receiver's disks.")
-		if len(services) > 0 {
+		if len(services) > 0 || len(job.status.ShareLocks) > 0 {
 			job.recovering = true
 			log := a.jobLog(job)
 			a.wg.Add(1)
 			go func() {
 				defer a.wg.Done()
-				log("Starting " + strings.Join(services, ", ") + " again (rollback).")
+				if len(services) > 0 {
+					log("Starting " + strings.Join(services, ", ") + " again (rollback).")
+				}
 				a.recoverJobServices(job, services, log)
 			}()
 		}
@@ -2646,7 +2648,7 @@ func (a *replAgent) startLocked(job *replJob, cutover, verifyCopy bool) error {
 					active := job.status.State == replStateCutover
 					job.cutover = false
 					a.mu.Unlock()
-					if active && len(names) != 0 {
+					if active && (len(names) != 0 || len(job.status.ShareLocks) > 0) {
 						a.recoverJobServices(job, names, a.jobLog(job))
 					}
 				}
@@ -3551,10 +3553,16 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 		return
 	}
 	var stopDur float64
-	if len(spec.StopServices) > 0 {
-		log("Stopping " + strings.Join(spec.StopServices, ", ") + ".")
+	if holds := a.holdsClients(job, spec); len(spec.StopServices) > 0 || holds {
+		if len(spec.StopServices) > 0 {
+			log("Stopping " + strings.Join(spec.StopServices, ", ") + ".")
+		}
 		stopStart := a.now().UTC()
-		if err := a.stopForCutover(ctx, job, spec.StopServices, log); err != nil {
+		err := a.stopForCutover(ctx, job, spec.StopServices, log)
+		if err == nil && holds {
+			err = a.stopTakers(ctx, job, log)
+		}
+		if err != nil {
 			stopEnd := a.now().UTC()
 			stopDur = stopEnd.Sub(stopStart).Seconds()
 			if stopDur < 0 {
