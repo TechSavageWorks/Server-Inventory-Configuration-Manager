@@ -1736,6 +1736,14 @@ func replStagedJob(existing *replJob, spec replJobSpec) *replJob {
 		}
 		if replCopyIdentity(existing.spec) != replCopyIdentity(spec) {
 			job.status.clearCopyMilestones()
+			if job.status.State == replStateIdle {
+				// The last round's words are about the old choice ("this
+				// server has nothing to send").
+				job.status.Message = "What is copied has changed. The next round copies what is missing."
+				if len(spec.Disks) == 0 {
+					job.status.Message = "What is copied has changed. The target copies this server's drives as files."
+				}
+			}
 		}
 	}
 	job.spec, job.pending = spec, nil

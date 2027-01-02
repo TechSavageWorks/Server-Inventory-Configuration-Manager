@@ -127,3 +127,22 @@ func TestVSCatchUpWithoutAJournalKeepsItsPace(t *testing.T) {
 		}
 	}
 }
+
+// Rule 713: what a pass left behind because the old server was silent for a
+// while is copied again after a minute, not after 15.
+func TestAPassThroughASilenceIsRepeatedSoon(t *testing.T) {
+	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+	plan := &vsPlan{Agent: "a", Job: "j", Watch: true}
+	p := vsPair{Letter: "C", Dest: `X:\`, State: "done", FileSystem: "NTFS", Failed: 1, LastPass: now.Add(-90 * time.Second), LastOK: now.Add(-time.Hour)}
+	if ok, _ := vsCatchUpDue(plan, p, now); ok {
+		t.Fatal("an ordinary failure was repeated after 90 seconds")
+	}
+	p.Silenced = true
+	if ok, why := vsCatchUpDue(plan, p, now); !ok || why == "" {
+		t.Fatal("a pass through a silence was not repeated")
+	}
+	p.LastPass = now.Add(-30 * time.Second)
+	if ok, _ := vsCatchUpDue(plan, p, now); ok {
+		t.Fatal("repeated after 30 seconds")
+	}
+}

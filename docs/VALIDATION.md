@@ -2,6 +2,26 @@
 
 This repository starts with 3.6.105. Links here and in the other notes to earlier releases, runs, commits, issues and pull requests lead to the repository before it and no longer open. Their numbers are kept as a record, and a number may now belong to something else.
 
+## 3.6.185 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.185](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.185) | [53236702909](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/53236702909) | `87d9bf63679614c38c25eeb9fc612178ddb43d438dc7a78587ad3b7d08004dd0` |
+
+3.6.185 was published 2027-01-02 at 02:46 UTC from commit `7fec481` (55,271,216 bytes). The update feed gave the version and the downloaded file had the checksum above. The run used 3 signatures, for the three programs; no script was signed again. Its changes were checked in automatic tests, not yet on real hosts.
+
+In the lab, the signed 3.6.183 lost its network for 78 seconds in the last copy of a cutover. The window said so after 33 seconds, and afterwards three large files that were being written had the same content on both servers (fault 405). It went on only 3 minutes and 40 seconds after the network was back, and then compared the whole drive because of one new log file (faults 409 and 410, fixed in 3.6.187).
+
+## 3.6.184 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.184](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.184) | [53231508292](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/53231508292) | `f4165eaa351106bda127a942743ccff0956606f141d4081980d348470a377d26` |
+
+3.6.184 was published 2027-01-02 at 01:57 UTC from commit `57f36c0` (55,264,048 bytes). The update feed gave the version and the downloaded file had the checksum above. The run used 3 signatures, for the three programs; no script was signed again. Its changes were checked in automatic tests, not yet on real hosts.
+
+In the lab, a new host without Hyper-V was refused before anything was installed, apart from an empty folder (fault 403). A running test VM was seen in Jobs at once (fault 404). A disk copy stopped at the reserve of an almost full target drive and went on from there once it had room. These ran on the signed 3.6.182 or 3.6.183.
+
 ## 3.6.183 published verification
 
 | Version | Release run | SHA-256 |
