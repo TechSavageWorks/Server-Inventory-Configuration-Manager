@@ -7476,6 +7476,14 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   for(let n=0;n<2;n++){await f.page.waitForResponse(r=>r.url().includes('/api/repl/state'),{timeout:15000});}await f.page.waitForTimeout(200);await f.page.waitForSelector('#rpAgents tr[data-rp-row="ag1|'+at+'"]');await open(at);
   await f.page.waitForFunction(()=>document.querySelector('#rpJobDisks [data-rp-disk="0"]').checked,null,{timeout:15000});
   assert(!await disk.isChecked(),'the disk stays unticked');assert(await f.page.locator('#rpJobDisks [data-rp-disk="0"]').isChecked());
+  // Rule 745: the files of the Windows drive don't fit, so the whole disk is offered with one button.
+  assert.equal(await f.page.locator('[data-rp-sys-disk]').count(),0);
+  await f.page.locator('#rpJobCancel').click();await f.page.waitForFunction(()=>document.querySelector('#rpEditor').classList.contains('hidden'));
+  Object.assign(f.volsync.plan.pairs[0],{state:'waiting',full:true,lastOk:'',note:'The files of C: take 24.6 GB on this computer.'});f.volsync.plan.systemShort=true;f.repl.serial++;
+  await f.page.waitForResponse(r=>r.url().includes('/api/repl/volsync')&&r.request().method()==='GET',{timeout:15000}).catch(()=>{});await open(at);
+  await f.page.locator('[data-rp-sys-disk]').click();
+  for(let n=0;n<50&&!f.replCalls.some(c=>c.action==='volsync'&&c.body.action==='system');n++)await f.page.waitForTimeout(100);
+  assert.equal(f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='system').pop().body.method,'vhdx');
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Replicate servers: reuse a detached Windows stage and save the existing file job',async()=>{const f=await fixture(browser);let release;try{
@@ -7663,6 +7671,12 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#rpCutover').click();assert.match(await f.page.locator('#rpCutStatus').textContent(),/^Tick that D: stays on the old server/);
   const sent=()=>f.replCalls.filter(c=>c.method==='POST'&&c.action==='volsync'&&c.body.action==='options').length;assert.equal(sent(),0);
   await left.check();await f.page.locator('#rpCutover').click();for(let n=0;n<50&&!sent();n++)await f.page.waitForTimeout(100);assert.equal(sent(),1,'the tick lets the cutover start');
+  // Rule 744: a drive that only waits for room says so, and isn't called failed.
+  await f.page.locator('#rpCutForm').waitFor({state:'hidden'});
+  f.repl.agents[0].live.jobs=f.repl.agents[0].live.jobs.slice(0,1);Object.assign(f.repl.agents[0].live.jobs[0].status,{state:'idle'});
+  Object.assign(f.volsync.plan.pairs[1],{dest:'D:\\',state:'waiting',full:true,note:'The files of D: take 5.2 GB on this computer.'});f.repl.serial++;
+  await f.page.waitForFunction(()=>{const row=document.querySelector('[data-rp-row="ag1|job-files"]');return row&&row.textContent.includes('Waiting for room');},null,{timeout:15000});
+  assert(!(await f.page.locator('#rpAgents').textContent()).includes('Drive copy failed'));
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Replicate servers: the live cutover shows a step timeline with per-drive cards, its progress in the job row, and one fix on a stopped step (rule 295)',async()=>{const f=await fixture(browser);try{

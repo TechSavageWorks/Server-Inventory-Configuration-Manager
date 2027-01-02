@@ -90,3 +90,59 @@ func TestACopyThatCannotFitSaysSo(t *testing.T) {
 		}
 	}
 }
+
+// Faults 426 and 427: a drive that waits for room goes on by itself once there
+// is some, and the amount to extend it by counts the larger reserve.
+func TestADriveGoesOnOnceThereIsRoom(t *testing.T) {
+	gb, now := int64(vsGiB), time.Now()
+	plan := &vsPlan{Job: "j", Every: 1440, Watch: true}
+	p := vsPair{Letter: "D", Dest: `S:\`, State: "waiting", Full: true, LastPass: now.Add(-time.Minute), Measured: 52 * gb / 10, UsedBytes: 9 * gb / 10}
+	if vsDue(p, 1440, now) || vsFailedRetryDue(plan, p, now) {
+		t.Error("nothing else starts it")
+	}
+	copied := 38 * gb / 10
+	if why := vsRoomWait(p, copied, 8*gb); why == "" || vsRoomDue(plan, p, copied, 8*gb, now) {
+		t.Errorf("no room yet: %q", why)
+	}
+	if !vsRoomDue(plan, p, copied, 24*gb, now) {
+		t.Error("extended to 24 GB")
+	}
+	q := p
+	q.Measured = 0
+	if vsRoomDue(plan, q, 100*gb-gb*41/10, 100*gb, now) {
+		t.Error("just above its reserve: not at once")
+	}
+	q.LastPass = now.Add(-vsRetryEvery)
+	if !vsRoomDue(plan, q, 100*gb-gb*41/10, 100*gb, now) {
+		t.Error("after a while it tries")
+	}
+	q.LastPass = now
+	if !vsRoomDue(plan, q, 94*gb, 100*gb, now) {
+		t.Error("room was freed")
+	}
+	for name, change := range map[string]func(*vsPlan, *vsPair){
+		"paused":      func(pl *vsPlan, _ *vsPair) { pl.Paused = true },
+		"no job":      func(pl *vsPlan, _ *vsPair) { pl.Job = "" },
+		"had its end": func(_ *vsPlan, d *vsPair) { d.FinalOK = true },
+		"last copy":   func(_ *vsPlan, d *vsPair) { d.LastFinal = true },
+		"running":     func(_ *vsPlan, d *vsPair) { d.State = "running" },
+		"not full":    func(_ *vsPlan, d *vsPair) { d.Full = false },
+	} {
+		pl, d := *plan, p
+		change(&pl, &d)
+		if vsRoomDue(&pl, d, copied, 24*gb, now) {
+			t.Error(name)
+		}
+	}
+	// Extending by the named amount is enough, and freeing takes less.
+	d := vsPair{Letter: "D", Measured: 52 * gb / 10}
+	used, total := 9*gb/10, 3*gb
+	short := d.Measured + int64(spaceReserve(uint64(total))) - used - (total - used)
+	add := vsAddNeed(d, short, total)
+	if add <= short || vsTooLarge(d, used, total+add-used, total+add) != "" || vsTooLarge(d, used, total+add-gb/10-used, total+add-gb/10) == "" {
+		t.Errorf("short %d add %d", short, add)
+	}
+	if why := vsTooLarge(d, used, total-used, total); !strings.Contains(why, "Free up 3.7 GB or extend the drive by ") {
+		t.Error(why)
+	}
+}

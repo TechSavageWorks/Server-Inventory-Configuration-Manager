@@ -141,10 +141,30 @@ func vsTooLarge(p vsPair, copied, free, total int64) string {
 	if p.UsedBytes > 0 && p.Measured > p.UsedBytes+p.UsedBytes/20 {
 		more = fmt.Sprintf(" That is more than the %s in use there, because compressed or deduplicated files and files with several names arrive in full.", vsGB(p.UsedBytes))
 	}
-	do := "Free up or add"
+	do, short := "Free up", need-free
 	if p.System {
-		do = "In Change, choose a copy of the disk for the Windows drive, or free up or add"
+		do = "In Change, choose a copy of the disk for the Windows drive, or free up"
+	}
+	amount := vsGB(short)
+	if add := vsAddNeed(p, short, total); vsGB(add) == amount {
+		do += " or add"
+	} else {
+		amount += " or extend the drive by " + vsGB(add)
 	}
 	return fmt.Sprintf("The files of %s: take %s on this computer.%s The rest and its reserve need %s, and %s is free. %s %s. To copy anyway, choose Sync now; the copy then stops before the drive is full.",
-		p.Letter, vsGB(p.Measured), more, vsGB(need), vsGB(free), do, vsGB(need-free))
+		p.Letter, vsGB(p.Measured), more, vsGB(need), vsGB(free), do, amount)
+}
+
+// vsAddNeed is how much a drive must be extended when short bytes are missing
+// on it: its reserve grows with it (fault 427). The system drive's does not.
+func vsAddNeed(p vsPair, short, total int64) int64 {
+	add := short
+	for i := 0; i < 64 && !p.System; i++ {
+		next := short + int64(spaceReserve(uint64(total+add))) - int64(spaceReserve(uint64(total)))
+		if next == add {
+			break
+		}
+		add = next
+	}
+	return add
 }

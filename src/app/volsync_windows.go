@@ -1669,6 +1669,21 @@ func (a *application) volSyncSchedulerCtx(stopCtx context.Context) {
 				if a.vsActiveLocked(p.Letter) {
 					continue // its own pass runs; another drive does not wait for it
 				}
+				if p.Full {
+					if used, total, ok := vsSpace(p.Dest); ok {
+						if vsRoomDue(plan, p, used, total, time.Now()) {
+							plan.Pairs[i].Note = "There is room again, so the copy goes on."
+							a.vsSaveLocked()
+							upgrades = append(upgrades, fmt.Sprintf("Data drives: %s there is room again, so the copy goes on.", p.Letter+":"))
+							due = append(due, p.Letter)
+							continue
+						}
+						if why := vsRoomWait(p, used, total); why != "" && why != p.Note {
+							plan.Pairs[i].Note = why // the amounts of now
+							a.vsSaveLocked()
+						}
+					}
+				}
 				if vsDue(p, plan.Every, time.Now()) || vsFirstPassDue(plan, p, time.Now()) || vsFailedRetryDue(plan, p, time.Now()) {
 					due = append(due, p.Letter)
 					continue
