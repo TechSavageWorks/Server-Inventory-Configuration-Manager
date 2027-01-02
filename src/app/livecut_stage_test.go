@@ -251,6 +251,17 @@ func TestLiveCutoverDrivesStageNamesASilentServer(t *testing.T) {
 	if d = lcDriveOf(p, now.Add(-time.Hour), now); d.EtaSec <= 0 || !d.NoAnswer.IsZero() {
 		t.Fatalf("answering again: %+v", d)
 	}
+	// Rule 720: 100 MB in 20 seconds of copying and 100 of silence.
+	p = vsPair{Letter: "D", Dest: `E:\D`, State: "running", FinalRun: &vsFinalRun{Method: "journal", Phase: "copying", BytesDone: 100 << 20, BytesTotal: 300 << 20, StartedAt: now.Add(-2 * time.Minute)}}
+	p.silence(now.Add(-110*time.Second), now.Add(-95*time.Second))
+	p.silence(time.Time{}, now.Add(-10*time.Second))
+	if d = lcDriveOf(p, now.Add(-time.Hour), now); d.RateBps != 5<<20 || d.EtaSec != 40 || !p.Silenced {
+		t.Fatalf("the silence counted as copying: %+v", d)
+	}
+	p.FinalRun.StartedAt = now.Add(-5 * time.Second)
+	if d = lcDriveOf(p, now.Add(-time.Hour), now); d.RateBps != 20<<20 {
+		t.Fatalf("a silence before the run counted: %+v", d)
+	}
 }
 
 func TestLiveCutoverMeterStage(t *testing.T) {

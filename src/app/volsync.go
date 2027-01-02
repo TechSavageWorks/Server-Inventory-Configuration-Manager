@@ -76,8 +76,12 @@ type vsPair struct {
 	// Silenced: it did not answer for a while during the last pass. What that
 	// pass left behind is copied again soon (rule 713).
 	Silenced bool `json:"silenced,omitempty"`
-	RootACL  bool `json:"rootAcl,omitempty"`
-	Resume   bool `json:"resume,omitempty"`
+	// SilentSeconds is how long that was: no time in which anything could be
+	// copied, so no speed or time left is counted from it (rule 720).
+	SilentSeconds float64   `json:"silentSeconds,omitempty"`
+	SilentUntil   time.Time `json:"silentUntil,omitempty"`
+	RootACL       bool      `json:"rootAcl,omitempty"`
+	Resume        bool      `json:"resume,omitempty"`
 	// Full says the last pass stopped, or did not start, because the drive
 	// it copies into is almost full (rule 226). It copies again on its
 	// schedule and goes on by itself once space is freed.
