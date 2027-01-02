@@ -29,7 +29,8 @@ type SvcRow struct {
 var (
 	svcSQLAgent = regexp.MustCompile(`^(sqlserveragent|sqlagent\$.*|sqlserveragent.*)$`)
 	svcDB       = regexp.MustCompile(`^(mssqlserver|mssql\$.+|mssql-server|mysql.*|mariadb.*|postgresql.*|postgres.*|oracleservice.+|mongod|firebirdserver.*|quickbooksdb.*)$`)
-	svcWeb      = regexp.MustCompile(`^(w3svc|was|iisadmin|nginx|apache2.*|httpd|tomcat.*)$`)
+	svcWeb      = regexp.MustCompile(`^(w3svc|ftpsvc|msftpsvc|smtpsvc|nginx|caddy|apache2.*|httpd|tomcat.*)$`)
+	svcWebHost  = regexp.MustCompile(`^(was|iisadmin)$`)
 	svcPrint    = regexp.MustCompile(`^(spooler|cups)$`)
 	svcBackup   = regexp.MustCompile(`^(veeam|acronis|backup|wbengine|sqlbrowser|msftesql)`)
 )
@@ -50,6 +51,8 @@ func SvcAdvice(r SvcRow) (int, string, string) {
 	case svcDB.MatchString(n):
 		return 0, "Recommended", "Database writes can change files during the final copy."
 	case svcWeb.MatchString(n):
+		return 1, "Review", "Stops by itself before the last copy when this server goes off after the cutover. Select it to stop it in any case."
+	case svcWebHost.MatchString(n):
 		return 1, "Review", "Check whether hosted applications still accept writes."
 	case svcPrint.MatchString(n):
 		return 1, "Review", "Drain queued print jobs before stopping."

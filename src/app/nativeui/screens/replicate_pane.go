@@ -368,7 +368,7 @@ func rpJobMessage(a RpAgentRow, j RpJob, now time.Time) string {
 		return hold
 	}
 	if j.files != nil {
-		return filesMessage(j.files)
+		return filesMessage(j)
 	}
 	// The last message of an agent that no longer answers would go on
 	// promising a next round.

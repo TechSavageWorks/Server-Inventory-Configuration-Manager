@@ -315,6 +315,8 @@ type RpRecovery struct {
 	Rate               *int64 `json:"rate"`
 	// Half names what a later, unfinished copy left half written.
 	Half string `json:"half"`
+	// Hold is why no recovery point counts now.
+	Hold string `json:"hold"`
 }
 
 // RpTargetInfo is what a Target Service says about itself.

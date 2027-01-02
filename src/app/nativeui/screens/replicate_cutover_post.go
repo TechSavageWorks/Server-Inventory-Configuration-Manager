@@ -26,6 +26,8 @@ type acCheck struct {
 	Evidence string `json:"evidence"`
 	Fix      string `json:"fix"`
 	Covers   string `json:"covers"`
+	// List is everything the evidence names a part of (rule 740).
+	List []string `json:"list"`
 }
 
 // acAnswer is acCache's entry: when it was read and what came back.
@@ -485,6 +487,11 @@ func (c *rpcoCtx) acDraw(a *acAnswer) {
 			rows = append(rows, rw)
 			if x.Evidence != "" {
 				rows = append(rows, formHelp(x.Evidence))
+			}
+			if len(x.List) > 0 {
+				rows = append(rows, ui.HBox(0, foldText("Details", 12, false, "#2563eb", func() {
+					openDetails(c.r.ctx, x.Name, strings.Join(x.List, "\n"))
+				}), ui.Spacer()))
 			}
 			switch x.Fix {
 			case "rename":

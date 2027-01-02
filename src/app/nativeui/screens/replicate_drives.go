@@ -353,8 +353,37 @@ func filesStateText(j RpJob) string {
 	return ""
 }
 
+// leftOut is vsLeftOut: the drives set to "Not copied", which stay on the old
+// server (rule 741).
+func (d *rpDrives) leftOut() string {
+	if d == nil || d.plan == nil {
+		return ""
+	}
+	var out []string
+	for _, p := range d.plan.Pairs {
+		if p.Dest == "" && !(p.System && d.plan.SystemMethod == "vhdx") {
+			out = append(out, strings.TrimSuffix(p.Letter, ":")+":")
+		}
+	}
+	switch len(out) {
+	case 0:
+		return ""
+	case 1:
+		return " " + out[0] + " is set to Not copied."
+	}
+	return " " + strings.Join(out, ", ") + " are set to Not copied."
+}
+
+// unproven is rpUnproven: the drives finished a copy, but the plan changed
+// since, so no time is known until they are compared.
+func (j RpJob) unproven() bool {
+	r, st := j.Recovery, j.Status.State
+	return r != nil && r.AgeSeconds < 0 && r.Hold != "" && !r.Stale && st != "cut-over" && st != "cutting-over" && !j.cutRuns
+}
+
 // filesMessage is rpJobStatusMessage's sentence for a files job.
-func filesMessage(d *rpDrives) string {
+func filesMessage(j RpJob) string {
+	d := j.files
 	at := "on " + d.dest + "."
 	switch {
 	case d.state == "error" && d.failed > 0:
@@ -372,7 +401,14 @@ func filesMessage(d *rpDrives) string {
 	case d.state == "syncing":
 		return "Checking drives for changes " + at
 	case d.seeded:
-		return "Every drive finished its first copy " + at
+		if j.unproven() {
+			return j.Recovery.Hold
+		}
+		out, who := d.leftOut(), "Every drive"
+		if out != "" {
+			who += " with a destination"
+		}
+		return who + " finished its first copy " + at + out
 	}
 	return "Waiting for the drives to copy as files " + at
 }
@@ -408,6 +444,8 @@ func filesAdvice(j RpJob, bucket, password string, ended bool) string {
 			return "The drive copies wait for the password of " + password + ". Open the job and type it."
 		case !d.seeded:
 			return "Waiting for the first file copy of the drives to finish."
+		case j.unproven():
+			return j.Recovery.Hold
 		}
 		return "The oldest copied drive is " + rpAge(float64(d.oldestSec)) + " old, over the job's " + strconv.Itoa(j.rpoMinutes()) + "-minute recovery point limit."
 	}
@@ -499,9 +537,11 @@ func filesProgress(j RpJob) (p rpProgress, ok bool) {
 	case half != "":
 		p.Line = half
 	case d.seeded && stop:
-		p.Line = "All " + plural(d.count(), "drive") + " copied. Their copies are stopped."
+		p.Line = "All " + plural(d.count(), "drive") + " copied. Their copies are stopped." + d.leftOut()
+	case d.seeded && j.unproven():
+		p.Line = j.Recovery.Hold
 	case d.seeded:
-		p.Line = "All " + plural(d.count(), "drive") + " copied. Ready to cut over."
+		p.Line = "All " + plural(d.count(), "drive") + " copied. Ready to cut over." + d.leftOut()
 	default:
 		p.Line = "Waiting for the first file copy of the drives."
 	}
@@ -528,6 +568,8 @@ func filesProgress(j RpJob) (p rpProgress, ok bool) {
 		p.Word = halfWord
 	case stop:
 		p.Word = "Copies stopped"
+	case d.seeded && j.unproven():
+		p.Word = "Needs a comparison"
 	case d.seeded:
 		p.Word = "Ready to cut over"
 	default:
