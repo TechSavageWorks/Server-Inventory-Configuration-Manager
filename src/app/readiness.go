@@ -540,6 +540,11 @@ func rdyEvaluate(in rdyInput) rdyResult {
 	}
 	add(c)
 
+	// A drive that stays behind is the person's choice, never a silent one.
+	if text := rdyLeftOutText(in.Plan, spec); text != "" && len(rdyLeftOut(in.Plan, spec)) < len(in.Plan.Pairs) {
+		add(rdyCheck{ID: "left-out", Title: "Drives that stay behind", Source: "The paired target's drive plan", ObservedAt: observed, Status: rdyWarn, Detail: text, Fix: "If they should move, choose where they go under Change."})
+	}
+
 	// 6. Service plan (advisory). An empty list is not a reviewed decision.
 	c = rdyCheck{ID: "services", Title: "Service plan", Source: "The saved job", ObservedAt: observed}
 	if names := replServiceNames(spec.StopServices); len(names) > 0 {
@@ -710,6 +715,38 @@ func rdyTargetError(st replJobStatus) string {
 // controller, NEWDC1 in the 2026-12-21 lab) has no other pair to confirm.
 func rdyPlanDiskCarries(p *vsPlan, pair vsPair, spec replJobSpec) bool {
 	return p != nil && pair.System && p.SystemMethod == "vhdx" && !spec.FilesOnly && len(spec.Disks) > 0
+}
+
+// rdyLeftOut are the drives set to "Not copied": nothing of them reaches the
+// new server, and choosing it clears what was copied before (rule 741).
+func rdyLeftOut(p *vsPlan, spec replJobSpec) []string {
+	if p == nil {
+		return nil
+	}
+	var out []string
+	for _, pr := range p.Pairs {
+		if strings.TrimSpace(pr.Dest) == "" && !rdyPlanDiskCarries(p, pr, spec) {
+			out = append(out, strings.ToUpper(strings.TrimSuffix(pr.Letter, ":"))+":")
+		}
+	}
+	return out
+}
+
+// rdyLeftOutText says what that means, or "" when every drive goes somewhere.
+func rdyLeftOutText(p *vsPlan, spec replJobSpec) string {
+	out := rdyLeftOut(p, spec)
+	if len(out) == 0 {
+		return ""
+	}
+	is, its := "is", "its"
+	if len(out) > 1 {
+		is, its = "are", "their"
+	}
+	text := strings.Join(out, ", ") + " " + is + " set to Not copied, so " + its + " files stay on the old server."
+	if p.SystemMethod == "vhdx" && len(spec.Disks) > 0 {
+		text = strings.TrimSuffix(text, ".") + ", unless " + strings.Join(out, ", ") + " " + is + " on the same disk as Windows."
+	}
+	return text
 }
 
 func rdyPlanMissingDest(p *vsPlan) int {
