@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -75,5 +77,30 @@ func TestTrustScriptNamesOneServer(t *testing.T) {
 	}
 	if _, err := trustReply(""); err == nil {
 		t.Fatal("no answer passed")
+	}
+}
+
+// A name that doesn't exist is said to be missing, not to need a permission.
+// Anything less certain than "no such name" stays as Windows said it.
+func TestNameNotFoundNeedsAClearAnswer(t *testing.T) {
+	old := replLookupHost
+	defer func() { replLookupHost = old }()
+	var answer error
+	replLookupHost = func(context.Context, string) ([]string, error) { return nil, answer }
+	for _, c := range []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"WEB-OKA", &net.DNSError{Name: "WEB-OKA", IsNotFound: true}, true},
+		{"WEB-OKA", &net.DNSError{Name: "WEB-OKA", IsTimeout: true}, false},
+		{"WEB-OKA", errors.New("the network is down"), false},
+		{"WEB-OAK", nil, false},
+		{"192.0.2.7", &net.DNSError{IsNotFound: true}, false},
+	} {
+		answer = c.err
+		if got := nameNotFound(c.name); (got != nil) != c.want {
+			t.Errorf("%s, %v: got %v", c.name, c.err, got)
+		}
 	}
 }

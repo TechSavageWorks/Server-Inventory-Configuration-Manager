@@ -25248,13 +25248,15 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function fvChecked(){return Array.prototype.filter.call(document.querySelectorAll('[data-fv-copy]'),function(b){return b.checked;}).map(function(b){return b.getAttribute('data-fv-copy');});}
   function fvLoad(switches,quiet){
     if(!quiet){fvBusy=true;syncFv();}
-    request('GET','/api/repl/failover'+(switches?'?switches=1':'')+fvTargetQuery(!!switches),null,function(err,data){if(!quiet){fvBusy=false;}if(err){if(!quiet){vmSetStatus('fvStatus',err,true);}syncFv();return;}
+    request('GET','/api/repl/failover'+(switches?'?switches=1':'')+fvTargetQuery(!!switches),null,function(err,data){if(!quiet){fvBusy=false;}if(err){if(!quiet){fvLoadErr=true;vmSetStatus('fvStatus',err,true);}syncFv();return;}
+      // An error of an earlier read goes once a read works again.
+      if(fvLoadErr){fvLoadErr=false;vmSetStatus('fvStatus','',false);}
       // A background refresh that brings nothing new leaves the page alone, so the
       // panel does not jump while it is scrolled or being typed in.
       var seen=JSON.stringify(data||{});if(quiet&&seen===fvLastSeen){syncFv();return;}fvLastSeen=seen;
       var keep=fvState&&fvState.switches;fvState=data||{};if(!fvState.switches&&keep){fvState.switches=keep;}renderFv();});
   }
-  var fvTouched=false,fvBootSeen='',fvPoll=0,fvLastSeen='';
+  var fvLoadErr=false,fvTouched=false,fvBootSeen='',fvPoll=0,fvLastSeen='';
   function fvCopyWhy(c){
     if(c.busy){return 'being received now. It unlocks by itself when this round finishes';}
     if(c.held){return 'in use: '+c.held;}
@@ -25572,7 +25574,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function fvHostName(){var t=fvTargetId?rpTargetById(fvTargetId):null,info=t&&t.live&&t.live.info;return !t||t.isLocal?'':String((info&&info.computer)||rpTargetAddrHost(t.address)||'');}
   function fvTargetQuery(hasOther){return fvTargetId?((hasOther?'&':'?')+'target='+encodeURIComponent(fvTargetId)):'';}
   function fvPost(body,done){
-    fvBusy=true;syncFv();vmSetStatus('fvStatus',body.action==='start'?'Creating the VM. This can take a minute.':'Working.',false);
+    fvLoadErr=false;fvBusy=true;syncFv();vmSetStatus('fvStatus',body.action==='start'?'Creating the VM. This can take a minute.':'Working.',false);
     request('POST','/api/repl/failover'+fvTargetQuery(false),body,function(err,data){fvBusy=false;if(err){vmSetStatus('fvStatus',err,true);}else{done(data||{});}fvLoad(false);});
   }
   function rpWhen(text){return fmtWhen(text);}
@@ -39743,10 +39745,15 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var count=nwStepCount();
     wzStepper(byId('nwStepper'),{names:nwStepNames.slice(0,count),current:nw.step,attr:'data-nw-step',
       done:function(i){return i<nw.reached||i<nw.step;},
-      summary:function(i){return i<5&&i!==nw.step&&(i<nw.reached||i<nw.step)?nwStepSummary(i):'';},
+      summary:function(i){return i<5&&i!==nw.step&&(i<nw.reached||i<nw.step)?nwStepSaid(i):'';},
       disabled:function(i){return i>nw.reached||!!(nw.planId&&i<5&&nw.step===5);}});
   }
   // A finished step's choice in a few words, shown under its name in the step bar.
+  function nwStepSaid(i){
+    // Start clears the choices, so Status keeps what was said before it.
+    if(nw.step===5){return (nw.said||[])[i]||'';}
+    nw.said=nw.said||[];return nw.said[i]=nwStepSummary(i);
+  }
   function nwStepSummary(i){
     try{
       if(!nwIsBatchPlan()&&!nwSrvEnd()&&i<4){return nwTaskSummary(i);}
@@ -39771,7 +39778,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   function nwSignature(){
     var v=vmwareState()||{};
     var used=nwInPlans(),ga=v.guestAuto||{};
-    var base=[nw.step,vmInvKeyOf(vmInventory),!!v.running,v.status,!!v.canPrepare,!!v.hyperVHere,nwSwitches?nwSwitches.length:-1,mpState?vmArr(mpState.plans).length:-1,Object.keys(used).sort().join(','),ga.user||'',!!ga.hasPassword].join('|');
+    var base=[nw.step,vmInvKeyOf(vmInventory),!!v.running,v.status,!!v.canPrepare,!!v.hyperVHere,nwSwitches?nwSwitches.length:-1,mpState?vmArr(mpState.plans).length:-1,Object.keys(used).sort().join(','),nw.step===4&&!nw.busy&&!nw.planId&&nwNameTaken(nw.name||''),ga.user||'',!!ga.hasPassword].join('|');
     if(nw.step===1){base+='|'+JSON.stringify(v.hostStorage||null)+'|'+(v.hvRemote?[v.hvRemote.connected,v.hvRemote.serial,v.hvRemote.failed,v.hvRemote.message].join(','):'');}
     if(nw.step===4&&v.hvRemote){base+='|'+v.hvRemote.serial;}
     if((nw.step===1||nw.step===2)&&v.target){base+='|t'+v.target.serial+(v.target.connected?'c':'')+(v.target.certificate?'x':'')+'|'+(v.move?v.move.vm+(v.move.error||''):'')+'|'+JSON.stringify(v.target.batch||null)+'|'+Object.keys(v.target.created||{}).length+'|'+Object.keys(v.target.receivers||{}).length;}
@@ -39819,6 +39826,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(activeTab!=='wizard'){return;}
     if(!nwSwitchesAsked&&(vmwareState()||{}).hyperVHere){nwLoadPlans(true);}
     if(nwSrvMode()&&Date.now()-nwAsPoll>3000){nwSrvLoad();if((nw.srv.watch&&nw.step===0)||(nw.target==='hvhost'&&nw.step===1)){rpRefresh();}}
+    // Review names the plan, so it follows the plans there are (rule 723).
+    if(nw.step===4&&!nwSrvMode()&&!nw.busy&&Date.now()-nwAsPoll>3000){nwSrvLoad();}
     if((nw.step===5||nw.step===0)&&Date.now()-nwLastPoll>3000){nwLoadPlans(false);}
     if(nw.step===5){if(nw.statusKind==='servers'){renderNwSrvStatusBody();}else{renderNwStatusBody();}renderNwNav();return;}
     if(nwSignature()!==nwSig&&!nwTyping()){renderNw();}else{renderNwNav();}
@@ -40097,10 +40106,18 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     o.shareWait=null;o.shareBusy=false;o.shareErr=bad;o.shareMsg=bad?(m.message||'The shares could not be read.'):nwSharesSaid(d);
     if(activeTool.migration==='wizard'){renderNw();}
   }
+  // The format follows the platform until one is chosen (rule 723).
+  function nwImgFormat(){var o=nw.other||{};return o.imgFormatSet?(o.imgFormat||'vhdx'):({vsphere:'vmdk',proxmox:'qcow2'}[nw.target]||'vhdx');}
+  // nwImgNameWhy says that the file name belongs to another format, or ''.
+  function nwImgNameWhy(){
+    var name=trimText((nw.other||{}).imgTarget),m=/\.(vhdx|vhd|vmdk|qcow2|vdi|raw|img)$/i.exec(name),f=nwImgFormat();if(!m){return '';}
+    var end=m[1].toLowerCase(),want=f==='raw'?'img':f;if(end===want||f==='raw'&&end==='raw'){return '';}
+    return 'The converted disk is named '+name.replace(/^.*[\\/]/,'')+', but the chosen format is '+f.toUpperCase()+'. End the name in .'+want+' in Where, or choose another format in How.';
+  }
   function nwInspectImage(){
     var o=nw.other;if(!trimText(o.imgSource)){o.imgErr=true;o.imgMsg='Choose a disk image file first.';renderNw();return;}
     o.imgBusy=true;o.imgErr=false;o.imgMsg='Checking disk…';renderNw();
-    request('POST','/api/convert/inspect',{path:trimText(o.imgSource),format:o.imgFormat||'vhdx'},function(err,data){
+    request('POST','/api/convert/inspect',{path:trimText(o.imgSource),format:nwImgFormat()},function(err,data){
       o.imgBusy=false;o.imgErr=!!err;o.imgMsg=err||((data&&data.info&&data.info.format?String(data.info.format).toUpperCase():'Disk')+' ready.');renderNw();
     });
   }
@@ -40321,7 +40338,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     }
     if(nw.source==='images'){
       box.appendChild(nwHeading('Where the converted disk goes'));
-      var out=nwInput('nwImgTarget',o.imgTarget,'E:\\Converted\\server.vhdx');
+      var out=nwInput('nwImgTarget',o.imgTarget,'E:\\Converted\\server.'+nwImgFormat());
       box.appendChild(nwField('Destination path (optional)',out,'Leave empty to choose the file name in Convert disk images.'));
       nwBrowse(out,'folder');
       return;
@@ -40541,7 +40558,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     }
     if(nw.source==='images'){
       box.appendChild(nwHeading('Options for converting the disk image'));
-      var fm=document.createElement('select');fm.id='nwImgFormat';[['vhdx','VHDX (Hyper-V)'],['vhd','VHD (older Hyper-V / legacy)'],['vmdk','VMDK (VMware)'],['qcow2','qcow2 (Proxmox / KVM)'],['raw','raw (img)']].forEach(function(x){fm.appendChild(new Option(x[1],x[0]));});fm.value=o.imgFormat||'vhdx';
+      var fm=document.createElement('select');fm.id='nwImgFormat';[['vhdx','VHDX (Hyper-V)'],['vhd','VHD (older Hyper-V / legacy)'],['vmdk','VMDK (VMware)'],['qcow2','qcow2 (Proxmox / KVM)'],['raw','raw (img)']].forEach(function(x){fm.appendChild(new Option(x[1],x[0]));});fm.value=nwImgFormat();
       box.appendChild(nwField('Output format',fm));
       box.appendChild(nwCheck('nwImgVerify','Verify the output disk after writing',o.imgVerify!==false,function(on){o.imgVerify=on;}));
       return;
@@ -41190,7 +41207,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // A name the wizard gave is made again when the choices change; a typed one stays.
   function nwFillName(make){
     var key=[nw.source,nw.target,nw.method,nwPickedVMs().map(function(vm){return vm.id;}).join(',')].join('|');
-    if(nw.name&&!(nw.name===nw.autoName&&nw.autoKey!==key)){return;}
+    if(nw.name&&!(nw.name===nw.autoName&&(nw.autoKey!==key||!nw.busy&&!nw.planId&&nwNameTaken(nw.name)))){return;}
     nw.name=nw.autoName=make();nw.autoKey=key;
   }
   function nwDefaultTaskPlanName(){
@@ -41199,6 +41216,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var base=prefix+' '+d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate());
     return nwFreeName(base,vmArr(nwAs&&nwAs.summary&&nwAs.summary.plans).concat(vmArr(asState&&asState.summary&&asState.summary.plans)));
   }
+  function nwNameTaken(name){return nwAllPlansList().concat(vmArr(mpState&&mpState.plans)).some(function(p){return String(p.name||'').toLowerCase()===name.toLowerCase();});}
   // The name, with a number when a plan already has it: Start refuses a name twice.
   function nwFreeName(base,plans){
     var existing=plans.map(function(x){return String(x.name||'').toLowerCase();});
@@ -41266,7 +41284,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     }else if(nw.source==='images'){
       var cv=(latestState&&latestState.convert)||{};
       add(trimText(o.imgSource)||cv.source?'ok':'unknown',trimText(o.imgSource)||cv.source?('Disk file: '+(trimText(o.imgSource)||cv.source)+'.'):'Choose a disk image in What or in Convert disk images.');
-      add('ok','Output format: '+(o.imgFormat||'vhdx').toUpperCase()+(o.imgVerify!==false?', verified after writing':'')+'.');
+      var inw=nwImgNameWhy();
+      add(inw?'block':'ok',inw||'Output format: '+nwImgFormat().toUpperCase()+(o.imgVerify!==false?', verified after writing':'')+'.',inw?'where':'');
     }else if(nw.source==='sqldbs'){
       var sr=sqState&&sqState.read,sdbs=sr&&sr.source?vmArr(sr.source.databases):[];
       add(sr&&sr.source&&sr.target?'ok':'unknown',sr&&sr.source&&sr.target?('Read '+sr.source.server+' and '+sr.target.server+' ('+vmPlural(sdbs.length,'database')+').'):'You can read the SQL Servers in What, or read them when you open the plan.',sr&&sr.source&&sr.target?'':'what');
@@ -41279,7 +41298,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     }else if(nw.source==='roles'){
       add('ok',nw.method==='servermove'?'Live server role move via PowerShell remoting.':'Restores roles and settings from a collected server package.');
       if(nw.method==='servermove'){if(trimText(o.roleNew)){add('ok','New server: '+trimText(o.roleNew)+'.');}else{add('warn','No new server was typed, so the roles go onto this computer ('+vmComputer()+').','where');}}
-      if(nw.method==='servermove'&&o.roleErr&&trimText(o.roleOld)){add('warn',trimText(o.roleOld)+' could not be read. '+o.roleMsg,'what');}
+      if(nw.method==='servermove'&&o.roleErr&&trimText(o.roleOld)){add('block',trimText(o.roleOld)+' could not be read, so there is nothing to move yet. '+o.roleMsg,'what');}
       if(latestState&&latestState.isAdmin===false){add('warn','Restoring server roles needs administrator rights.');}
     }else if(nw.source==='dcs'){
       var dr=nwDcRead(),fo=o.dcKind==='forest';
@@ -41361,7 +41380,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     var o=nw.other||{},tgt=nwTaskPlanTarget(),pname=tgt.name,fail=function(err){nw.busy=false;nw.error=err;renderNw();};
     var commitPlan=function(keys,focusKey){
       var body=tgt.id==='new'?{action:'newplan',name:pname,keys:keys,fresh:true}:{action:'joinplan',plan:tgt.id,keys:keys,fresh:true};
-      if(nw.source==='images'&&trimText(o.imgSource)){body.disk={source:trimText(o.imgSource),target:trimText(o.imgTarget),format:o.imgFormat||'vhdx',verify:o.imgVerify!==false,platform:nw.target==='here'?'hyperv':nw.target};}
+      if(nw.source==='images'&&trimText(o.imgSource)){body.disk={source:trimText(o.imgSource),target:trimText(o.imgTarget),format:nwImgFormat(),verify:o.imgVerify!==false,platform:nw.target==='here'?'hyperv':nw.target};}
       request('POST','/api/servers',body,function(err,data){
         nw.busy=false;
         if(err){fail(err);return;}
@@ -42580,7 +42599,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(t.hasAttribute('data-nw-source')){var s=t.getAttribute('data-nw-source');if(s!==nw.source){nw.source=s;nw.target='';nw.method='';nw.filled='';nw.reached=0;}if(s==='servers'){nwSrvLoad();}if(s==='sqldbs'&&typeof sqLoad==='function'){sqLoad();}if(s==='dcs'&&typeof dcLoad==='function'){dcLoad();}renderNw();return;}
     if(t.hasAttribute('data-nw-draft')){var dd=vmArr(nwDrafts).filter(function(x){return x.id===t.getAttribute('data-nw-draft');})[0];if(dd){nwDraftApply(dd);}return;}
     if(t.hasAttribute('data-nw-draft-del')){var did=t.getAttribute('data-nw-draft-del');t.disabled=true;request('POST','/api/wizard-drafts',{action:'delete',ids:[did]},function(err,data){if(err){notice(err,true);t.disabled=false;return;}nwDrafts=vmArr(data&&data.drafts);renderNw();});return;}
-    if(t.id==='nwSrvOpenStatus'){nw.statusKind='servers';nw.source='servers';nw.step=5;nw.reached=5;nwSrvChosen={};nwSrvLoad();renderNw();return;}
+    if(t.id==='nwSrvOpenStatus'){nw.said=null;nw.statusKind='servers';nw.source='servers';nw.step=5;nw.reached=5;nwSrvChosen={};nwSrvLoad();renderNw();return;}
     if(t.id==='nwSrvSetup'){rpOpenSetup('',true);return;}
     if(t.id==='nwSrvInstall'||t.id==='nwSrvInstallHere'){nwSrvInstall();return;}
     if(t.id==='nwSrvFind'){nwSrvFindAgents();return;}
@@ -42604,7 +42623,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(t.hasAttribute('data-nw-method')){nw.method=t.getAttribute('data-nw-method');nw.reached=2;renderNw();return;}
     if(t.hasAttribute('data-nw-step')){var toNets=t.getAttribute('data-nw-to')==='networks';nwGo(Number(t.getAttribute('data-nw-step')));
       if(toNets){var ns=document.querySelector('#nwStep [data-nw-switch]');if(ns){ns.scrollIntoView({block:'center'});ns.focus({preventScroll:true});}}return;}
-    if(t.hasAttribute('data-nw-open')){nw.planId=t.getAttribute('data-nw-open');nwStorePlan(nw.planId);nw.statusKind='plan';nw.step=5;nw.reached=5;nwRowsChosen={};nwLoadPlans(false);renderNw();return;}
+    if(t.hasAttribute('data-nw-open')){nw.said=null;nw.planId=t.getAttribute('data-nw-open');nwStorePlan(nw.planId);nw.statusKind='plan';nw.step=5;nw.reached=5;nwRowsChosen={};nwLoadPlans(false);renderNw();return;}
     if(t.hasAttribute('data-nw-console')){if(typeof asOpenFor==='function'){asOpenFor(nw.step===5&&nw.statusKind==='servers'?(nw.srv.planId?{plan:nw.srv.planId,planName:nw.srv.planLabel}:(nw.srv.agents.length===1?{agent:nw.srv.agents[0]}:{})):(nw.planId&&nw.step===5?{plan:nw.planId}:{}));}return;}
     if(t.hasAttribute('data-nw-tool')){if(t.getAttribute('data-nw-tool')==='plans'){mpSelected=nw.planId||mpSelected;}showTool(t.getAttribute('data-nw-tool'));return;}
     if(t.hasAttribute('data-nw-openvm')){nwOpenVm(t.getAttribute('data-nw-openvm'));return;}
@@ -42669,7 +42688,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(t.id==='nwSrvPlanPick'){nw.srv.planChoice=t.value;if(t.value==='new'&&!nw.srv.planName){nw.srv.planName=nwSrvDefaultPlanName();}renderNw();return;}
     if(t.id==='nwPlanPick'){nw.other.planChoice=t.value;if(t.value==='new'){nwFillName(nwDefaultTaskPlanName);}renderNw();return;}
     if(t.id==='nwShareAuto'){nw.other.shareAuto=Number(t.value)||0;return;}
-    if(t.id==='nwImgFormat'){nw.other.imgFormat=t.value;return;}
+    if(t.id==='nwImgFormat'){nw.other.imgFormat=t.value;nw.other.imgFormatSet=true;return;}
     if(t.id==='nwImgVerify'){nw.other.imgVerify=t.checked;return;}
     if(t.id==='nwNode'){nw.node=t.value;renderNw();return;}
     if(t.id==='nwSrvFolder'){nw.srv.folder=trimText(t.value);renderNwNav();return;}
@@ -42708,7 +42727,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(t.id==='nwSqlOld'){nw.other.sqlOld=t.value;renderNwNav();return;}
     if(t.id==='nwSqlNew'){nw.other.sqlNew=t.value;renderNwNav();return;}
     if(t.id==='nwSqlBackup'){nw.other.sqlBackup=t.value;return;}
-    if(t.id==='nwRoleOld'){nw.other.roleOld=t.value;renderNwNav();return;}
+    if(t.id==='nwRoleOld'){if(trimText(t.value)!==trimText(nw.other.roleOld)){nw.other.roleErr=false;nw.other.roleMsg='';}nw.other.roleOld=t.value;renderNwNav();return;}
     if(t.id==='nwRoleNew'){nw.other.roleNew=t.value;renderNwNav();return;}
     if(t.id==='nwRolePkg'){nw.other.rolePkg=t.value;renderNwNav();return;}
     if(t.id==='nwDcSpare'){nw.other.dcSpare=t.value;return;}
@@ -46244,7 +46263,10 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   }
   // ---- rendering ----
   function cnRender(){cnRenderTabs();cnRenderScreen();cnRenderBar();cnRenderSide();cnRenderStatus();cnRenderReopen();}
-  function cnRenderReopen(){var b=byId('cnReopen'),n=cnSessions.length;b.textContent='Consoles ('+n+')';b.classList.toggle('hidden',!n||byId('consoleDialog').open);if(typeof mbSync==='function'){mbSync();}}
+  // Only consoles that still show a screen count: one whose VM is gone is no
+  // console to go back to (rule 723).
+  function cnOpenCount(){return cnSessions.filter(function(s){return s.pending||cnLive(s);}).length;}
+  function cnRenderReopen(){var b=byId('cnReopen'),n=cnOpenCount();b.textContent='Consoles ('+n+')';b.classList.toggle('hidden',!n||byId('consoleDialog').open);if(typeof mbSync==='function'){mbSync();}}
   function cnRenderTabs(){
     var box=byId('cnTabs');box.textContent='';
     cnSessions.forEach(function(s){
@@ -46975,7 +46997,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     }
     var cons=byId('mbConsoles');
     if(cons){
-      var n=(typeof cnSessions!=='undefined'&&cnSessions)?cnSessions.length:0;
+      var n=(typeof cnSessions!=='undefined'&&cnSessions)?cnOpenCount():0;
       cons.disabled=!n;
       offWhy(cons,'No console is open. Open one with a VM\u2019s Console button or its right-click menu.');
     }
@@ -47024,7 +47046,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     }
     var cb=byId('tbConsoles'),badge=byId('tbConsolesBadge');
     if(cb){
-      var n=(typeof cnSessions!=='undefined'&&cnSessions)?cnSessions.length:0;
+      var n=(typeof cnSessions!=='undefined'&&cnSessions)?cnOpenCount():0;
       cb.disabled=!n;
       cb.title=n?('VM consoles ('+n+' open)'):'VM consoles (none open: open one from a VM\u2019s row or page)';
       cb.setAttribute('aria-label',cb.title);

@@ -7,6 +7,7 @@ package main
 // the application closes, or at its next start. Other entries stay.
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"time"
 )
 
 var trustNamePattern = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$`)
@@ -27,6 +29,24 @@ func trustName(name string) (string, error) {
 		return name, nil
 	}
 	return "", errors.New("Give the name or address of one server")
+}
+
+// nameNotFound says in words that nothing in DNS or on the network has the
+// name of a server, or returns nil. Windows refuses a sign-in outside a domain
+// before it looks for the server, so a typing mistake read like a refusal
+// (rule 723). Only a clear "no such name" counts.
+func nameNotFound(name string) error {
+	if name == "" || net.ParseIP(name) != nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_, err := replLookupHost(ctx, name)
+	var dns *net.DNSError
+	if !errors.As(err, &dns) || !dns.IsNotFound {
+		return nil
+	}
+	return fmt.Errorf("No server named %s was found from this computer. Check the name, or use its full DNS name or its IP address.", name)
 }
 
 // trustScript adds or removes exactly one entry. The list belongs to the

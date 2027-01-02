@@ -998,14 +998,19 @@ function Get-FeaturesComponent {
     if (-not $blocked -and -not $state.available) { $blocked = 'Install-WindowsFeature is not available on this computer (it needs Windows Server).' }
     if (-not $blocked) {
         $unknown = @()
+        $here = 0
         foreach ($name in (Get-BundleList $script:Bundle.features)) {
             $name = [string]$name
-            if ($state.installed.ContainsKey($name)) { continue }
+            if ($state.installed.ContainsKey($name)) { $here++; continue }
             if (-not $state.known.ContainsKey($name)) { $unknown += $name; continue }
             $items += New-RestoreItem -Id ('features:' + $name) -Title $name -Detail 'Installed on the old server, not here' -Data @{ name = $name }
         }
         if ($unknown.Count) { $warnings += ('Not offered by this version of Windows, so not installed: ' + ($unknown -join ', ') + '.') }
-        if ($items.Count -eq 0) { $blocked = 'Every role and feature of the old server is already installed here.' }
+        if ($items.Count -eq 0) {
+            if ($unknown.Count) { $blocked = 'This version of Windows does not offer these roles and features of the old server, so they cannot be installed here: ' + ($unknown -join ', ') + '.' }
+            elseif ($here) { $blocked = 'Every role and feature of the old server is already installed here.' }
+            else { $blocked = 'This package lists no roles or features of the old server. Collect it again to include them.' }
+        }
     }
     return New-RestoreComponent -Id 'features' -Title 'Roles and features' -Description 'Windows roles and features the old server had and this server does not.' -Impact 'normal' -Warnings $warnings -Items $items -BlockedReason $blocked
 }

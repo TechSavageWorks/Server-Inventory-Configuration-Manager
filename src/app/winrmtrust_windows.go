@@ -67,6 +67,10 @@ func (a *application) handleTrustServer(response http.ResponseWriter, request *h
 		writeJSON(response, http.StatusForbidden, map[string]any{"error": "This needs administrator rights on this computer. Run the application as administrator, then try again."})
 		return
 	}
+	if err := nameNotFound(name); err != nil {
+		writeJSON(response, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
 	if err := a.trustedServers().Add(name); err != nil {
 		writeJSON(response, http.StatusConflict, map[string]any{"error": "Windows did not take the change: " + err.Error()})
 		return
