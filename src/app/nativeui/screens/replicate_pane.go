@@ -901,9 +901,13 @@ func (r *Replicate) takeOver(agent, id string) {
 // askDelete is rpDelete: the job stops replicating and is removed; the
 // copies on the receiver stay.
 func (r *Replicate) askDelete(agent, id, name string) {
-	r.confirm("Delete the job "+name, "Delete job", []string{
+	// A notice, not the details' line: that one would stand under the next job.
+	r.confirmWith("Delete the job "+name, "Delete job", []string{
 		"Replication of this server stops and the job is removed from its agent. The copies on the receiver are left as they are.",
-	}, "I understand the job "+name+" stops replicating and is deleted", "/api/repl/job", map[string]any{"agent": agent, "id": id, "action": "delete", "typed": name}, "The job was deleted. The copies on the receiver were left as they are.")
+	}, "I understand the job "+name+" stops replicating and is deleted", "/api/repl/job", map[string]any{"agent": agent, "id": id, "action": "delete", "typed": name}, func() {
+		r.note = ""
+		r.notice("The job was deleted. The copies on the receiver were left as they are.", false)
+	})
 }
 
 // confirm is openMigrateDialog with the tick-box confirmation (rule 55).

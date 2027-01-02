@@ -190,6 +190,8 @@ type UI struct {
 	hover      Widget
 	hoverChain map[Widget]bool
 	capture    Widget
+	pressAt    Point // where the button went down, and where capture was then
+	pressBox   Rect
 	buttonDown bool
 	// keyboard is the focus-visible mode: the last interaction was a key.
 	keyboard bool
@@ -517,6 +519,12 @@ func (u *UI) hit(p Point) Widget {
 	return HitTest(u.Root, p)
 }
 
+// stayed is a pointer that did not move to speak of between press and release.
+func stayed(a, b Point) bool {
+	dx, dy := a.X-b.X, a.Y-b.Y
+	return dx*dx+dy*dy <= 16
+}
+
 // Dispatch handles one input event from the host.
 func (u *UI) Dispatch(e *Event) {
 	x := &u.Ctx
@@ -579,7 +587,7 @@ func (u *UI) Dispatch(e *Event) {
 				u.setPart(0)
 			}
 		}
-		u.capture = target
+		u.capture, u.pressAt, u.pressBox = target, e.Pos, target.Base().Bounds
 		u.bubble(target, e)
 		x.Invalidate()
 	case MouseUp:
@@ -596,6 +604,15 @@ func (u *UI) Dispatch(e *Event) {
 			}
 		}
 		if cap != nil {
+			// A poll can lay the window out anew while the button is down, such
+			// as when a line above goes: the press still counts for what was
+			// pressed, as long as the pointer stayed.
+			if b := cap.Base().Bounds; (b.X != u.pressBox.X || b.Y != u.pressBox.Y) && stayed(e.Pos, u.pressAt) {
+				moved := *e
+				moved.Pos.X += b.X - u.pressBox.X
+				moved.Pos.Y += b.Y - u.pressBox.Y
+				e = &moved
+			}
 			u.bubble(cap, e)
 		}
 		x.Invalidate()
