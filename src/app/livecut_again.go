@@ -161,6 +161,10 @@ func (r *lcRunner) AskShutdown(at time.Time) {
 		r.offFirstAt = at.UTC()
 		r.saveLocked()
 	}
+	if r.view != nil && r.view.AskedOff.IsZero() {
+		r.view.AskedOff = at.UTC()
+		r.saveLocked()
+	}
 }
 
 // OffFirstAt is when the old server was first asked to shut down.
