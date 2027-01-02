@@ -38,6 +38,18 @@ func replSvcProgressStart(names []string, display map[string]string, now time.Ti
 	return p
 }
 
+// replSvcProgressAdd returns a copy with more services to stop.
+func replSvcProgressAdd(p *replSvcProgress, names []string, display map[string]string, now time.Time) *replSvcProgress {
+	more := replSvcProgressStart(names, display, now)
+	if p == nil {
+		return more
+	}
+	q := *p
+	q.Items = append(append([]replSvcStopRow(nil), p.Items...), more.Items...)
+	q.Total, q.UpdatedAt = len(q.Items), now
+	return &q
+}
+
 // replSvcProgressStep returns a copy with name in state; the views copied
 // under the agent's lock keep the old one.
 func replSvcProgressStep(p *replSvcProgress, name, state string, now time.Time) *replSvcProgress {
@@ -53,7 +65,7 @@ func replSvcProgressStep(p *replSvcProgress, name, state string, now time.Time) 
 			q.Items[i].State = state
 		}
 		switch q.Items[i].State {
-		case "stopped":
+		case "stopped", "skipped":
 			q.Done++
 		case "stopping":
 			q.Current = vmNonEmpty(q.Items[i].Display, q.Items[i].Name)
@@ -319,15 +331,16 @@ func (a *replAgent) stopForCutover(ctx context.Context, job *replJob, names []st
 		return err
 	}
 	rows, err := source.CutoverServices()
-	if err != nil {
+	if err != nil && len(names) > 0 {
 		return err
 	}
+	listed := err == nil // the shares close without the list too
 	a.mu.Lock()
 	rehearsal := job.status.Rehearsing
 	a.mu.Unlock()
 	// A rehearsal leaves services someone stopped, and their startup
 	// types, as they are (rule 291 covers real cutovers only).
-	if !rehearsal {
+	if !rehearsal && listed {
 		if rows, err = a.cutSvcBeforeStop(job, source, rows, names, log); err != nil {
 			return err
 		}
@@ -356,44 +369,10 @@ func (a *replAgent) stopForCutover(ctx context.Context, job *replJob, names []st
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		a.noteSvcStop(job, name, "stopping")
-		recorded := false
-		record := func() error {
-			a.mu.Lock()
-			defer a.mu.Unlock()
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			previous := job.recovery.Names
-			job.recovery.Names = append(previous, name)
-			if err := a.saveLocked(); err != nil {
-				job.recovery.Names = previous
-				return fmt.Errorf("could not save the service recovery list: %w", err)
-			}
-			recorded = true
-			return nil
-		}
-		var accepted bool
-		if tracked, ok := a.platform.(replTrackedServiceStopper); ok {
-			accepted, err = tracked.stopTrackedService(name, record, log)
-		} else if err = record(); err == nil {
-			err = a.platform.StopServices([]string{name}, log)
-			accepted = err == nil
-		}
-		if recorded && !accepted {
-			a.mu.Lock()
-			job.recovery.Names = job.recovery.Names[:len(job.recovery.Names)-1]
-			saveErr := a.saveLocked()
-			a.mu.Unlock()
-			if saveErr != nil {
-				return fmt.Errorf("could not update the service recovery list for %s: %w", name, saveErr)
-			}
-		}
-		if err != nil {
+		if err := a.stopRecorded(ctx, job, name, log); err != nil {
 			a.noteSvcStop(job, name, "failed")
 			return err
 		}
-		a.noteSvcStop(job, name, "stopped")
 	}
 	if lockShares {
 		a.noteSvcStop(job, replShareRow, "stopping")
@@ -406,6 +385,50 @@ func (a *replAgent) stopForCutover(ctx context.Context, job *replJob, names []st
 	return nil
 }
 
+// stopRecorded stops one service and keeps it for the recovery before the
+// stop, so a cancel, a rollback or a restarted agent starts it again.
+func (a *replAgent) stopRecorded(ctx context.Context, job *replJob, name string, log func(string)) error {
+	a.noteSvcStop(job, name, "stopping")
+	recorded := false
+	record := func() error {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		previous := job.recovery.Names
+		job.recovery.Names = append(previous, name)
+		if err := a.saveLocked(); err != nil {
+			job.recovery.Names = previous
+			return fmt.Errorf("could not save the service recovery list: %w", err)
+		}
+		recorded = true
+		return nil
+	}
+	var accepted bool
+	var err error
+	if tracked, ok := a.platform.(replTrackedServiceStopper); ok {
+		accepted, err = tracked.stopTrackedService(name, record, log)
+	} else if err = record(); err == nil {
+		err = a.platform.StopServices([]string{name}, log)
+		accepted = err == nil
+	}
+	if recorded && !accepted {
+		a.mu.Lock()
+		job.recovery.Names = job.recovery.Names[:len(job.recovery.Names)-1]
+		saveErr := a.saveLocked()
+		a.mu.Unlock()
+		if saveErr != nil {
+			return fmt.Errorf("could not update the service recovery list for %s: %w", name, saveErr)
+		}
+	}
+	if err != nil {
+		return err
+	}
+	a.noteSvcStop(job, name, "stopped")
+	return nil
+}
+
 // Recovery initiated by the operator or after an agent interruption also
 // needs a visible warning if Windows or systemd refuses to start a service.
 func (a *replAgent) recoverJobServices(job *replJob, names []string, log func(string)) {
@@ -415,7 +438,10 @@ func (a *replAgent) recoverJobServices(job *replJob, names []string, log func(st
 	if !late {
 		a.unlockShares(job, log)
 	}
-	err := a.platform.StartServices(names, log)
+	var err error
+	if len(names) > 0 {
+		err = a.platform.StartServices(names, log)
+	}
 	if late {
 		a.unlockShares(job, log)
 	}

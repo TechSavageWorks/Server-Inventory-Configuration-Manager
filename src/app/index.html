@@ -25881,6 +25881,13 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     }
     return {used:used,src:src,copyable:copyable,destUsed:destUsed,verified:verified,excluded:excluded,vss:vss,other:other,showOnCard:showOnCard,cardLabel:cardLabel,detailNote:detailNote};
   }
+  // Rule 741: drives set to "Not copied" stay on the old server; say which.
+  function vsLeftOut(pl){
+    var out=pl?vmArr(pl.pairs).filter(function(p){return !p.dest&&!(p.system&&pl.systemMethod==='vhdx');}).map(function(p){return String(p.letter).replace(/:$/,'')+':';}):[];
+    return out.length?' '+out.join(', ')+(out.length>1?' are':' is')+' set to Not copied.':'';
+  }
+  // The drives finished a copy, but the plan changed since: no time is known until they are compared.
+  function rpUnproven(j){var r=j&&j.recovery,st=j&&j.status||{};return !!r&&r.ageSeconds<0&&!!r.hold&&!r.stale&&st.state!=='cut-over'&&st.state!=='cutting-over'&&!rpCutRunsJob(j);}
   function rpPlanDriveSummary(pl,st){
     st=st||{};
     var pairs=pl?vmArr(pl.pairs).filter(function(p){return !!p.dest;}):[];
@@ -26078,7 +26085,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       }
       if(b==='syncing'){return 'Drives are copying changes as files to '+rpJobDestName(a.id,j)+'.';}
       if(b==='seeding'){return 'The drives are still copying as files. It is not ready to cut over until every drive finishes a clean first copy.';}
-      if(b==='behind'){if(rpCopiesEnded(a.id,j)){return rpEndedWhy(j);}var fpw=rpPasswordNeeded(a.id,j);if(fpw){return 'The drive copies wait for the password of '+fpw+'. Open the job and type it.';}if(!fs.seeded){return 'Waiting for the first file copy of the drives to finish.';}return 'The oldest copied drive is '+rpAge(fs.oldestSec)+' old, over the job\'s '+((j.spec&&j.spec.rpoMinutes)||15)+'-minute recovery point limit.';}
+      if(b==='behind'){if(rpCopiesEnded(a.id,j)){return rpEndedWhy(j);}var fpw=rpPasswordNeeded(a.id,j);if(fpw){return 'The drive copies wait for the password of '+fpw+'. Open the job and type it.';}if(!fs.seeded){return 'Waiting for the first file copy of the drives to finish.';}if(rpUnproven(j)){return j.recovery.hold;}return 'The oldest copied drive is '+rpAge(fs.oldestSec)+' old, over the job\'s '+((j.spec&&j.spec.rpoMinutes)||15)+'-minute recovery point limit.';}
       return '';
     }
     if(ds&&ds.state==='error'){
@@ -26883,7 +26890,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(/^(mssqlserver|mssql\$.+|mssql-server|mysql.*|mariadb.*|postgresql.*|postgres.*|oracleservice.+|mongod|firebirdserver.*|quickbooksdb.*)$/.test(n)){
       return [0,'Recommended','Database writes can change files during the final copy.'];
     }
-    if(/^(w3svc|was|iisadmin|nginx|apache2.*|httpd|tomcat.*)$/.test(n)){return [1,'Review','Check whether hosted applications still accept writes.'];}
+    if(/^(w3svc|ftpsvc|msftpsvc|smtpsvc|nginx|caddy|apache2.*|httpd|tomcat.*)$/.test(n)){return [1,'Review','Stops by itself before the last copy when this server goes off after the cutover. Select it to stop it in any case.'];}
+    if(/^(was|iisadmin)$/.test(n)){return [1,'Review','Check whether hosted applications still accept writes.'];}
     if(/^(spooler|cups)$/.test(n)){return [1,'Review','Drain queued print jobs before stopping.'];}
     if(/^(veeam|acronis|backup|wbengine|sqlbrowser|msftesql)/.test(n)){return [1,'Review','Coordinate active jobs and application connections.'];}
     return [2,'',''];
@@ -28024,13 +28032,13 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
           fLine='Initial copy: '+fs.pct+'%, '+formatBytesShort(fs.copied)+' of '+formatBytesShort(fs.used)+(fs.rate>=1024?', '+formatBytesShort(fs.rate)+'/s':'')+(fEta?', '+fEta+' left':'');
         }
       }else if(fs.seeded){
-        fLine=fHalf||'All '+vmPlural(fs.count,'drive')+' copied. '+(fStop?'Their copies are stopped.':'Ready to cut over.');
+        fLine=fHalf||'All '+vmPlural(fs.count,'drive')+' copied. '+(fStop?'Their copies are stopped.'+vsLeftOut(fs.plan):rpUnproven(j)?j.recovery.hold:'Ready to cut over.'+vsLeftOut(fs.plan));
       }else{
         fLine='Waiting for the first file copy of the drives.';
       }
       if(short){
         var fCell=el('div','dp-cell');fBar.classList.add('rp-bar-thin');fCell.appendChild(fBar);
-        var fWord=fErr?(fHard?(fs.runningCount>0?'Drive copy failed \u00b7 copying':'Drive copy failed'):(vmPlural(fs.failedFilesTotal,'file')+' in use')):(fRun?(!fs.seeded?'Initial copy':(fs.rate>=1024?'Syncing changes':'Checking changes')):(fHalf?'Copy not finished':fStop?'Copies stopped':fs.seeded?'Ready to cut over':'Waiting for the first copy'));
+        var fWord=fErr?(fHard?(fs.runningCount>0?'Drive copy failed \u00b7 copying':'Drive copy failed'):(vmPlural(fs.failedFilesTotal,'file')+' in use')):(fRun?(!fs.seeded?'Initial copy':(fs.rate>=1024?'Syncing changes':'Checking changes')):(fHalf?'Copy not finished':fStop?'Copies stopped':fs.seeded?(rpUnproven(j)?'Needs a comparison':'Ready to cut over'):'Waiting for the first copy'));
         if(fRun&&!fErr&&fs.silent){fWord='No answer';}
         else if(stage&&!fErr){fWord=fSnap>=0?'Copying open files':comparison;}
         var fKeep=[];if(stage&&!fErr){if(fSnap>=0){fKeep.push('file '+formatCount(Math.max(1,Number(stage.snapNow.file)||1))+' of '+formatCount(stage.snapNow.files));}if(Number(stage.destUsed)>0){fKeep.push(formatBytesShort(stage.destUsed)+' there');}}if(fRun){if(!stage){fKeep.push(fs.pct+'%');if(fs.used){fKeep.push(fs.seeded?(formatBytesShort(fs.copied)+' verified'):(formatBytesShort(fs.copied)+' of '+formatBytesShort(fs.used)));}}if(fs.rate>=1024){fKeep.push(formatBytesShort(fs.rate)+'/s');}if(fEta){fKeep.push(fEta+' left');}}
@@ -29413,7 +29421,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       }else if(fs.state==='syncing'){
         msgText=fs.seeded?(fs.rate>=1024?'Syncing changed files '+tgtPlace+'.':'Checking drives for changes '+tgtPlace+'.'):'Copying drives as files '+tgtPlace+'.';
       }else if(fs.seeded){
-        msgText='Every drive finished its first copy '+tgtPlace+'.';
+        msgText=(vsLeftOut(fs.plan)?'Every drive with a destination':'Every drive')+' finished its first copy '+tgtPlace+'.'+vsLeftOut(fs.plan);if(rpUnproven(j)){msgText=j.recovery.hold;}
       }else{
         msgText='Waiting for the drives to copy as files '+tgtPlace+'.';
       }
@@ -35468,6 +35476,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       r.appendChild(el('span','rpco-badge '+({pass:'ok',warn:'check',fail:'stop',running:'auto'}[x.result]||'check'),{pass:'Pass',warn:'Warn',fail:'Fail',running:x.id==='answers'?'Starting':'Reading'}[x.result]||x.result));
       r.setAttribute('data-ac-row',x.id||'');
       box.appendChild(r);box.appendChild(el('div','vm-note',x.evidence||''));
+      if(vmArr(x.list).length){detailFold(box,x.list.join('\n'),'ac-'+x.id+rpcoKey(c));}
       if(x.fix==='rename'){box.appendChild(acRenameBox(c));}
       // Rule 302: a moved DC's two fixes, confirmed first, then the rows again.
       if(x.fix==='dcsysvol'||x.fix==='dcdns'){var dr=el('div','about-actions'),db=el('button','primary-button',x.fix==='dcsysvol'?'Make SYSVOL authoritative':'Remove them');db.type='button';db.setAttribute('data-ac-dcfix',x.fix);

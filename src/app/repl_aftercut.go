@@ -30,6 +30,8 @@ type acCheck struct {
 	Name     string `json:"name"`
 	Result   string `json:"result"` // pass, warn, fail
 	Evidence string `json:"evidence"`
+	// List is what Details shows in full, one a line.
+	List []string `json:"list,omitempty"`
 	// Covers names the post-cutover checklist line a passing row confirms.
 	Covers string `json:"covers,omitempty"`
 	// Fix names the one-button fix the row offers: "rename" (rule 276).

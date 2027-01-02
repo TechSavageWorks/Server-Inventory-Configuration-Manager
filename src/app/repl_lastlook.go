@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 )
@@ -20,7 +21,7 @@ const (
 	// replLateFor is how long the agent reads on after the shutdown request.
 	replLateFor = 3 * time.Minute
 	// replLateMax bounds the names kept with the job.
-	replLateMax = 50
+	replLateMax = 300
 )
 
 // replLookDrive is a drive of the job's disks with the position of its change
@@ -82,6 +83,11 @@ func (a *replAgent) lookLate(ctx context.Context, drives []replLookDrive, since 
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	late := &replLate{Since: since.UTC()}
+	// What people miss first: data drives before the Windows drive, and logs
+	// and temporary files last (rule 740).
+	var first, last []string
+	drives = append([]replLookDrive(nil), drives...)
+	sort.SliceStable(drives, func(i, j int) bool { return !drives[i].System && drives[j].System })
 	for _, d := range drives {
 		changes, why := looker.LookChanges(ctx, d)
 		if why != "" {
@@ -99,12 +105,46 @@ func (a *replAgent) lookLate(ctx context.Context, drives []replLookDrive, since 
 				continue
 			}
 			late.Count++
-			if len(late.Names) < replLateMax {
-				late.Names = append(late.Names, strings.ToUpper(d.Letter)+`:\`+rel)
+			name := strings.ToUpper(d.Letter) + `:\` + rel
+			if replLateMinor(name) {
+				last = append(last, name)
+			} else {
+				first = append(first, name)
 			}
 		}
 	}
+	late.Names = append(first, last...)
+	if len(late.Names) > replLateMax {
+		late.Names = late.Names[:replLateMax:replLateMax]
+	}
 	return late
+}
+
+// replLateMinor says whether a late file is a log, a temporary file or a
+// program's own: it is named after the others.
+func replLateMinor(path string) bool {
+	p := cfNorm(path)
+	if cfNoise(p) {
+		return true
+	}
+	for _, o := range cfOwners {
+		if o.noise && o.match(p) {
+			return true
+		}
+	}
+	return false
+}
+
+// replLateList is every name kept, one a line, or nil when the text has them.
+func replLateList(late *replLate) []string {
+	if late == nil || late.Count <= 5 || len(late.Names) <= 5 {
+		return nil
+	}
+	list := append([]string(nil), late.Names...)
+	if more := late.Count - len(list); more > 0 {
+		list = append(list, fmt.Sprintf("and %d more", more))
+	}
+	return list
 }
 
 // replUsualRound is how many seconds the job's last ordinary round took, or
@@ -265,7 +305,7 @@ func acLateRows(late *replLate) []acCheck {
 	if late.Count > 0 {
 		text += "To get one of these back, start the old server without its network and copy it from there."
 	}
-	return []acCheck{{ID: "left-behind", Area: "identity", Name: "Changed on the old server after its last copy", Result: "warn", Evidence: strings.TrimSpace(text)}}
+	return []acCheck{{ID: "left-behind", Area: "identity", Name: "Changed on the old server after its last copy", Result: "warn", Evidence: strings.TrimSpace(text), List: replLateList(late)}}
 }
 
 func acHas(checks []acCheck, id string) bool {

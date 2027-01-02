@@ -7616,6 +7616,14 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.waitForFunction(()=>{const row=document.querySelector('[data-rp-row="ag1|job-files"]');return row&&row.textContent.includes('Ready to cut over');},null,{timeout:15000});
   assert.equal(await f.page.locator('[data-rp-test="ag1|job-files"]').count(),0,'FilesOnly job still hides Test failover once seeded');
   assert.equal(await f.page.locator('[data-rp-goto-cutover="ag1|job-files"]').count(),1,'FilesOnly job offers Cut over once every drive finishes its first copy');
+  // Rule 741: a drive set to Not copied is named, and nothing is ready while the recovery point is unknown.
+  const words=()=>f.page.locator('[data-rp-row="ag1|job-files"] .rp-progress-text').textContent();
+  Object.assign(f.volsync.plan.pairs[1],{dest:'',state:'',destUsed:0,lastPass:''});
+  f.repl.agents[0].live.jobs[0].recovery={ageSeconds:-1,verifiedAgeSeconds:-1,hold:'The drive plan changed. D: is set to Not copied, so its files stay on the old server.',summary:''};f.repl.serial++;
+  await f.page.waitForFunction(()=>{const row=document.querySelector('[data-rp-row="ag1|job-files"]');return row&&row.textContent.includes('Needs a comparison');},null,{timeout:15000});
+  assert(!(await words()).includes('Ready to cut over'));
+  await f.page.locator('[data-rp-row="ag1|job-files"]').click();
+  await f.page.waitForFunction(()=>document.body.textContent.includes('D: is set to Not copied, so its files stay on the old server.'),null,{timeout:15000});
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Replicate servers: the live cutover shows a step timeline with per-drive cards, its progress in the job row, and one fix on a stopped step (rule 295)',async()=>{const f=await fixture(browser);try{
@@ -16597,14 +16605,15 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   assert.deepEqual(calls.map(c=>[c.user,c.password]),[['',''],['EXAMPLE\\admin','pw-123']]);
   // Rule 296: the cutover chose the read after the restart, so the checks
   // show the moved server reading every copied file, with Check again.
-  f.repl.aftercut=[{id:'answers',area:'identity',name:'Moved server answers',result:'pass',evidence:'Its agent answered.'},{id:'readsweep',area:'identity',name:'Every copied file reads on the moved server',result:'running',evidence:'Reading every copied file on D:, E:: 1200 files (1.0 GB) read so far.',fix:'readsweep'}];
+  f.repl.aftercut=[{id:'answers',area:'identity',name:'Moved server answers',result:'pass',evidence:'Its agent answered.'},{id:'left-behind',area:'identity',name:'Changed on the old server after its last copy',result:'warn',evidence:'Six files.',list:['D:\\Shared\\order.txt','C:\\inetpub\\logs\\u.log']},{id:'readsweep',area:'identity',name:'Every copied file reads on the moved server',result:'running',evidence:'Reading every copied file on D:, E:: 1200 files (1.0 GB) read so far.',fix:'readsweep'}];
   await f.page.locator('#rpcoClose').click();await f.page.waitForFunction(()=>!document.querySelector('#rpcoDialog').open);
   await viaTask(f,'#rpcoChecklist');
   await f.page.waitForFunction(()=>{const r=document.querySelector('#rpcoAppChecks [data-ac-row="readsweep"]');return r&&/Reading/.test(r.textContent);},null,{timeout:15000});
   assert(await f.page.locator('#rpcoAppChecks [data-ac-row="readsweep"]').isVisible(),'the checks are on the screen, not inside another control');
+  assert.equal(await f.page.locator('#rpcoAppChecks details.err-detail pre').textContent(),'D:\\Shared\\order.txt\nC:\\inetpub\\logs\\u.log','Rule 740: every late file is under Details');
   assert.equal(await f.page.locator('label #rpcoAuto').count(),1,'the DNS choice stays in its place');
   assert((await f.page.locator('#rpcoAppChecks').textContent()).includes('1200 files (1.0 GB) read so far'),'the row says how far the read got');
-  f.repl.aftercut[1]=Object.assign({},f.repl.aftercut[1],{result:'pass',evidence:'Every copied file on D:, E: was read: 5000 files, 2.0 GB.'});
+  f.repl.aftercut[2]=Object.assign({},f.repl.aftercut[2],{result:'pass',evidence:'Every copied file on D:, E: was read: 5000 files, 2.0 GB.'});
   await f.page.locator('#rpcoAppChecks [data-ac-sweep]').click();
   await f.page.waitForFunction(()=>{const r=document.querySelector('#rpcoAppChecks [data-ac-row="readsweep"]');return r&&/Pass/.test(r.textContent);},null,{timeout:15000});
   assert(f.replCalls.some(c=>c.action==='aftercut'&&c.body.action==='readsweep'),'Check again asks the moved server again');
