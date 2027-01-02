@@ -157,6 +157,11 @@ func (a *replAgent) cutoverOwnerCheckLocked(job *replJob, caller, action string)
 		return nil
 	}
 	name := a.consoleNameLocked(owner)
+	if a.sameComputerLocked(owner, caller, quiet) {
+		job.cutoverBy = caller
+		a.logLocked(job, "The cutover goes on from %s, which was added again since.", name)
+		return a.saveLocked()
+	}
 	if quiet < replCutoverLease {
 		return fmt.Errorf("%s is running the cutover of this server. Wait for it to finish, or use that console", name)
 	}
@@ -164,6 +169,19 @@ func (a *replAgent) cutoverOwnerCheckLocked(job *replJob, caller, action string)
 		return nil
 	}
 	return fmt.Errorf("%s started the cutover of this server but has not been heard from for %s. Press Take over in the job's details to carry on from this console", name, replAge(quiet))
+}
+
+// replReturnedAfter is how long the console that drives a cutover must be
+// silent before the same computer counts as come back under a new key. One
+// that runs asks every few seconds.
+const replReturnedAfter = 20 * time.Second
+
+// sameComputerLocked says whether caller is the computer that drives the
+// cutover, under another key: this server was taken off its list and added
+// again (rule 727). Caller holds a.mu.
+func (a *replAgent) sameComputerLocked(owner, caller string, quiet time.Duration) bool {
+	was, now := a.consoles[owner].Name, a.consoles[caller].Name
+	return was != "" && strings.EqualFold(was, now) && quiet >= replReturnedAfter
 }
 
 // takeOverCutoverLocked makes caller the console driving the cutover once
@@ -194,7 +212,7 @@ func (a *replAgent) cutoverOwnerViewLocked(job *replJob, caller string) *replCut
 	}
 	return &replCutoverOwnerView{
 		Console:      a.consoleNameLocked(owner),
-		You:          caller != "" && owner == caller,
+		You:          caller != "" && (owner == caller || a.sameComputerLocked(owner, caller, quiet)),
 		Stale:        quiet >= replCutoverLease,
 		QuietSeconds: int64(quiet / time.Second),
 	}
