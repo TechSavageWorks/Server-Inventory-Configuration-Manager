@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"time"
 )
@@ -30,6 +32,69 @@ type vsWatchStatus struct {
 	SentBytes    int64     `json:"sentBytes"` // file payload of last successful quick batch
 	Files        int64     `json:"files"`
 	Detail       string    `json:"detail,omitempty"`
+	// Again are the files of earlier batches that were not confirmed. The
+	// next quick copies take them by name (rule 751), so they don't wait for
+	// the next regular copy.
+	Again []vsWatchAgain `json:"again,omitempty"`
+}
+
+type vsWatchAgain struct {
+	vsChange
+	Tries int `json:",omitempty"`
+}
+
+const (
+	vsWatchAgainMax   = 2 * vsWatchPaths
+	vsWatchAgainTries = 6
+)
+
+// vsWatchBatch is the next quick batch: first what an earlier one did not
+// confirm, then the new changes. What doesn't fit comes back in over.
+func vsWatchBatch(again []vsWatchAgain, files []vsChange) (batch, over []vsChange) {
+	at := map[string]int{}
+	all := make([]vsChange, 0, len(again)+len(files))
+	for _, a := range again {
+		at[strings.ToLower(a.Path)] = len(all)
+		all = append(all, a.vsChange)
+	}
+	for _, f := range files {
+		if i, ok := at[strings.ToLower(f.Path)]; ok {
+			// Written again: every reason counts, and the file is read now.
+			f.Reason |= all[i].Reason
+			all[i] = f
+			continue
+		}
+		all = append(all, f)
+	}
+	if len(all) > vsWatchPaths {
+		return all[:vsWatchPaths], all[vsWatchPaths:]
+	}
+	return all, nil
+}
+
+// vsWatchKeep is what the next quick copies still have to take: the files
+// this batch did not confirm, a few times each, and those that did not fit.
+func vsWatchKeep(before []vsWatchAgain, batch, over []vsChange, undone map[string]bool, all bool) []vsWatchAgain {
+	tries := map[string]int{}
+	for _, a := range before {
+		tries[strings.ToLower(a.Path)] = a.Tries
+	}
+	var out []vsWatchAgain
+	add := func(c vsChange, n int) {
+		if n < vsWatchAgainTries && len(out) < vsWatchAgainMax {
+			out = append(out, vsWatchAgain{c, n})
+		}
+	}
+	for _, c := range batch {
+		key := strings.ToLower(c.Path)
+		if _, left := undone[key]; all || left {
+			add(c, tries[key]+1)
+		}
+	}
+	for _, c := range over {
+		add(c, tries[strings.ToLower(c.Path)])
+	}
+	return out
 }
 
 // vsWatchOn says whether quick journal copies run for the plan. They are
@@ -160,6 +225,7 @@ func vsWatchAfterPass(prev *vsWatchStatus, now time.Time, final bool) *vsWatchSt
 	s.Observed = 0
 	s.Mode, s.Pending, s.CheckedAt, s.Since, s.Detail = "waiting", -1, now, time.Time{}, "The scheduled copy finished. Waiting for the next journal check."
 	s.PendingBytes, s.BytesKnown = 0, false
+	s.Again = nil
 	return &s
 }
 
@@ -189,4 +255,31 @@ func vsWatchJobRunning(jobs replAgentJobs, job string) bool {
 		}
 	}
 	return false
+}
+
+// vsQuickSplit copies names in one run. When that fails, halves are tried,
+// so one file held open doesn't keep the others back. What is left after
+// the given number of runs, or that time, goes to skip.
+func vsQuickSplit(ctx context.Context, names []string, runs *int, until time.Time, run func([]string) error, skip func(string) bool) error {
+	err := run(names)
+	if err == nil {
+		return nil
+	}
+	if ctx.Err() != nil || errors.Is(err, context.Canceled) {
+		return err
+	}
+	*runs -= 2
+	if len(names) > 1 && *runs >= 0 && time.Now().Before(until) {
+		half := len(names) / 2
+		if err := vsQuickSplit(ctx, names[:half], runs, until, run, skip); err != nil {
+			return err
+		}
+		return vsQuickSplit(ctx, names[half:], runs, until, run, skip)
+	}
+	for _, n := range names {
+		if !skip(n) {
+			return err
+		}
+	}
+	return nil
 }

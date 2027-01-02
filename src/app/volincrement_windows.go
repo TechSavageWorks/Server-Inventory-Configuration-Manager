@@ -33,6 +33,12 @@ type vsSelection struct {
 	remove func(ctx context.Context, dst string) error
 	// left takes the files that the old server deleted meanwhile (rule 696).
 	left *[]string
+	// over are changed files beyond one quick batch; undone takes the lower
+	// case paths a quick copy could not take now, true once their copy was
+	// tried. With it one such file
+	// doesn't send the whole batch back (rule 751).
+	over   []vsChange
+	undone map[string]bool
 }
 
 // Reasons a quick copy can settle by name alone (rule 273): a file deleted,
@@ -149,6 +155,18 @@ func vsApplySelection(ctx context.Context, reader replSnapReader, source string,
 		return counts, errVSJournal
 	}
 	var quickBytes int64
+	// One file that can't be copied now is left for the next quick copy. When
+	// the old server itself is gone, the batch ends as before.
+	skip := func(c vsChange) bool {
+		if !s.quick || s.undone == nil {
+			return false
+		}
+		if _, e := os.Lstat(source); e != nil {
+			return false
+		}
+		s.undone[strings.ToLower(c.Path)] = false
+		return true
+	}
 	groups := map[string][]string{}
 	var large []string
 	for _, c := range s.files {
@@ -156,6 +174,9 @@ func vsApplySelection(ctx context.Context, reader replSnapReader, source string,
 			return counts, ctx.Err()
 		}
 		if !vsPlainPath(source, c.Path) || !vsPlainPath(p.Dest, c.Path) {
+			if skip(c) {
+				continue
+			}
 			return counts, errVSJournal
 		}
 		src, dst := filepath.Join(source, c.Path), filepath.Join(p.Dest, c.Path)
@@ -169,6 +190,9 @@ func vsApplySelection(ctx context.Context, reader replSnapReader, source string,
 			}
 			d, e := os.Lstat(dst)
 			if e == nil && !d.Mode().IsRegular() {
+				if skip(c) {
+					continue
+				}
 				return counts, errVSJournal
 			}
 			if e == nil {
@@ -182,6 +206,9 @@ func vsApplySelection(ctx context.Context, reader replSnapReader, source string,
 			continue
 		}
 		if err != nil || !info.Mode().IsRegular() {
+			if (err == nil || os.IsPermission(err) || os.IsNotExist(err) && vsSurelyGone(source, c.Path)) && skip(c) {
+				continue
+			}
 			return counts, errVSJournal
 		}
 		if s.quick {
@@ -190,6 +217,9 @@ func vsApplySelection(ctx context.Context, reader replSnapReader, source string,
 				continue
 			}
 			if quickBytes+info.Size() > vsWatchBytes {
+				if skip(c) {
+					continue
+				}
 				counts.deferred++
 				continue
 			}
@@ -202,6 +232,9 @@ func vsApplySelection(ctx context.Context, reader replSnapReader, source string,
 			continue
 		}
 		dir := filepath.Dir(c.Path)
+		if s.quick && s.undone != nil && len(groups) == 8 && groups[dir] == nil && skip(c) {
+			continue
+		}
 		groups[dir] = append(groups[dir], filepath.Base(c.Path))
 	}
 	if len(groups)+len(s.folders) > 128 || (s.quick && len(groups) > 8) {
@@ -269,6 +302,7 @@ func vsApplySelection(ctx context.Context, reader replSnapReader, source string,
 		counts.wire += summary.Bytes[1]
 		return nil
 	}
+	splits := 24
 	for dir, names := range groups {
 		sort.Strings(names)
 		if len(strings.Join(names, " ")) > 10000 {
@@ -277,6 +311,21 @@ func vsApplySelection(ctx context.Context, reader replSnapReader, source string,
 		src, dst := filepath.Join(source, dir), filepath.Join(p.Dest, dir)
 		if dir != "." && (!vsPlainPath(source, dir) || !vsPlainPath(p.Dest, dir)) {
 			return counts, errVSJournal
+		}
+		if s.quick && s.undone != nil {
+			if err := vsQuickSplit(ctx, names, &splits, time.Now().Add(10*time.Second), func(part []string) error {
+				return run(vsSelectedArgs(src, dst, part, links), len(part))
+			}, func(name string) bool {
+				path := filepath.Join(dir, name)
+				if !skip(vsChange{Path: path}) {
+					return false
+				}
+				s.undone[strings.ToLower(path)] = true
+				return true
+			}); err != nil {
+				return counts, err
+			}
+			continue
 		}
 		if err := run(vsSelectedArgs(src, dst, names, links), len(names)); err != nil {
 			return counts, err

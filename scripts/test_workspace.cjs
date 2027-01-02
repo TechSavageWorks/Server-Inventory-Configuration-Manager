@@ -7669,6 +7669,10 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   f.volsync.plan.pairs[1].dest='';await left.waitFor();
   assert(!await left.isChecked());await f.page.locator('#rpCutoverTyped').fill(f.repl.agents[0].live.jobs[0].spec.name);
   await f.page.locator('#rpCutover').click();assert.match(await f.page.locator('#rpCutStatus').textContent(),/^Tick that D: stays on the old server/);
+  // Rule 750: finishing by hand needs the same tick, and the shared folders on that drive are named.
+  await f.page.locator('#rpFinishByHand').click();assert.equal(await f.page.locator('dialog[open]').filter({hasText:'by hand'}).filter({hasText:'marked cut over'}).count(),0);assert.match(await f.page.locator('#rpCutStatus').textContent(),/^Tick that D: stays on the old server/);
+  f.repl.readiness={'ag1/job-files':{decision:'review',revision:'r1',checks:[{id:'left-out',title:'Drives that stay behind',status:'warn',detail:'D: is set to Not copied, so its files stay on the old server.',shares:['Finance']}]}};f.repl.serial++;
+  await f.page.waitForFunction(()=>document.querySelector('#rpCutLeftBox span').textContent.endsWith(' The shared folder Finance is there too, so users cannot open it on the new server.'),null,{timeout:15000});delete f.repl.readiness;f.repl.serial++;
   const sent=()=>f.replCalls.filter(c=>c.method==='POST'&&c.action==='volsync'&&c.body.action==='options').length;assert.equal(sent(),0);
   await left.check();await f.page.locator('#rpCutover').click();for(let n=0;n<50&&!sent();n++)await f.page.waitForTimeout(100);assert.equal(sent(),1,'the tick lets the cutover start');
   // Rule 744: a drive that only waits for room says so, and isn't called failed.

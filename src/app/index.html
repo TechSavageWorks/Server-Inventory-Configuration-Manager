@@ -28511,7 +28511,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
       pct=expected>0&&copied>0?Math.min(99,Math.round(100*copied/expected)):0;
     }
     var isSnap=sn.active||sn.links;
-    var badgeTone='muted',badgeText=p.dest?'Not copied yet':'Pick destination';
+    var badgeTone='muted',badgeText=p.dest?'Not copied yet':p.leftOut?'Not copied':'Pick destination';
     if(live){
       badgeTone='active';
       if(rpTime(p.noAnswer)){badgeTone='warning';badgeText='No answer';}
@@ -28583,6 +28583,8 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     }else if(p.dest){
       amountText=expected>0?(formatBytesShort(0)+' of '+formatBytesShort(expected)+' copied'):'Waiting for first copy';
       etaText=expected>0?'Waiting for first copy':'';
+    }else if(p.leftOut){
+      amountText='Stays on the old server';
     }else{
       amountText=expected>0?(formatBytesShort(expected)+' to copy'):'Destination not chosen';
     }
@@ -28591,7 +28593,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
     if(halfNow){var hn=vsHalfCount(p);var hg=vmArr(p.half.gone).length;amountText=[hn?vmPlural(hn,'file')+' may be half written':'',hg?vmPlural(hg,'file')+' missing':''].filter(Boolean).join(', ')||'Files may be half written';etaText='';}
     var metricText=[amountText,rateText,etaText,ctxText].filter(Boolean).join(' \u00b7 ');
     var name=p.letter+':'+(p.label?' '+p.label:'');
-    var where='Goes to '+(p.dest||'not chosen yet');
+    var where=!p.dest&&p.leftOut?'Left out, as chosen':'Goes to '+(p.dest||'not chosen yet');
     var whereTitle=excluded?(where+' \u00b7 '+excluded.detailNote):where;
     var lastAt=p.state==='failed'&&rpTime(p.lastOk)?p.lastOk:p.lastPass;
     var lastText=rpTime(lastAt)?('Last copy '+fmtWhen(lastAt)+(p.lastFinal?' (final)':'')):'Not copied yet';
@@ -34771,7 +34773,12 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   }
   function rpCutLeftText(names){
     var n=names.length>1,j=rpDetail&&rpJob(rpDetail.agent,rpDetail.id),spec=j&&j.spec||{};
-    return names.join(', ')+(n?' are':' is')+' not copied. '+(n?'Their':'Its')+' files stay on the old server'+(!spec.filesOnly&&vmArr(spec.disks).length?', unless a disk of this job holds '+(n?'them':'it')+'.':', and the new server does not get them.');
+    return names.join(', ')+(n?' are':' is')+' not copied. '+(n?'Their':'Its')+' files stay on the old server'+(!spec.filesOnly&&vmArr(spec.disks).length?', unless a disk of this job holds '+(n?'them':'it')+'.':', and the new server does not get them.')+rpCutLeftShares();
+  }
+  // Rule 750: shared folders on those drives end with the move.
+  function rpCutLeftShares(){
+    var r=rpDetail&&rdyFor(rpDetail.agent,rpDetail.id),c=vmArr(r&&r.checks).filter(function(x){return x.id==='left-out';})[0],s=vmArr(c&&c.shares);
+    return !s.length?'':' The shared folder'+(s.length>1?'s ':' ')+s.slice(0,5).join(', ')+(s.length>5?' and '+(s.length-5)+' more':'')+(s.length>1?' are':' is')+' there too, so users cannot open '+(s.length>1?'them':'it')+' on the new server.';
   }
   function rpCutLeftMissing(){
     rpCutLeftSync();var names=rpCutLeftPairs();if(!names.length||byId('rpCutLeft').checked){return false;}
@@ -36190,7 +36197,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   byId('rpDelete').addEventListener('click',function(){if(!rpDetail){return;}var d=rpDetail,n=rpJobName();
     openMigrateDialog({title:'Delete the job '+n,understand:'I understand the job '+n+' stops replicating and is deleted',path:'/api/repl/job',field:'typed',body:{agent:d.agent,id:d.id,action:'delete'},expected:n,label:'Type the job name to confirm',button:'Delete job',
       paragraphs:['Replication of this server stops and the job is removed from its agent. The copies on the receiver are left as they are.'],after:function(){rpDetail=null;rpPick='';byId('rpDetails').classList.add('hidden');notice('The job was deleted. The copies on the receiver were left as they are.',false);rpRefresh();}});});
-  byId('rpFinishByHand').addEventListener('click',function(){var n=rpJobName();cfmAsk({title:'Finish the cutover of '+n+' by hand',text:['The job is marked cut over and stops replicating. Nothing is changed on the server: do this only when you already shut it down.'],button:'Finish cutover by hand'},function(){rpJobAction('finish-by-hand',{typed:rpTyped()});});});
+  byId('rpFinishByHand').addEventListener('click',function(){if(rpCutLeftMissing()){return;}var n=rpJobName();cfmAsk({title:'Finish the cutover of '+n+' by hand',text:['The job is marked cut over and stops replicating. Nothing is changed on the server: do this only when you already shut it down.'],button:'Finish cutover by hand'},function(){rpJobAction('finish-by-hand',{typed:rpTyped()});});});
   // Customers and sites (customers.go): a label on plans, agents and
   // Discovery servers that groups and filters All jobs and servers and the
   // activity strip, and titles the reports. The filter is remembered for

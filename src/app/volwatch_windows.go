@@ -60,6 +60,12 @@ func (a *application) vsWatchSweep(parent context.Context) {
 						reply.Changes = vsDropAliasChanges(reply.Changes, vsAliasOn(`\\`+plan.Source+`\`+p.Letter+`$`, p))
 						selection := vsWatchSelect(p, reply, &status)
 						if status.Mode == "pending" || status.Mode == "idle" {
+							selection.files, selection.over = vsWatchBatch(status.Again, append(selection.files, selection.over...))
+							if len(selection.files) > 0 {
+								status.Mode = "pending"
+							}
+						}
+						if status.Mode == "pending" || status.Mode == "idle" {
 							a.vsWatchApply(ctx, plan, p, selection, reply.Cursor.Next, status, a.vsWatchTransfer)
 							return
 						}
@@ -111,6 +117,8 @@ func vsWatchSelect(p vsPair, reply vsJournalReply, status *vsWatchStatus) vsSele
 			newBytes += reply.Sizes[change.Path]
 			if len(s.files) < vsWatchPaths {
 				s.files = append(s.files, change)
+			} else if len(s.over) < vsWatchAgainMax {
+				s.over = append(s.over, change)
 			}
 		}
 	}
@@ -143,6 +151,9 @@ func vsWatchRecord(p *vsPair, status vsWatchStatus, next int64, copied vsDeltaCo
 		status.Files, status.SentBytes, status.SentAt = copied.files, copied.wire, now
 		if status.Pending >= 0 {
 			status.Pending -= int(copied.files)
+			if status.Pending < 0 {
+				status.Pending = 0
+			}
 		}
 		if status.BytesKnown {
 			status.PendingBytes -= copied.bytes
@@ -226,6 +237,8 @@ func (a *application) vsWatchApply(parent context.Context, plan *vsPlan, p vsPai
 	had := vsHalfThere(p.Dest, names)
 	var left []string
 	s.left = &left
+	undone := map[string]bool{}
+	s.undone = undone
 	counts, err := transfer(ctx, plan, p, s, user, password)
 	had = vsWithout(had, left)
 	stopped := a.vsCuttingOver(plan) || err == context.Canceled
@@ -259,9 +272,21 @@ func (a *application) vsWatchApply(parent context.Context, plan *vsPlan, p vsPai
 		vsHalfForget(q, left)
 		vsHalfQuick(q, names, had, false, pending.CheckedAt)
 	} else {
-		ok := err == nil && counts.files+counts.deferred == int64(len(s.files))
+		ok := err == nil && counts.files+counts.deferred+int64(len(undone)) == int64(len(s.files))
+		status.Again = vsWatchKeep(pending.Again, s.files, s.over, undone, !ok)
 		vsWatchRecord(q, status, next, counts, ok, time.Now().UTC())
 		vsHalfForget(q, left)
+		if ok && len(undone) > 0 {
+			// Only a file whose copy was tried can be half written.
+			var tried []string
+			for _, n := range names {
+				if undone[strings.ToLower(n)] {
+					tried = append(tried, n)
+				}
+			}
+			names, had = tried, vsWithout(had, vsWithout(had, tried))
+			ok = len(tried) == 0
+		}
 		vsHalfQuick(q, names, had, ok, pending.CheckedAt)
 	}
 	if err := a.vsSavePlanLocked(); err != nil {

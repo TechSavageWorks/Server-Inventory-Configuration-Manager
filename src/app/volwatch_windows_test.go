@@ -287,6 +287,15 @@ func TestVSWatchQuickCopyBounds(t *testing.T) {
 	if err != nil || counts.wire != 11 || counts.files != 1 || counts.deferred != 2 || calls != 1 {
 		t.Fatal(counts, err)
 	}
+	// Rule 751: a folder under a file's name keeps only itself back.
+	if err := os.Mkdir(filepath.Join(src, "odd"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	odd := vsSelection{quick: true, undone: map[string]bool{}, files: []vsChange{{"odd", 1, false}, {"small.txt", 1, false}}}
+	if counts, err := vsApplySelection(context.Background(), nil, src, p, odd, false, run); err != nil || counts.files != 1 || len(odd.undone) != 1 {
+		t.Fatal(counts, err, odd.undone)
+	}
+	calls = 1
 	s.folders = map[string]bool{"dept": true}
 	if _, err = vsApplySelection(context.Background(), nil, src, p, s, false, run); err == nil || calls != 1 {
 		t.Fatal("unbounded mirror")
