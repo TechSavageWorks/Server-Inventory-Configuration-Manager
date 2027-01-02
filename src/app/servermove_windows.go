@@ -199,6 +199,11 @@ func (a *application) runServerMoveRunner(server string, account smAccount, mode
 	if readErr == nil {
 		_ = json.Unmarshal(stripUTF8BOM(data), &reply)
 	}
+	if waitErr != nil && strings.Contains(lastError, "TrustedHosts") {
+		if err := nameNotFound(server); err != nil {
+			return reply, err
+		}
+	}
 	if waitErr != nil && readErr != nil {
 		if lastError != "" {
 			return reply, errors.New(lastError)
@@ -525,13 +530,22 @@ func (a *application) startServerMoveScan(changes restoreChanges) error {
 		if err != nil {
 			a.restore.status = "scanfailed"
 			a.restore.message = err.Error()
+			a.serverMoveChecked(m.packagePath, "The package is on "+m.new+", but its check failed: "+err.Error())
 			return
 		}
 		a.restore.status = "ready"
+		a.serverMoveChecked(m.packagePath, "The package is on "+m.new+" and was checked. Choose what to restore.")
 		a.restore.scan = scan
 		a.restore.message = "Choose what to restore."
 	}()
 	return nil
+}
+
+// serverMoveChecked says what came of the package's check. Caller holds a.mu.
+func (a *application) serverMoveChecked(packagePath, message string) {
+	if a.serverMoveOwnsLocked(packagePath) {
+		a.serverMove.message = message
+	}
 }
 
 // Caller holds a.mu. nil when the new server is this computer.
