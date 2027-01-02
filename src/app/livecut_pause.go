@@ -363,7 +363,7 @@ func acAcceptedRows(v *lcView, agent, job string) []acCheck {
 	// What the last look before the shutdown could not copy (rule 729).
 	for _, s := range v.Steps {
 		if s.ID == "shutdown" && s.Warnings != nil && len(s.Warnings.Items) > 0 {
-			out = append(out, acCheck{ID: "left-behind", Area: "identity", Name: "Changed on the old server after its last copy", Result: "warn", Evidence: strings.Join(s.Warnings.Items, " ") + " To get one of these back, start the old server without its network and copy it from there."})
+			out = append(out, acCheck{ID: "left-behind", Area: "identity", Name: "Changed on the old server after its last copy", Result: "warn", Evidence: strings.Join(s.Warnings.Items, " ") + " To get one of these back, start the old server without its network and copy it from there.", List: s.Warnings.Files})
 		}
 	}
 	return out

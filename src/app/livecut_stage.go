@@ -50,6 +50,23 @@ type lcWarnings struct {
 	Count int      `json:"count"`
 	Items []string `json:"items,omitempty"`
 	Link  string   `json:"link,omitempty"`
+	// Files are all files the warnings name only a few of (rule 742).
+	Files []string `json:"files,omitempty"`
+}
+
+// warnFiles keeps every file that step id leaves behind, data drives first.
+func (r *lcRunner) warnFiles(id string, files []string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.view == nil || len(files) == 0 {
+		return
+	}
+	for i := range r.view.Steps {
+		if s := &r.view.Steps[i]; s.ID == id && s.Warnings != nil {
+			s.Warnings.Files = lcLeftFiles(s.Warnings.Files, files)
+			r.saveLocked()
+		}
+	}
 }
 
 const (
