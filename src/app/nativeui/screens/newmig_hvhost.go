@@ -163,5 +163,5 @@ func (m *NewMigration) imgPick() map[string]any {
 	if p == "here" {
 		p = "hyperv"
 	}
-	return map[string]any{"source": src, "target": strings.TrimSpace(o.ImgTarget), "format": firstNonEmpty(o.ImgFormat, "vhdx"), "verify": o.ImgVerify, "platform": p}
+	return map[string]any{"source": src, "target": strings.TrimSpace(o.ImgTarget), "format": m.imgFormat(), "verify": o.ImgVerify, "platform": p}
 }

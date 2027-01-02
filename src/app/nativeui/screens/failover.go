@@ -28,6 +28,8 @@ type CopiesFailover struct {
 
 	ctx  *ui.Ctx
 	stop chan struct{}
+	// loadErr says that the status line is the error of a read (rule 723).
+	loadErr bool
 
 	target    string
 	st        *FvState
@@ -396,10 +398,15 @@ func (f *CopiesFailover) load(switches, quiet bool) {
 			if err != nil {
 				if !quiet {
 					f.say(err.Error(), true)
+					f.loadErr = true
 				}
 				f.sync()
 				f.relayout()
 				return
+			}
+			if f.loadErr { // an earlier read's error goes once a read works
+				f.say("", false)
+				f.relayout()
 			}
 			// A background refresh that brings nothing new leaves the panel
 			// alone, so it does not jump while it is being typed in.
@@ -484,6 +491,7 @@ func (f *CopiesFailover) loadExtras() {
 }
 
 func (f *CopiesFailover) say(text string, bad bool) {
+	f.loadErr = false
 	f.status.Text, f.status.Hidden = text, text == ""
 	f.status.Tone = ui.ToneMuted
 	if bad {

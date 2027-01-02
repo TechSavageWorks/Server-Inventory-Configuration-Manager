@@ -47,7 +47,7 @@ func (m *NewMigration) renderWhat() {
 		n := len(m.srvState.agents)
 		head := ui.Text("Servers replicating from New migration", 12.5, ui.WeightBold, ui.ToneText)
 		b := ui.SecondaryButton("Show the status of "+plural(n, "server"), "", func() {
-			m.statusKind, m.source = "servers", "servers"
+			m.statusKind, m.source, m.stepSaid = "servers", "servers", [5]string{}
 			m.srv().chosen = map[string]bool{}
 			m.step, m.reached = 5, 5
 			m.srvLoad()

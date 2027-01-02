@@ -394,7 +394,7 @@ func (m *NewMigration) srvLoad() {
 				m.rp = rp
 				m.srvPushEnded()
 			}
-			if m.source != "servers" {
+			if m.source != "servers" && m.step != 4 {
 				return
 			}
 			if s := m.signature(); s != m.sig {

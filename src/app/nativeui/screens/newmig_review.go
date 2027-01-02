@@ -1100,13 +1100,7 @@ func nwNum(s string) float64 {
 // renderReview is renderNwReview for VMs moved to this Hyper-V host.
 func (m *NewMigration) renderReview() {
 	m.fillName(func() string {
-		var taken []string
-		if m.plans != nil {
-			for _, p := range m.plans.Plans {
-				taken = append(taken, p.Name)
-			}
-		}
-		return freePlanName("Migration "+m.Now().Format("2006-01-02"), taken)
+		return freePlanName("Migration "+m.Now().Format("2006-01-02"), m.planNames())
 	})
 	m.heading("Check and start")
 	m.summary(m.summaryRows())
@@ -1156,14 +1150,41 @@ func (m *NewMigration) renderReview() {
 	m.note("Start saves the network map and waves, creates the migration and schedules the timed cutovers. Copies only read the VMs; nothing is shut down until a cutover.")
 }
 
+// nameTaken says that a plan already has the name Review shows (rule 723).
+func (m *NewMigration) nameTaken() bool {
+	if m.busy || m.planID != "" {
+		return false
+	}
+	for _, n := range m.planNames() {
+		if strings.EqualFold(n, m.name) {
+			return true
+		}
+	}
+	return false
+}
+
+// planNames are the names of every plan, from both lists of plans.
+func (m *NewMigration) planNames() []string {
+	var out []string
+	for _, p := range m.allPlans() {
+		out = append(out, p.Name)
+	}
+	if m.plans != nil {
+		for _, p := range m.plans.Plans {
+			out = append(out, p.Name)
+		}
+	}
+	return out
+}
+
 // fillName is nwFillName: a name the wizard gave is made again when the
-// choices change; a typed one stays.
+// choices change or a plan got it meanwhile; a typed one stays.
 func (m *NewMigration) fillName(name func() string) {
 	key := m.source + "|" + m.target + "|" + m.method + "|"
 	for _, vm := range m.pickedVMs() {
 		key += vm.ID + ","
 	}
-	if m.name != "" && !(m.name == m.autoName && m.autoKey != key) {
+	if m.name != "" && !(m.name == m.autoName && (m.autoKey != key || m.nameTaken())) {
 		return
 	}
 	m.name = name()

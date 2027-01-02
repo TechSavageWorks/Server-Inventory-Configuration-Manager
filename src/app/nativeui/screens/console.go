@@ -253,8 +253,17 @@ func (c *Consoles) mover() *ui.TabMover {
 	return c.move
 }
 
-// Count is how many consoles are open.
-func (c *Consoles) Count() int { return len(c.sessions) }
+// Count is how many consoles still show a screen, or are about to
+// (cnOpenCount): one whose VM is gone is no console to go back to (rule 723).
+func (c *Consoles) Count() int {
+	n := 0
+	for _, s := range c.sessions {
+		if s.pending || s.live() {
+			n++
+		}
+	}
+	return n
+}
 
 // Open opens (or shows again) a VM's console: openConsole.
 func (c *Consoles) Open(x *ui.Ctx, t ConsoleTarget) {
@@ -626,7 +635,7 @@ func (c *Consoles) Hide() {
 // showReopen shows how many consoles run behind the window, on the status
 // bar's Consoles (N) button (cnRenderReopen); none while the window shows.
 func (c *Consoles) showReopen() {
-	n := len(c.sessions)
+	n := c.Count()
 	if c.closeWin != nil {
 		n = 0
 	}
@@ -678,6 +687,9 @@ func (c *Consoles) closeSession(s *cnSession) {
 func (c *Consoles) render() {
 	if c.win != nil {
 		c.win.render()
+	}
+	if c.closeWin == nil {
+		c.showReopen()
 	}
 }
 

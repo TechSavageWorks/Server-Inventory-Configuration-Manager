@@ -212,7 +212,7 @@ func (m *NewMigration) cutCell(v PlanVM) ui.Widget {
 
 // openStatus shows a running migration's Status step (data-nw-open).
 func (m *NewMigration) openStatus(id string) {
-	m.planID, m.statusKind = id, "plan"
+	m.planID, m.statusKind, m.stepSaid = id, "plan", [5]string{}
 	m.step, m.reached = 5, 5
 	m.rowsChosen, m.statusSticky, m.waveScroll = map[string]bool{}, "", nil
 	m.load(true)

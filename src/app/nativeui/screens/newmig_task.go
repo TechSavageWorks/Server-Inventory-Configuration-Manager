@@ -71,11 +71,7 @@ func (m *NewMigration) defaultTaskPlanName() string {
 		prefix = "Migration"
 	}
 	base := prefix + " " + m.Now().Format("2006-01-02")
-	var names []string
-	for _, p := range m.allPlans() {
-		names = append(names, p.Name)
-	}
-	return freePlanName(base, names)
+	return freePlanName(base, m.planNames())
 }
 
 // freePlanName is nwFreeName: the name, with a number when a plan already

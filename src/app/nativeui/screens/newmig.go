@@ -428,6 +428,8 @@ type NewMigration struct {
 	spare    *nwSpare
 	// autoName is the name the wizard gave, for the choices in autoKey.
 	autoName, autoKey string
+	// stepSaid is what the step bar said of each step before Start.
+	stepSaid [5]string
 	// switchesGot: this host's switch list was read.
 	switchesGot bool
 	dc          *NwDCState
@@ -659,7 +661,7 @@ func (m *NewMigration) load(plans bool) {
 			if m.pf != nil {
 				m.pf.SetVMs(m.pfVMs())
 			}
-			if m.source == "servers" && time.Since(m.srvPolled) > 3*time.Second {
+			if (m.source == "servers" || m.step == 4 && !m.busy) && time.Since(m.srvPolled) > 3*time.Second {
 				m.srvLoad()
 			}
 			if read := m.sharesFollow(); read || m.signature() != m.sig {
@@ -704,7 +706,7 @@ func (m *NewMigration) signature() string {
 		s += "|srv|" + m.srvSig() + "|" + m.target + m.method
 	}
 	if m.step == 4 {
-		s += fmt.Sprint("|", v.CanCopy, "|", m.st.IsAdministrator, "|", m.st.UI.ConfirmStyle, "|", v.Action)
+		s += fmt.Sprint("|", m.nameTaken(), "|", v.CanCopy, "|", m.st.IsAdministrator, "|", m.st.UI.ConfirmStyle, "|", v.Action)
 		b, _ := json.Marshal(v.PrepareBatch)
 		s += "|" + string(b) + fmt.Sprint(v.CancelRequested)
 	}
@@ -775,7 +777,7 @@ func (m *NewMigration) reset() {
 	m.startMode, m.startAt, m.waveMode, m.waves, m.cut = "now", "", "", map[string]int{}, map[int]*nwCut{}
 	m.methods, m.rdm, m.rdmAgent = map[string]string{}, map[string]*nwRdm{}, nil
 	m.draftID, m.draftName, m.draftNote = "", "", ""
-	m.other = nil
+	m.other, m.stepSaid = nil, [5]string{}
 	m.planChoice = ""
 	m.statusKind = ""
 	if m.srvState != nil {
@@ -905,7 +907,7 @@ func (m *NewMigration) renderStepper() {
 		case i < m.reached || i < m.step:
 			s.State = ui.StepDone
 			if i < 5 {
-				s.Sum = m.stepSummary(i)
+				s.Sum = m.saidOf(i)
 			}
 		case i <= m.reached:
 			s.State = ui.StepOpen
@@ -913,6 +915,15 @@ func (m *NewMigration) renderStepper() {
 			s.State = ui.StepTodo
 		}
 	}
+}
+
+// saidOf is nwStepSaid: Start clears the choices, so Status keeps what the
+// steps said before it (rule 723).
+func (m *NewMigration) saidOf(i int) string {
+	if m.step != 5 {
+		m.stepSaid[i] = m.stepSummary(i)
+	}
+	return m.stepSaid[i]
 }
 
 func (m *NewMigration) stepSummary(i int) string {

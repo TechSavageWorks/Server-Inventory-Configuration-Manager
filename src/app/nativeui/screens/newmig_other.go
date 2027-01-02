@@ -26,6 +26,7 @@ type nwOther struct {
 	ImgSource       string `json:"imgSource"`
 	ImgTarget       string `json:"imgTarget"`
 	ImgFormat       string `json:"imgFormat"`
+	ImgFormatSet    bool   `json:"imgFormatSet,omitempty"` // chosen in How
 	ImgVerify       bool   `json:"imgVerify"`
 	SQLOld          string `json:"sqlOld"`
 	SQLNew          string `json:"sqlNew"`
@@ -405,7 +406,7 @@ func (m *NewMigration) renderTaskWhat() {
 		note.Hidden = true
 		prow := ui.HBox(6, pk, PathBrowse(m.api, m.Post, pk, note, PathPick{Title: "Choose the collected package folder"}))
 		prow.Align = ui.AlignCenter
-		m.two(pageField("Old Windows server (for a live move)", m.otherField("WEB01.example.com", &o.RoleOld, true)),
+		m.two(pageField("Old Windows server (for a live move)", m.roleOldField()),
 			ui.VBox(4, pageField("Or collected package folder", prow), note))
 		m.readRow("role", "Read old server", "Reading…", m.discoverServerMove)
 	case "dcs":
@@ -559,6 +560,64 @@ func (m *NewMigration) sharesFollow() bool {
 	return true
 }
 
+// roleOldField is the old server of a live role move. Another name ends what
+// the last read said about the one before it (rule 723).
+func (m *NewMigration) roleOldField() *ui.TextField {
+	o := m.o()
+	f := m.otherField("WEB01.example.com", &o.RoleOld, true)
+	set := f.OnChange
+	f.OnChange = func(s string) {
+		if strings.TrimSpace(s) != strings.TrimSpace(o.RoleOld) {
+			o.bad["role"], o.msg["role"] = false, ""
+		}
+		set(s)
+	}
+	return f
+}
+
+// imgFormat is nwImgFormat: the format follows the platform until one is
+// chosen (rule 723).
+func (m *NewMigration) imgFormat() string {
+	o := m.o()
+	if o.ImgFormatSet && o.ImgFormat != "" {
+		return o.ImgFormat
+	}
+	if !o.ImgFormatSet {
+		switch m.target {
+		case "vsphere":
+			return "vmdk"
+		case "proxmox":
+			return "qcow2"
+		}
+	}
+	return "vhdx"
+}
+
+// imgNameWhy is nwImgNameWhy: the file name belongs to another format.
+func (m *NewMigration) imgNameWhy() string {
+	name, f := strings.TrimSpace(m.o().ImgTarget), m.imgFormat()
+	if i := strings.LastIndexAny(name, `\/`); i >= 0 {
+		name = name[i+1:]
+	}
+	i := strings.LastIndex(name, ".")
+	if i < 0 {
+		return ""
+	}
+	end, want := strings.ToLower(name[i+1:]), f
+	if f == "raw" {
+		want = "img"
+	}
+	switch end {
+	case "vhdx", "vhd", "vmdk", "qcow2", "vdi", "raw", "img":
+	default:
+		return ""
+	}
+	if end == want || f == "raw" && end == "raw" {
+		return ""
+	}
+	return "The converted disk is named " + name + ", but the chosen format is " + strings.ToUpper(f) + ". End the name in ." + want + " in Where, or choose another format in How."
+}
+
 // inspectImage is nwInspectImage. The page sent the file as "source", which
 // the engine does not read, so there its check always failed.
 func (m *NewMigration) inspectImage() {
@@ -569,7 +628,7 @@ func (m *NewMigration) inspectImage() {
 		return
 	}
 	m.otherStart("img", "Checking disk…")
-	m.otherPost("img", "/api/convert/inspect", map[string]any{"path": src, "format": o.ImgFormat}, func(raw json.RawMessage) string {
+	m.otherPost("img", "/api/convert/inspect", map[string]any{"path": src, "format": m.imgFormat()}, func(raw json.RawMessage) string {
 		var v struct {
 			Info struct {
 				Format string `json:"format"`
@@ -816,7 +875,7 @@ func (m *NewMigration) renderTaskWhere() {
 		m.add(pageField("Folder for copied shares (optional)", w), formHelp("Leave empty to choose folders per share after reading."), note)
 	case "images":
 		m.heading("Where the converted disk goes")
-		f := m.otherField(`E:\Converted\server.vhdx`, &o.ImgTarget, false)
+		f := m.otherField(`E:\Converted\server.`+m.imgFormat(), &o.ImgTarget, false)
 		note := formHelp("")
 		note.Hidden = true
 		row := ui.HBox(6, f, PathBrowse(m.api, m.Post, f, note, PathPick{Title: "Choose the folder for the converted disk"}))
@@ -882,13 +941,9 @@ func (m *NewMigration) renderOtherHow() {
 		for _, x := range [][2]string{{"vhdx", "VHDX (Hyper-V)"}, {"vhd", "VHD (older Hyper-V / legacy)"}, {"vmdk", "VMDK (VMware)"}, {"qcow2", "qcow2 (Proxmox / KVM)"}, {"raw", "raw (img)"}} {
 			opts = append(opts, ui.Option{Value: x[0], Text: x[1]})
 		}
-		f := o.ImgFormat
-		if f == "" {
-			f = "vhdx"
-		}
-		s := pageSelect(opts, f)
+		s := pageSelect(opts, m.imgFormat())
 		s.FixedW = 320
-		s.OnChange = func(v string) { o.ImgFormat = v }
+		s.OnChange = func(v string) { o.ImgFormat, o.ImgFormatSet = v, true }
 		m.add(pageField("Output format", ui.HBox(0, s, ui.Spacer())))
 		m.add(nwCheck("Verify the output disk after writing", o.ImgVerify, func(on bool) { o.ImgVerify = on }))
 		return
@@ -1004,11 +1059,11 @@ func (m *NewMigration) otherChecks(add func(s, t, fix string)) {
 		} else {
 			add("unknown", "Choose a disk image in What or in Convert disk images.", "")
 		}
-		f := o.ImgFormat
-		if f == "" {
-			f = "vhdx"
+		if why := m.imgNameWhy(); why != "" {
+			add("block", why, "where")
+			break
 		}
-		t := "Output format: " + strings.ToUpper(f)
+		t := "Output format: " + strings.ToUpper(m.imgFormat())
 		if o.ImgVerify {
 			t += ", verified after writing"
 		}
@@ -1046,7 +1101,7 @@ func (m *NewMigration) otherChecks(add func(s, t, fix string)) {
 				add("warn", "No new server was typed, so the roles go onto this computer ("+m.thisComputer()+").", "where")
 			}
 			if old := strings.TrimSpace(o.RoleOld); o.bad["role"] && old != "" {
-				add("warn", old+" could not be read. "+o.msg["role"], "what")
+				add("block", old+" could not be read, so there is nothing to move yet. "+o.msg["role"], "what")
 			}
 		} else {
 			add("ok", "Restores roles and settings from a collected server package.", "")
