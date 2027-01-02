@@ -1099,6 +1099,10 @@ func lcDriveCard(d LcDrive, now time.Time) ui.Widget {
 		if d.Reason != "" {
 			m.Tooltip = "Every file is compared: " + d.Reason
 		}
+	} else if d.Method == "" && (d.Reason != "" || rpTime(d.NoAnswer) != "") {
+		// It compares nothing while the old server is silent (rule 715).
+		m = newBadge("No answer", "warning")
+		m.Tooltip = "The old server does not answer, so nothing can be read from it."
 	}
 	word := map[string]string{"done": "Done", "failed": "Failed", "running": "Copying", "snapshot": "Taking a snapshot", "reading": "Reading changes", "copying": "Copying", "verifying": "Checking"}[d.State]
 	if word == "" {
@@ -1825,6 +1829,15 @@ func (r *Replicate) progressFor(agent string, j RpJob, meter *RateMeter) rpProgr
 		}
 		if sub != nil {
 			step += " · " + sub.Label
+		}
+		if pr.Run != nil {
+			for _, d := range pr.Run.Drives {
+				if at := rpTime(d.NoAnswer); at != "" {
+					p.Word, p.Tone = "Cutover: no answer", "warning"
+					step = "Old server silent since " + rpClock(at, r.Now())
+					break
+				}
+			}
 		}
 	}
 	p.Side, p.Keep = step, []string{itoa(pr.Pct) + "%"}
