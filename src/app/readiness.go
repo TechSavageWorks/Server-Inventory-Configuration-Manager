@@ -550,7 +550,7 @@ func rdyEvaluate(in rdyInput) rdyResult {
 	if names := replServiceNames(spec.StopServices); len(names) > 0 {
 		c.Status, c.Detail = rdyPass, "Stops "+strings.Join(names, ", ")+" before the final copy."
 	} else if spec.NoStopFor != "" && spec.NoStopFor == in.Agent {
-		c.Status, c.Detail = rdyPass, "Reviewed for this source. No services need to stop."
+		c.Status, c.Detail = rdyPass, "Reviewed for this source. No services need to stop, except SQL Server, Exchange, DHCP and similar roles that run: the cutover stops those itself."
 	} else {
 		c.Status, c.Detail, c.Fix = rdyUnknown, "No stop decision is recorded for this source.", "Open Change to choose services or confirm that none need to stop."
 	}
