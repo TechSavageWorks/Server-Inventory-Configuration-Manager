@@ -475,10 +475,14 @@ func lcDrivesStage(drives []lcDrive) (lcStage, bool) {
 		return lcStage{}, false
 	}
 	phase, rank, finished := "", 99, 0
+	var silent time.Time // since when the old server does not answer (rule 709)
 	for _, d := range drives {
 		if d.State == "done" || d.State == "failed" || d.Kept {
 			finished++
 			continue
+		}
+		if !d.NoAnswer.IsZero() && (silent.IsZero() || d.NoAnswer.Before(silent)) {
+			silent = d.NoAnswer
 		}
 		if r, ok := lcDrivePhaseOrder[d.State]; ok && r < rank {
 			phase, rank = d.State, r
@@ -548,6 +552,10 @@ func lcDrivesStage(drives []lcDrive) (lcStage, bool) {
 		}
 	case "verifying":
 		st.Detail = "Checking the copied files of " + what + " against the old server."
+	}
+	if !silent.IsZero() {
+		st.EtaSec, st.RatePerSec = 0, 0
+		st.Detail = "The old server has not answered since " + uiClock(silent) + ". The copy waits for it and carries on when it answers. If it stays away, the cutover stops by itself and offers Retry and Roll back."
 	}
 	st.Detail += fmt.Sprintf(" %d of %d drives finished.", finished, len(drives))
 	return st, true

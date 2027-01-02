@@ -47,12 +47,12 @@ func (a *application) rmKindFor(job replJobView) (string, string) {
 		if why != "" {
 			return "", why
 		}
-		return rmKindHere, "This computer starts as the old server from the files copied until " + uiWhen(at) + " and restarts into it."
+		return rmKindHere, "This computer starts as the old server from the files copied until " + uiWhen(at) + "."
 	}
 	if vmHyperVHere() {
 		return rmKindHyperV, "A VM is made from the copies on this Hyper-V host and started."
 	}
-	return rmKindHere, "This computer starts from the copy as the old server and restarts into it."
+	return rmKindHere, "This computer starts from the copy as the old server."
 }
 
 func (a *application) rmPrompt(row replAgentRow, job replJobView, kind string) rmConfirmation {
