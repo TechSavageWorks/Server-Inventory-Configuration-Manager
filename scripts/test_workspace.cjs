@@ -7377,6 +7377,9 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   const mark=new Date(Date.now()-60000).toISOString();
   Object.assign(f.repl.agents[0].live.jobs[0].status,{cutoverDone:mark,stopReceipt:{mark,names:['MSSQLSERVER','W3SVC']}}); f.repl.serial++;
   await f.page.waitForFunction(()=>document.querySelector('#rpcoDialog').open&&document.querySelector('[data-rpco-check="network"]'),null,{timeout:15000});
+  // A dialog that scrolls keeps its title and Close in sight (rule 732).
+  const head=await f.page.locator('#rpcoDialog').evaluate(d=>{d.style.maxHeight='260px';d.scrollTop=9999;const c=d.querySelector('#rpcoClose').getBoundingClientRect(),b=d.getBoundingClientRect(),h=d.querySelector('.shortcuts-head'),r={moved:d.scrollTop>0,seen:c.top>=b.top&&c.bottom<=b.bottom&&document.elementFromPoint(c.left+5,c.top+5)===d.querySelector('#rpcoClose'),solid:!/rgba\(.*, 0\)|transparent/.test(getComputedStyle(h).backgroundColor)};d.style.maxHeight='';d.scrollTop=0;return r;});
+  assert.deepEqual(head,{moved:true,seen:true,solid:true});
   await f.page.locator('[data-rpco-check="network"]').check();
   await f.page.locator('#rpcoVerify').click();
   await f.page.waitForFunction(()=>!document.querySelector('#rpcoVerify').disabled);
@@ -7841,10 +7844,10 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   if(process.env.SIMM_CUTOVER_SHOTS){await f.page.waitForTimeout(500);await f.page.screenshot({path:process.env.SIMM_CUTOVER_SHOTS+'/stage-warnings-dark.png'});}
   await f.page.locator('#lcWarnDone').click();
   // A step that is over keeps its warnings in sight (rule 729).
-  const late=viewFor(fx.findIndex(x=>x[2].name==='restart'));late.steps[2].warnings={count:1,items:['Changed on the old server while it shut down, so not copied: D:\\late.txt. The old server still has it.']};f.volsync.cutover=late;
+  const late=viewFor(fx.findIndex(x=>x[2].name==='restart'));late.steps[2].warnings={count:2,items:['Changed on the old server while it shut down, so not copied: D:\\late.txt. The old server still has it.',"E: changes after 5:19 AM can't be seen and can be missing here, because its change journal is off on the old server."]};f.volsync.cutover=late;
   await f.page.waitForSelector('#rpLiveSteps [data-lc-warn="shutdown"]',{timeout:15000});
-  assert.match(await f.page.locator('#rpLiveSteps .lc-left').textContent(),/^1 warning .*not copied: D:\\late\.txt/);
-  await f.page.locator('#rpLiveSteps [data-lc-warn="shutdown"]').click();await f.page.waitForFunction(()=>document.querySelector('#lcWarnDrawer').open);
+  assert.match(await f.page.locator('#rpLiveSteps .lc-left').textContent(),/^2 warnings .*not copied: D:\\late\.txt.*Show all$/);
+  await f.page.locator('#rpLiveSteps .lc-left .link-button').click();await f.page.waitForFunction(()=>document.querySelector('#lcWarnDrawer').open&&/E: changes after 5:19 AM/.test(document.querySelector('#lcWarnList').textContent));
   if(process.env.SIMM_CUTOVER_SHOTS){await f.page.screenshot({path:process.env.SIMM_CUTOVER_SHOTS+'/left.png'});}
   await f.page.locator('#lcWarnDone').click();
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);

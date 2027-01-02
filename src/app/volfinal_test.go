@@ -351,6 +351,12 @@ func TestLiveCutoverDriveProgressIsTruthful(t *testing.T) {
 	if d = lcDriveOf(old, since, now); d.State != "waiting" || d.Method != "" {
 		t.Fatalf("stale %+v", d)
 	}
+	if eta := vsFinalETA(1<<20, 400<<20, 1, 900, 12); eta != -1 {
+		t.Fatalf("a time from the first moments: %d", eta)
+	}
+	if eta := vsFinalETA(1<<20, 400<<20, 1, 900, 90); eta < 3600 {
+		t.Fatalf("a slow copy has its time after a minute: %d", eta)
+	}
 	if eta := vsFinalETA(0, 0, 0, 0, 10); eta != -1 {
 		t.Fatalf("unknown eta %d", eta)
 	}
