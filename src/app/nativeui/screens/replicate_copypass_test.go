@@ -137,6 +137,12 @@ func TestCutoverAsksWhetherTheOldServerStayedOff(t *testing.T) {
 	}
 	w.stayed.Checked, w.tick.Checked, w.shutdown.Checked = true, true, true
 	w.sync()
+	// E: has no destination, so it needs its own tick first (rule 743).
+	w.cut.OnClick()
+	if !strings.HasPrefix(w.status.Text, "Tick that E: stays on the old server") || len(posts(a, "cutover")) != 1 {
+		t.Fatalf("E: is left behind without a word: %q", w.status.Text)
+	}
+	w.left.Checked = true
 	w.cut.OnClick()
 	u := r.ctx.UI
 	u.Layout()
