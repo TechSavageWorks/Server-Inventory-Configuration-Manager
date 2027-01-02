@@ -48,6 +48,7 @@ type acFacts struct {
 	Answered  bool
 	AnswerErr string
 	Starting  bool   // the restart into the moved server was only minutes ago
+	Awaited   bool   // the cutover was only minutes ago and nothing has answered since
 	Leaving   bool   // the old server finished its cutover and is about to go off
 	Address   string // the address the agent answered at
 	Computer  string // the computer name the agent reports
@@ -121,6 +122,21 @@ func acStarting(v *lcView, agent, job string, now time.Time) bool {
 		}
 	}
 	return false
+}
+
+// acAwaited says whether a job was cut over, or its old server last heard, only
+// minutes ago. A new machine that is started by itself, from the copies for
+// one, has no restart step that says so (rule 724).
+func acAwaited(status replJobStatus, heard, now time.Time) bool {
+	if status.State != replStateCutDone {
+		return false
+	}
+	last := status.CutoverAt
+	if heard.After(last) {
+		last = heard
+	}
+	age := now.Sub(last)
+	return !last.IsZero() && age >= 0 && age < acStartTime
 }
 
 // acLeaving says whether a job's old server is still within the time its
@@ -366,6 +382,10 @@ func acEvaluate(f acFacts, wantServices []string) []acCheck {
 		}
 		if f.Starting {
 			add("answers", "identity", "Moved server answers", "running", "The moved server is still starting, so its agent does not answer yet ("+why+"). If its new network adapter has no address, it gets the old one back and restarts once more by itself. This is checked again until it answers.", "")
+			return out
+		}
+		if f.Awaited {
+			add("answers", "identity", "Moved server answers", "running", "Nothing answers at the server's address yet ("+why+"). That is normal until the new server has started, which can take several minutes. Start it if that is not done yet. This is checked again until it answers.", "")
 			return out
 		}
 		add("answers", "identity", "Moved server answers", "fail", "Its agent does not answer yet ("+why+"). It answers once the moved server has started; check again in a minute.", "network")
