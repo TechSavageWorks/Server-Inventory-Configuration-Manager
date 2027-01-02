@@ -48,7 +48,7 @@ func (a *application) handleReplAfterCut(response http.ResponseWriter, request *
 		return
 	}
 	var spec replJobSpec
-	leaving := false
+	leaving, awaited := false, false
 	rows, _ := console.Rows()
 	for _, row := range rows {
 		if row.ID != input.Agent {
@@ -57,6 +57,7 @@ func (a *application) handleReplAfterCut(response http.ResponseWriter, request *
 		for _, view := range row.Live.Jobs {
 			if view.Spec.ID == input.Job {
 				spec, leaving = view.Spec, acLeaving(view.Status, time.Now())
+				awaited = acAwaited(view.Status, row.Live.LastContact, time.Now())
 			}
 		}
 	}
@@ -84,7 +85,7 @@ func (a *application) handleReplAfterCut(response http.ResponseWriter, request *
 		targets = t.List()
 	}
 	cut, starting := acCutover(a.livecut.View(), targets, input.Agent, input.Job, time.Now())
-	facts.Starting, facts.Leaving = starting, leaving
+	facts.Starting, facts.Leaving, facts.Awaited = starting, leaving, awaited
 	if leaving && facts.Identity == "old" {
 		writeJSON(response, http.StatusOK, map[string]any{"ok": true, "checks": acEvaluate(facts, nil), "checkedAt": time.Now().UTC()})
 		return
@@ -171,7 +172,7 @@ func (a *application) acGather(ctx context.Context, console *replConsole, record
 		hello, err := client.Hello(hctx)
 		hcancel()
 		if err != nil {
-			f.AnswerErr = err.Error()
+			f.AnswerErr = alScrubError(err)
 		} else {
 			f.Answered, f.Computer, f.OS, f.Platform = true, hello.Computer, hello.OS, hello.Platform
 			if spec.ID != "" {

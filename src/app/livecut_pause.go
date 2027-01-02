@@ -35,6 +35,8 @@ func lcPartTitle(part string) string {
 		return "Windows can swap the old server in"
 	case "roles":
 		return "Server roles stay stopped"
+	case "last-look":
+		return "Copy the last changes"
 	case "shutdown":
 		return "Shut down the old server"
 	case lcPartOffWait:

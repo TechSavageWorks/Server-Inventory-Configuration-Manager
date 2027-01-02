@@ -750,3 +750,31 @@ func TestAnOldServerOnItsWayOutIsNoFailure(t *testing.T) {
 		t.Fatal("an old server that stays on", rows)
 	}
 }
+
+// Rule 724: a new server that is started from the copies, not by this
+// console's cutover, is waited for as well.
+func TestANewServerThatJustStartsIsNoFailure(t *testing.T) {
+	now := time.Now()
+	done := func(ago time.Duration) replJobStatus {
+		return replJobStatus{State: replStateCutDone, CutoverAt: now.Add(-ago)}
+	}
+	for name, c := range map[string]struct {
+		status replJobStatus
+		heard  time.Time
+		want   bool
+	}{
+		"just cut over":                 {done(time.Minute), time.Time{}, true},
+		"old server heard a minute ago": {done(time.Hour), now.Add(-time.Minute), true},
+		"long ago":                      {done(time.Hour), now.Add(-time.Hour), false},
+		"not cut over":                  {replJobStatus{State: replStateIdle}, now, false},
+		"time unknown":                  {replJobStatus{State: replStateCutDone}, time.Time{}, false},
+	} {
+		if got := acAwaited(c.status, c.heard, now); got != c.want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+	c := acEvaluate(acFacts{AnswerErr: "timeout", Awaited: true}, nil)
+	if len(c) != 1 || c[0].Result != "running" || !strings.Contains(c[0].Evidence, "Start it if that is not done") {
+		t.Fatalf("%+v", c)
+	}
+}

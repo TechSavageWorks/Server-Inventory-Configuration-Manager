@@ -24,6 +24,9 @@ const (
 	vsNamedOpen = 512
 )
 
+// errVSNamedBroken: copying had begun, so a file here can be half written.
+var errVSNamedBroken = errors.New("the copy broke off")
+
 type vsNamedPass struct {
 	Mark  vsCursor
 	Held  []string // in use there: this pass's shadow copy takes them
@@ -32,7 +35,7 @@ type vsNamedPass struct {
 	Wire  int64
 }
 
-func (a *application) vsCopyNamed(ctx context.Context, reader vsJournalReader, source, sourceID string, p vsPair, links bool, since vsCursor, selection vsSelection) (vsNamedPass, error) {
+func (a *application) vsCopyNamed(ctx context.Context, reader vsJournalReader, source, sourceID string, p vsPair, links bool, since vsCursor, selection vsSelection, sieve ...func(vsJournalReply) vsJournalReply) (vsNamedPass, error) {
 	var out vsNamedPass
 	final, ok := reader.(vsFinalJournalReader)
 	if !ok {
@@ -53,6 +56,9 @@ func (a *application) vsCopyNamed(ctx context.Context, reader vsJournalReader, s
 		}
 		if !strings.HasPrefix(reply.Cursor.ID, sourceID[:9]) {
 			return out, errors.New("the change journal belongs to another drive")
+		}
+		for _, pick := range sieve {
+			reply = pick(reply)
 		}
 		// A file that stays open changes without a new record. The list can
 		// miss one that is open since before the oldest record: the daily
@@ -126,7 +132,7 @@ func (a *application) vsCopyNamed(ctx context.Context, reader vsJournalReader, s
 		}
 		last = err
 	}
-	return out, last
+	return out, fmt.Errorf("%w (%v)", errVSNamedBroken, last)
 }
 
 // vsTryNamed is vsTryJournal's second way, for changes that its exact names

@@ -2,6 +2,24 @@
 
 This repository starts with 3.6.105. Links here and in the other notes to earlier releases, runs, commits, issues and pull requests lead to the repository before it and no longer open. Their numbers are kept as a record, and a number may now belong to something else.
 
+## 3.6.192 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.192](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.192) | [53266063278](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/53266063278) | `b51a46bf98af89d1d8f890d3799f03a0ad66d55245a67cb4bee9a17f40043593` |
+
+3.6.192 was published 2027-01-02 at 07:36 UTC from commit `4c953f9` (55,327,024 bytes). The update feed gave the version and the downloaded file had the checksum above. The run used 4 signatures, for the three programs and the one script that changed.
+
+3.6.193 was never published. Its changes (rule 724) went out with 3.6.194, after the lab found fault 415.
+
+## 3.6.191 published verification
+
+| Version | Release run | SHA-256 |
+| --- | --- | --- |
+| [3.6.191](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/releases/tag/v3.6.191) | [53261333807](https://github.com/TechSavageWorks/Server-Inventory-Configuration-Manager/actions/runs/53261333807) | `08d078561bf97630f1a0189a1a726542a79f1e440b36db8e33a6c5e21fa551f2` |
+
+3.6.191 was published 2027-01-02 at 06:50 UTC from commit `6ad8a82` (55,322,416 bytes). The update feed gave the version and the downloaded file had the checksum above. The run used 3 signatures, for the three programs; no script was signed again. In the lab, the signed 3.6.191 checked the permissions of 35,973 items on C: in 13 seconds (2:12 minutes before), did not compare the whole drive after the last copy (fault 412), and asked 3:12 minutes after the old server's network went away for good (fault 411).
+
 ## 3.6.190 published verification
 
 | Version | Release run | SHA-256 |
