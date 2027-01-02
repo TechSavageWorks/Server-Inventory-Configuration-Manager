@@ -27,7 +27,9 @@ type RdyCheck struct {
 	ExpiresAt  string `json:"expiresAt"`
 	Fix        string `json:"fix"`
 	Action     string `json:"action"`
-	Exception  *struct {
+	// Shares are the shared folders of drives that stay behind (rule 750).
+	Shares    []string `json:"shares"`
+	Exception *struct {
 		Owner   string `json:"owner"`
 		Reason  string `json:"reason"`
 		Expires string `json:"expires"`

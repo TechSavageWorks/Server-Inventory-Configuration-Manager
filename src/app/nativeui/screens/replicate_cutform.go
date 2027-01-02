@@ -1170,6 +1170,9 @@ func (w *cutWin) doByHand() {
 	if !ok || !cfmOk(w.tick) {
 		return
 	}
+	if pl := r.net.livePlanFor(w.agent, j); pl != nil && w.leftMissing(j, pl) {
+		return
+	}
 	r.askCfm("Finish the cutover of "+j.Spec.Name+" by hand", []string{"The job is marked cut over and stops replicating. Nothing is changed on the server: do this only when you already shut it down."}, "Finish cutover by hand", true, func() {
 		w.act("finish-by-hand", map[string]any{"typed": j.Spec.Name})
 	})
@@ -1180,7 +1183,8 @@ func (w *cutWin) leftPairs(j RpJob, pl *VSPlan) []string {
 	if w.rehearse {
 		return nil
 	}
-	if cv := w.r.rpLiveCutoverFor(w.agent, w.job); cv != nil {
+	// Only the cutover that still counts shut the old server down (rule 753).
+	if cv := w.r.rpLiveCutoverFor(w.agent, w.job); cv != nil && rpTime(cv.RolledBack) == "" && !w.r.lcCopiedSince(w.agent, j, cv) {
 		for _, s := range cv.Steps {
 			if s.ID == "shutdown" && s.State == "done" {
 				return nil
@@ -1218,9 +1222,35 @@ func (w *cutWin) leftSync(j RpJob, pl *VSPlan) []string {
 		} else {
 			t += ", and the new server does not get them."
 		}
-		w.left.Text = t
+		w.left.Text = t + w.leftShares()
 	}
 	return names
+}
+
+// leftShares is rpCutLeftShares: shared folders on those drives end with the
+// move (rule 750).
+func (w *cutWin) leftShares() string {
+	rdy := w.r.rdyFor(w.agent, w.job)
+	if rdy == nil {
+		return ""
+	}
+	for _, c := range rdy.Checks {
+		if c.ID != "left-out" {
+			continue
+		}
+		s, more := c.Shares, ""
+		if len(s) == 0 {
+			return ""
+		}
+		if len(s) == 1 {
+			return " The shared folder " + s[0] + " is there too, so users cannot open it on the new server."
+		}
+		if len(s) > 5 {
+			s, more = s[:5], " and "+itoa(len(s)-5)+" more"
+		}
+		return " The shared folders " + strings.Join(s, ", ") + more + " are there too, so users cannot open them on the new server."
+	}
+	return ""
 }
 
 // leftMissing is rpCutLeftMissing.

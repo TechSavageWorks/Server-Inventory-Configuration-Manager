@@ -950,6 +950,8 @@ func PairItem(p VSPair, agentErr string, pl *VSPlan, dest string, now time.Time)
 	tone, badge := "muted", "Pick destination"
 	if p.Dest != "" {
 		badge = "Not copied yet"
+	} else if p.LeftOut {
+		badge = "Not copied"
 	}
 	skipped := func() string {
 		if ek.AllInUse() {
@@ -1132,6 +1134,8 @@ func PairItem(p VSPair, agentErr string, pl *VSPlan, dest string, now time.Time)
 		if expected > 0 {
 			it.Amount, it.Eta = b(0)+" of "+b(expected)+" copied", "Waiting for first copy"
 		}
+	case p.LeftOut:
+		it.Amount = "Stays on the old server"
 	default:
 		it.Amount = "Destination not chosen"
 		if expected > 0 {
@@ -1150,6 +1154,9 @@ func PairItem(p VSPair, agentErr string, pl *VSPlan, dest string, now time.Time)
 		d = "not chosen yet"
 	}
 	it.Where = "Goes to " + d
+	if p.Dest == "" && p.LeftOut {
+		it.Where = "Left out, as chosen"
+	}
 	it.Last = "Not copied yet"
 	// A failed drive shows its last good copy (rule 704).
 	last := p.LastPass
