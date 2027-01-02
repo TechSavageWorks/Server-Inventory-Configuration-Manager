@@ -7711,6 +7711,8 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.match(await f.page.locator(tl+' [data-lc-step="drives"]').getAttribute('class'),/\bcurrent\b/);
   assert.match(await f.page.locator(tl+' [data-lc-step="drives"]').textContent(),/Final copy\s*Copy changes · 1:\d\d/,'the running step says what it does and counts up');
   assert.match(await f.page.locator(tl+' .lc-tl-eta').textContent(),/Final copy about 10 min left/,'the overall time left comes from the drives');
+  // Rule 749: the old server's job is done, the cutover isn't: no green "Cut over", and the job can't be deleted.
+  assert.equal(await f.page.locator('#rpHeroState').textContent(),'Cutting over');assert.match(await f.page.locator('#rpHeroState').getAttribute('class'),/\bactive\b/);assert(await f.page.locator('#rpDelete').isDisabled());
   const d=await f.page.locator(tl+' [data-lc-drive="D"]').textContent(),c=await f.page.locator(tl+' [data-lc-drive="C"]').textContent();
   // Rule 300: the drive's permission check shows its live count on the card.
   assert.match(await f.page.locator(tl+' [data-lc-drive="C"] [data-lc-perm="running"]').textContent(),/^Checking: 1,234,567 of about 3,000,000 folders checked, 2,300 a second/);
@@ -7744,6 +7746,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.equal(await f.page.locator('#rpLiveSteps [data-lc-fix]').count(),1,'one fix button');
   assert.match(await f.page.locator(tl+' [data-lc-down]').textContent(),/^The old server's services are still stopped, since \d{1,2}:\d\d(?: [AP]M)?\. The cutover waits for you\.$/);await shot('waits');
   const fix=(await f.page.locator('#rpLiveSteps [data-lc-fix]').textContent()).trim();
+  assert.equal(await f.page.locator('#rpHeroState').textContent(),'Cutover stopped');assert.match(await f.page.locator('#rpHeroState').getAttribute('class'),/\bdanger\b/);
   assert.match(fix,/^(Continue the cutover…|Roll back the move…|Check again)$/,fix);
   assert.match(await f.page.locator(tl+' [data-lc-step="drives"]').getAttribute('class'),/lc-failed/);
   assert.match(await f.page.locator('#rpLiveSteps [data-lc-now]').textContent(),/files are still in use/);

@@ -928,3 +928,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [746](rules/741-750.md#rule-746) | No task moves under the pointer when a cutover starts |
 | [747](rules/741-750.md#rule-747) | A cancel that comes too late says what to do instead |
 | [748](rules/741-750.md#rule-748) | Words of a cutover that were not true |
+| [749](rules/741-750.md#rule-749) | "Cut over" is shown only when the whole cutover is done |
