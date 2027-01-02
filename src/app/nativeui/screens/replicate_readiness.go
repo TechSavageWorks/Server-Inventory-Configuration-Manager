@@ -193,6 +193,7 @@ func (r *Replicate) journalOn(b *ui.Button, agent, id, drive string, say func(st
 	r.askCfm("Turn on the change journal of "+d+"?", []string{
 		"Windows on the old server then lists which files change on " + d + ", in up to 64 MB of its space. Nothing restarts and no file changes. Backup and search programs use the same list.",
 		"The next copy of " + d + " compares every file once more, while the old server works. After that the copies and the cutover read only what changed.",
+		"The app also needs it to copy or name what changes in the last moments before the old server shuts down.",
 	}, "Turn it on", false, func() {
 		b.Disabled = true
 		say("Turning on the change journal of "+d+".", false)

@@ -790,9 +790,15 @@ func ParseFiles(p VSPair) []VSFailedFile {
 // ErrKind is driveFileErrorKind.
 type ErrKind struct {
 	InUse, Denied, Other, Total int
+	// Lost are those the connection to the old server broke off (rule 729).
+	Lost int
 }
 
-func (e ErrKind) AllInUse() bool    { return e.Total > 0 && e.InUse == e.Total }
+func (e ErrKind) AllInUse() bool { return e.Total > 0 && e.InUse == e.Total }
+
+// AllLost says that the connection went, so no service holds these files.
+func (e ErrKind) AllLost() bool { return e.Lost > 0 && e.Lost+e.InUse == e.Total }
+
 func (e ErrKind) AllDenied() bool   { return e.Total > 0 && e.Denied == e.Total }
 func (e ErrKind) HasNonInUse() bool { return e.Denied > 0 || e.Other > 0 }
 
@@ -806,6 +812,10 @@ func FileErrorKind(files []VSFailedFile) ErrKind {
 	k := ErrKind{Total: len(files)}
 	for _, f := range files {
 		c := strings.TrimSpace(f.Code)
+		switch c {
+		case "53", "59", "64", "67", "121", "1231", "1232", "1236":
+			k.Lost++
+		}
 		switch {
 		case c == "32" || c == "33" || (c == "" && inUseText.MatchString(f.Reason)):
 			k.InUse++

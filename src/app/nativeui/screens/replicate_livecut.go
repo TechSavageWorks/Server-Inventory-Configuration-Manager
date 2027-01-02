@@ -795,6 +795,20 @@ func (r *Replicate) lcTimeline(cv *LcView, o lcOpts) ui.Widget {
 		steps.Children = append(steps.Children, lcStepPill(i, st, next, lost != nil, now))
 	}
 	box.Children = append(box.Children, steps)
+	// A step that is over keeps its warnings in sight (rule 729).
+	for _, st := range cv.Steps {
+		w := st.Warnings
+		if w == nil || w.Count <= 0 || st.State == "running" || st.State == "needs-you" || rolled {
+			continue
+		}
+		first := ""
+		if len(w.Items) > 0 {
+			first = w.Items[0]
+		}
+		row := ui.HBox(6, r.lcWarnChip(st, o.Agent, cv.Job), grow(lcNote(lcShort(st)+": "+first)))
+		row.Align = ui.AlignStart
+		box.Children = append(box.Children, row)
+	}
 	if lost != nil {
 		box.Children = append(box.Children, r.lcAwayBox(o.Agent, cv.Job, lost))
 	} else if ready != "" && !o.Compact {
@@ -949,6 +963,30 @@ func (r *Replicate) lvCopying(agent, job string, j RpJob) bool {
 	return cv != nil && pl != nil && cv.Job == pl.Job && lcCopying(cv)
 }
 
+// lcWarnChip is .lc-warn-chip: how many warnings a step has; it opens them.
+func (r *Replicate) lcWarnChip(st LcStep, agent, job string) ui.Widget {
+	w := *st.Warnings
+	return newChipLink(rpPlural(int64(w.Count), "warning"), "warning", func() {
+		sub := rpPlural(int64(w.Count), "warning")
+		if w.Count > len(w.Items) {
+			sub += " · the first " + itoa(len(w.Items)) + " are listed; the job log has every one"
+		}
+		list := ui.VBox(5)
+		for _, t := range w.Items {
+			list.Children = append(list.Children, rdyText(t, ui.ToneText))
+		}
+		var foot []ui.Widget
+		if agent != "" {
+			foot = append(foot, ui.SecondaryButton("Show log", "", func() { r.openJobLog(agent, job, true) }))
+		}
+		d := ui.NewDrawer("Warnings: "+lcShort(st), list, foot...).Cross(false)
+		d.SetHead(nil, nil)
+		d.SetSub(sub)
+		d.Width = 520
+		d.Open(r.ctx)
+	})
+}
+
 // lcStageBox is lcStageBox: the running step's part.
 func (r *Replicate) lcStageBox(run LcStep, o lcOpts, job string) ui.Widget {
 	now := r.Now()
@@ -987,27 +1025,7 @@ func (r *Replicate) lcStageBox(run LcStep, o lcOpts, job string) ui.Widget {
 	head := ui.HBox(8, lcLine(lab, 14, ui.WeightBold, "#1b2942"), ui.Spacer())
 	head.Align = ui.AlignCenter
 	if w := run.Warnings; w != nil && w.Count > 0 {
-		ww := *w
-		chip := newChipLink(rpPlural(int64(w.Count), "warning"), "warning", func() {
-			sub := rpPlural(int64(ww.Count), "warning")
-			if ww.Count > len(ww.Items) {
-				sub += " · the first " + itoa(len(ww.Items)) + " are listed; the job log has every one"
-			}
-			list := ui.VBox(5)
-			for _, t := range ww.Items {
-				list.Children = append(list.Children, rdyText(t, ui.ToneText))
-			}
-			var foot []ui.Widget
-			if o.Agent != "" {
-				foot = append(foot, ui.SecondaryButton("Show log", "", func() { r.openJobLog(o.Agent, job, true) }))
-			}
-			d := ui.NewDrawer("Warnings: "+lcShort(run), list, foot...).Cross(false)
-			d.SetHead(nil, nil)
-			d.SetSub(sub)
-			d.Width = 520
-			d.Open(r.ctx)
-		})
-		head.Children = append(head.Children, chip)
+		head.Children = append(head.Children, r.lcWarnChip(run, o.Agent, job))
 	}
 	if o.Agent != "" && !o.Compact {
 		log := ui.NewLinkButton("Show log", func() { r.openJobLog(o.Agent, job, true) })

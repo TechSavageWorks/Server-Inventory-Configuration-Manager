@@ -394,6 +394,7 @@ type fileSection struct {
 	title   *ui.Label
 	filter  *ui.TextField
 	copyEx  *ui.LinkButton
+	note    *ui.Label
 	list    *ui.Box
 	more    *ui.Label
 	q       string
@@ -401,6 +402,11 @@ type fileSection struct {
 	shown   []string
 	itemKey string
 }
+
+const (
+	groupedNote = "Grouped by the service that usually holds these paths open."
+	lostNote    = "The connection to the old server was lost while these were copied. The next copy takes them again."
+)
 
 func (n *DriveInspector) newFileSection() *fileSection {
 	fs := &fileSection{n: n, open: map[string]bool{}}
@@ -412,9 +418,10 @@ func (n *DriveInspector) newFileSection() *fileSection {
 	})
 	fs.filter.Search, fs.filter.FixedW, fs.filter.Height = false, 158, 28
 	fs.copyEx = ui.NewLinkButton("Copy exclusion list", fs.copyExclusions)
-	note := least(ui.Text("Grouped by the service that usually holds these paths open.", 11.5, ui.WeightNormal, ui.ToneMuted), 11)
+	note := least(ui.Text(groupedNote, 11.5, ui.WeightNormal, ui.ToneMuted), 11)
 	note.Wrap = true
 	note.ColorFn = func(x *ui.Ctx) ui.Color { return x.Theme.Themed(inspInk, ui.TwinText) }
+	fs.note = note
 	tools := ui.HBox(8, grow(note), fs.copyEx)
 	tools.Align = ui.AlignCenter
 	fs.list = ui.VBox(0)
@@ -476,6 +483,17 @@ func (fs *fileSection) render() {
 		fs.filter.Label = "Filter files waiting for cutover"
 	}
 	shown, groups := GroupFiles(it.Files, fs.q)
+	fs.note.Text, fs.copyEx.Hidden = groupedNote, it.ErrKind.AllLost()
+	if it.ErrKind.AllLost() {
+		fs.note.Text = lostNote
+		if len(groups) > 0 {
+			one := FileGroup{Name: "Connection lost", Files: shown}
+			for _, g := range groups {
+				one.Size += g.Size
+			}
+			groups = []FileGroup{one}
+		}
+	}
 	fs.shown = fs.shown[:0]
 	for _, f := range shown {
 		fs.shown = append(fs.shown, f.Path)

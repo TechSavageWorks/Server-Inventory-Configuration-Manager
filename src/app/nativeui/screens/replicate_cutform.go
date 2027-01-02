@@ -111,11 +111,12 @@ func (r *Replicate) cutOpenText(agent, job string, j RpJob) (text string, resume
 	pl := r.net.livePlanFor(agent, j)
 	cv := r.rpLiveCutoverFor(agent, job)
 	mine := cv != nil && pl != nil && cv.Job == pl.Job
+	stopped := mine && cv.Error != "" && !cv.Running && !cv.Done && rpTime(cv.RolledBack) == "" // rolled back: the next one starts anew
 	resume = done && pl != nil && !(mine && (lcDone(cv) || cv.Running))
 	switch {
-	case mine && cv.Error != "" && !cv.Running && !cv.Done && done && rpTime(cv.StartedAgain) != "":
+	case stopped && done && rpTime(cv.StartedAgain) != "":
 		return cutLosing, resume
-	case mine && cv.Error != "" && !cv.Running && !cv.Done:
+	case stopped:
 		return "Continue the cutover…", resume
 	case resume:
 		return "Finish the cutover…", resume

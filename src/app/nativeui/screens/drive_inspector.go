@@ -606,7 +606,7 @@ const listServices = "List services to stop…"
 
 // gone says that the drive's old server went silent, now or in its last copy.
 func (it *DriveItem) gone() bool {
-	return it.Pair != nil && (rpTime(it.Pair.NoAnswer) != "" || strings.HasPrefix(it.Pair.Error, "The old server stopped answering"))
+	return it.ErrKind.AllLost() || it.Pair != nil && (rpTime(it.Pair.NoAnswer) != "" || strings.HasPrefix(it.Pair.Error, "The old server stopped answering"))
 }
 
 var postErr = regexp.MustCompile(`(?i)^Post\s+"https?:`)
