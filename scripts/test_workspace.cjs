@@ -3522,6 +3522,11 @@ for(const b of await f.page.locator(sel).all()){assert((await b.getAttribute('ti
   await f.page.locator('#cnTabs .cn-tab').first().click({button:'right'});await f.page.locator('#consoleDialog .tm-menu').waitFor();
   assert.equal(await f.page.locator('#consoleDialog .tm-menu [data-tm-action="Move right"]').isDisabled(),true,'one console has nowhere to move');
   await f.page.keyboard.press('Escape');assert.equal(await f.page.locator('.tm-menu').count(),0);assert(await f.page.locator('#consoleDialog').evaluate(d=>d.open),'Escape closes only the menu');
+  // Its VM is gone while the window is hidden: there is no console left to go back to (rule 723).
+  await f.page.locator('#cnHide').click();assert(await f.page.locator('#cnReopen').isVisible());
+  f.consoleStreams.at(-1).write('event: state\ndata: '+JSON.stringify({id:'cn1',status:'closed',message:'The VM was removed.'})+'\n\n');
+  await f.page.waitForFunction(()=>document.querySelector('#cnReopen').classList.contains('hidden'));
+  await f.page.evaluate(()=>document.querySelector('#cnReopen').click());
   await f.page.locator('#cnTabs .cn-tab button[aria-label^="Close"]').click();
   await f.page.waitForFunction(()=>!document.querySelector('#consoleDialog').open);assert.equal(f.consoleCalls.filter(c=>c.action==='close').length,1);
   assert(f.consoleCalls.every(c=>c.token==='workspace-test'));assert.deepEqual(f.dialogs,[]);assert.deepEqual(f.errors,[]);
@@ -7013,6 +7018,10 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(await f.page.locator('#migrateConfirmButton').isDisabled());await f.page.locator('#migrateConfirmInput').fill('APP01-TEST');
   await f.page.locator('#migrateConfirmButton').click();await f.page.waitForFunction(()=>document.querySelector('#fvRunning').classList.contains('hidden')&&!document.querySelector('#migrateDialog').open);
   assert((await f.page.locator('#fvStatus').textContent()).includes('catches up'));
+  // An error of a read goes when a read works again (rule 723).
+  await f.page.route('**/api/repl/failover*',r=>r.fulfill({status:502,json:{ok:false,error:'The host did not answer.'}}));await f.page.locator('#fvRefresh').click();
+  await f.page.waitForFunction(()=>/did not answer/.test(document.querySelector('#fvStatus').textContent));await f.page.unroute('**/api/repl/failover*');
+  await f.page.waitForFunction(()=>document.querySelector('#fvStatus').textContent==='',null,{timeout:10000});
   assert((await f.page.locator('#fvNext').textContent()).includes('Next: cut over'));await f.page.locator('[data-fv-next="replicate"]').click();await f.page.waitForFunction(()=>!document.querySelector('#tabReplication').classList.contains('hidden'));
   assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
@@ -8246,6 +8255,7 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(!await f.page.locator('#nwConfirm').isVisible(),'no name to type');assert((await f.page.locator('label:has(#nwConfirmTick)').textContent()).includes('I understand Start creates the migration '+name));
   await f.page.locator('#nwConfirmTick').check();assert(!await f.page.locator('#nwNext').isDisabled());await f.page.screenshot({path:out+'/new-migration-review-1440x1000.png'});await f.page.locator('#nwNext').click();
   await f.page.waitForFunction(()=>document.querySelector('#nwStepper .wz-stepper-item.current')&&document.querySelector('#nwStepper .wz-stepper-item.current').textContent==='6Status',null,{timeout:15000});
+  {const said=await f.page.locator('#nwStepper .wz-stepper-item.done').allTextContents();assert.match(said[0],/2 VMs/,'What keeps its words in Status: '+said.join(' | '));}
   const saved=f.vmwareCalls.filter(c=>c.action==='plan'&&c.method==='POST').pop();const net=saved.body.plan.networks.find(n=>n.source==='VM-Servers');assert.equal(net.targetName,'Isolated');assert.equal(net.targetVlan,'20');
   assert(saved.body.plan.vms.find(v=>v.id==='vm-sql01').manual,'a wave changed here is kept by later suggestions');
   const created=f.planCalls.find(c=>c.body.action==='create');assert.deepEqual(created.body.vmIds.sort(),['vm-app01','vm-sql01']);assert.equal(created.body.settings.copyRoot,'D:\\Hyper-V\\Disks');assert.equal(created.body.settings.syncMinutes,30);assert.equal(created.body.settings.disconnectSource,true);assert.equal(created.body.settings.ejectMedia,true,'the Eject tick reaches the plan');
@@ -16167,6 +16177,28 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   assert.deepEqual(sent.at(-1),{old:'WEB-OAK',new:'WEB-ASH',newChosen:true});
   await viaTask(f,'[data-as-open="task:servermove"]');
   await p.waitForFunction(()=>document.querySelector('#rlNewOther').checked&&document.querySelector('#rlNew').value==='WEB-ASH'&&document.querySelector('#rlOld').value==='WEB-OAK');
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
+ await check('New migration stops at an unread old server, a taken plan name and a file name of another format',async()=>{const f=await fixture(browser);try{
+  const p=f.page,next=async n=>{for(let i=0;i<n;i++){await p.locator('#nwNext').click();}},review=()=>p.locator('#nwStep').textContent();
+  const missing='No server named WEB-OKA was found from this computer.';
+  await p.route('**/api/servermove/discover',r=>{f.state.serverMove={status:'failed',old:'WEB-OKA',message:missing};return r.fulfill({status:202,json:{ok:true}});});
+  await goTool(f,'wizard');await p.locator('[data-nw-source="roles"]').click();await p.locator('#nwRoleOld').fill('WEB-OKA');await p.locator('#nwRoleDiscover').click();
+  await p.locator('#nwStep').getByText(missing).waitFor({timeout:10000});
+  await next(1);await p.locator('[data-nw-target="winserver"]').click();await next(1);await p.locator('[data-nw-method="servermove"]').click();await next(2);
+  assert.match(await review(),/WEB-OKA could not be read, so there is nothing to move yet/);
+  // Another name is not blamed for it, and the suggested plan name moves on when a plan has taken it.
+  await p.locator('[data-nw-step="0"]:visible').first().click();await p.locator('#nwRoleOld').fill('WEB-OAK');await next(4);
+  assert.doesNotMatch(await review(),/could not be read/);
+  const name=await p.locator('#nwName').inputValue();f.servers.summary.plans=(f.servers.summary.plans||[]).concat({id:'pl-taken',name,total:1,done:0});
+  await p.waitForFunction(n=>document.querySelector('#nwName').value===n+' (2)',name,{timeout:15000});assert.doesNotMatch(await review(),/already exists/);
+  // VMware gets a VMDK; a file named for another format is stopped before Start.
+  await goTool(f,'wizard');await p.locator('[data-nw-step="0"]:visible').first().click();await p.locator('[data-nw-source="images"]').click();await p.locator('#nwImgSource').fill('D:\\Exports\\oak.vhdx');await next(1);
+  await p.locator('[data-nw-target="vsphere"]').click();await p.locator('#nwImgTarget').fill('E:\\Converted\\OAK.vmdk');await next(1);
+  assert.equal(await p.locator('#nwImgFormat').inputValue(),'vmdk');await p.locator('#nwImgFormat').selectOption('vhd');await next(2);
+  assert.match(await review(),/named OAK\.vmdk, but the chosen format is VHD\. End the name in \.vhd in Where/);
+  await p.locator('[data-nw-step="2"]:visible').first().click();await p.locator('#nwImgFormat').selectOption('vmdk');await next(2);
+  assert.match(await review(),/Output format: VMDK/);
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('A disk image chosen in New migration is filled in when its row is opened in Jobs',async()=>{const f=await fixture(browser);try{
