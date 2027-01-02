@@ -793,6 +793,12 @@ func lcDriveRead(p vsPair, since, now time.Time) lcDrive {
 	d.Method, d.Reason, d.Verify = f.Method, f.Reason, f.Verify
 	d.FilesChecked, d.FilesTotal, d.FilesChanged, d.FilesCopied = f.FilesChecked, f.FilesTotal, f.FilesChanged, f.FilesCopied
 	d.BytesDone, d.BytesTotal, d.Verified = f.BytesDone, f.BytesTotal, f.Verified
+	if d.BytesTotal > 0 && d.BytesDone > d.BytesTotal {
+		// Files that grew, or were sent again after a cut, pass the sum made
+		// when the changes were read: an amount over its total says nothing
+		// (rule 730). The files still tell how far it is.
+		d.BytesTotal = 0
+	}
 	d.StartedAt, d.FinishedAt = f.StartedAt, f.FinishedAt
 	d.State = f.Phase
 	if d.State == "" {

@@ -467,3 +467,23 @@ func TestTheLogSaysWhereACutoversTimeGoes(t *testing.T) {
 		t.Errorf("got %q", lines)
 	}
 }
+
+// Rule 730: files that grew during the last copy pass the amount read at its
+// start; the card then shows what was copied without a total under it, and
+// the step goes by the files.
+func TestAnAmountOverItsTotalIsNotShown(t *testing.T) {
+	now := time.Date(2026, 5, 4, 10, 0, 0, 0, time.UTC)
+	f := &vsFinalRun{Method: "journal", Phase: "copying", BytesDone: 315 << 20, BytesTotal: 214 << 20, FilesChanged: 40, FilesCopied: 30, StartedAt: now.Add(-time.Minute)}
+	p := vsPair{Letter: "D", Dest: `E:\D`, State: "running", FinalRun: f}
+	d := lcDriveOf(p, now.Add(-time.Hour), now)
+	if d.BytesTotal != 0 || d.BytesDone != 315<<20 {
+		t.Fatalf("amounts: %d of %d", d.BytesDone, d.BytesTotal)
+	}
+	if st, ok := lcDrivesStage([]lcDrive{d}); !ok || st.Unit != "files" || st.Done != 30 || st.Total != 40 {
+		t.Fatalf("step: %+v", st)
+	}
+	f.BytesTotal = 400 << 20
+	if d = lcDriveOf(p, now.Add(-time.Hour), now); d.BytesTotal != 400<<20 {
+		t.Fatal("a right total was dropped")
+	}
+}
