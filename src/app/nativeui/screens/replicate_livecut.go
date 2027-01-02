@@ -96,6 +96,8 @@ type LcDrive struct {
 	Again            string `json:"again"`
 	Permissions      string `json:"permissions"`
 	PermissionsState string `json:"permissionsState"`
+	// NoAnswer is since when the old server is silent (rule 709).
+	NoAnswer string `json:"noAnswer"`
 }
 
 // LcCheck is lcCheck.
@@ -318,6 +320,11 @@ func lcProgress(cv *LcView) lcProg {
 			}
 			if known {
 				eta = float64(runEta + waitEta)
+			}
+			for _, d := range run.Drives {
+				if rpTime(d.NoAnswer) != "" {
+					eta = -1 // nothing is estimated while the old server is silent
+				}
 			}
 		}
 	}
@@ -587,6 +594,20 @@ func lcBar(pct int, tone string) ui.Widget {
 
 // lcDone is lcDone: a cutover that finished here and was not rolled back.
 func lcDone(cv *LcView) bool { return cv != nil && cv.Done && rpTime(cv.RolledBack) == "" }
+
+// lcCopying is a cutover whose last copy isn't done: nothing to finish yet
+// (rule 709).
+func lcCopying(cv *LcView) bool {
+	if cv == nil || lcDone(cv) {
+		return false
+	}
+	for _, s := range cv.Steps {
+		if s.ID == "drives" && s.State != "done" && s.State != "skipped" {
+			return true
+		}
+	}
+	return false
+}
 
 // lcProof is the final copy's checks of a finished cutover.
 func lcProof(cv *LcView) []LcCheck {
@@ -899,6 +920,12 @@ func (r *Replicate) lvRunning(agent, job string, j RpJob) bool {
 	return cv != nil && pl != nil && cv.Job == pl.Job && cv.Running
 }
 
+// lvCopying is lcCopying for the cutover the job's details show.
+func (r *Replicate) lvCopying(agent, job string, j RpJob) bool {
+	cv, pl := r.rpLiveCutoverFor(agent, job), r.net.livePlanFor(agent, j)
+	return cv != nil && pl != nil && cv.Job == pl.Job && lcCopying(cv)
+}
+
 // lcStageBox is lcStageBox: the running step's part.
 func (r *Replicate) lcStageBox(run LcStep, o lcOpts, job string) ui.Widget {
 	now := r.Now()
@@ -1085,6 +1112,9 @@ func lcDriveCard(d LcDrive, now time.Time) ui.Widget {
 		if v != "" {
 			kv = append(kv, [2]string{k, v})
 		}
+	}
+	if at, err := time.Parse(time.RFC3339Nano, rpTime(d.NoAnswer)); err == nil {
+		add("Old server", "Not answering since "+clockOf(at.In(now.Location()), false))
 	}
 	switch {
 	case d.FilesTotal > 0:

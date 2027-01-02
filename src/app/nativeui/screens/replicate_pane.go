@@ -602,7 +602,7 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 			r.openFailover()
 		}})
 	}
-	if cut {
+	if cut && !r.lvCopying(agentID, jobID, j) {
 		fin := "Finish the move…"
 		if st.MoveFinish != nil && st.MoveFinish.Result == "pass" {
 			fin = "Move finished"

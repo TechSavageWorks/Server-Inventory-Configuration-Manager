@@ -30,6 +30,7 @@ type rpDrives struct {
 	failedFiles             int64
 	firstError              string
 	comparing               *VSPair
+	silent                  *VSPair // its old server does not answer (rule 708)
 
 	// at is when this was worked out; dest names the job's target.
 	at   time.Time
@@ -110,6 +111,9 @@ func rpPlanDrives(pl *VSPlan, state string, now time.Time) *rpDrives {
 			out.copied += expected
 		default:
 			out.copied += there
+		}
+		if live && rpTime(p.NoAnswer) != "" {
+			out.silent = &out.pairs[i]
 		}
 		if live {
 			out.running++
@@ -471,6 +475,12 @@ func filesProgress(j RpJob) (p rpProgress, ok bool) {
 		}
 	case comparison != "":
 		p.Line = d.comparing.Letter + ": " + comparison + ". " + b(d.comparing.DestUsed) + " already staged. The comparison skips matching files."
+	case run && d.silent != nil:
+		src := ""
+		if d.plan != nil {
+			src = d.plan.Source
+		}
+		p.Line = silentText(*d.silent, src, d.at)
 	case run && d.seeded:
 		p.Line = "Checking changes: " + b(d.copied) + " verified"
 		if speed != "" {
@@ -498,6 +508,8 @@ func filesProgress(j RpJob) (p rpProgress, ok bool) {
 		p.Word = "Drive copy failed"
 	case bad:
 		p.Word = rpPlural(d.failedFiles, "file") + " in use"
+	case run && d.silent != nil:
+		p.Word = "No answer"
 	case snap:
 		p.Word = "Copying open files"
 	case comparison != "":

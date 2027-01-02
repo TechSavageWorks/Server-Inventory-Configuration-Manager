@@ -82,8 +82,10 @@ type DriveItem struct {
 	TechError                      string
 	// Half is halfText: the drive's last copy is not finished.
 	Half string
-	Live *DriveLive
-	Disk *DiskStatus
+	// Silent is silentText while the old server does not answer.
+	Silent string
+	Live   *DriveLive
+	Disk   *DiskStatus
 
 	// A drive copied as files (drivePairMetrics).
 	Pair    *VSPair

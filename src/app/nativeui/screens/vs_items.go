@@ -113,6 +113,8 @@ type VSPair struct {
 	Compare       *VSCompare     `json:"compare"`
 	WatchStatus   *VSWatch       `json:"watchStatus"`
 	Half          *VSHalf        `json:"half"`
+	// NoAnswer is since when the old server is silent while this drive copies (rule 708).
+	NoAnswer string `json:"noAnswer"`
 }
 
 // VSCompare is vsSeedCompare: a restored copy compared with the old drive.
@@ -126,6 +128,16 @@ type VSCompare struct {
 	SendBytes int64  `json:"sendBytes"`
 	Running   bool   `json:"running"`
 	Error     string `json:"error"`
+}
+
+// silentText is vsSilentText: the old server has been silent while this
+// drive copies (rule 708).
+func silentText(p VSPair, source string, now time.Time) string {
+	srv := "The old server"
+	if source != "" {
+		srv += " " + source
+	}
+	return srv + " has not answered since " + FmtWhen(p.NoAnswer, now, false) + ". The copy of " + p.Letter + ": goes on by itself once it answers. Check that the server is on and its network works."
 }
 
 // copiedBefore is vsCopiedBefore.
@@ -416,7 +428,15 @@ func stateText(p VSPair, pl *VSPlan, dest string, now time.Time) vsText {
 		return vsText{text: "Waiting for the source job"}
 	}
 	b := func(v int64) string { return BytesShort(float64(v)) }
-	if pairIsLive(p, pl, now) {
+	live := pairIsLive(p, pl, now)
+	if live && rpTime(p.NoAnswer) != "" {
+		src := ""
+		if pl != nil {
+			src = pl.Source
+		}
+		return vsText{cls: "run", text: "No answer from the old server", title: silentText(p, src, now)}
+	}
+	if live {
 		expected, destUsed := expectedBytes(p), p.DestUsed
 		there := destUsed
 		if expected > 0 && destUsed > expected {
@@ -922,6 +942,8 @@ func PairItem(p VSPair, agentErr string, pl *VSPlan, dest string, now time.Time)
 	case live:
 		tone = "active"
 		switch {
+		case rpTime(p.NoAnswer) != "":
+			tone, badge = "warning", "No answer"
 		case isSnap:
 			badge = "Shadow copy"
 			if sn.waiting {
@@ -1000,6 +1022,9 @@ func PairItem(p VSPair, agentErr string, pl *VSPlan, dest string, now time.Time)
 	ex := ExcludedOf(p)
 	b := func(v int64) string { return BytesShort(float64(v)) }
 	it := DriveItem{Key: "file:" + p.Letter, Kind: "file", Pct: pct, Tone: tone, Badge: badge, Waiting: waiting, Pair: &p, Plan: pl, Files: files, ErrKind: ek, Snap: sn, Dest: dest, NoPct: noPct}
+	if live && rpTime(p.NoAnswer) != "" {
+		it.Silent = silentText(p, "", now)
+	}
 	switch {
 	case copying:
 		it.Amount = s.amount
@@ -1233,6 +1258,9 @@ func PairDiag(it DriveItem, srv string) (tone, title, text string) {
 			return a
 		}
 		return b
+	}
+	if it.Silent != "" {
+		return "warning", "Waiting for " + srv, capFirst(strings.Replace(it.Silent, "The old server", srv, 1))
 	}
 	if it.Tone == "danger" {
 		if n > 0 {
