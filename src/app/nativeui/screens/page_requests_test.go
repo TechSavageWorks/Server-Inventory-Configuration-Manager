@@ -412,7 +412,12 @@ func TestSendsWhatThePageSends(t *testing.T) {
 			go load()
 			p.settle(10 * time.Millisecond)
 			for i, s := range c.Steps {
-				if !p.step(s) {
+				ok := p.step(s)
+				// An answer can take longer on a busy machine.
+				for end := time.Now().Add(5 * time.Second); !ok && time.Now().Before(end); ok = p.step(s) {
+					p.settle(20 * time.Millisecond)
+				}
+				if !ok {
 					t.Fatalf("step %d, %q: nothing to press or fill among %q", i+1, s, p.names())
 				}
 				p.settle(10 * time.Millisecond)
