@@ -78,7 +78,10 @@ type lcWindowsOps struct {
 	drives     func([]lcDrive)
 	// cutAt is the old server's job cutover time as last read (its
 	// services stopped); checkpoint is the drives step's parts (rule 296).
-	cutAt      time.Time
+	cutAt time.Time
+	// lastRound is when the old server took the last round of its disks, when
+	// an earlier run of this cutover had it made.
+	lastRound  time.Time
 	checkpoint lcCheckpoint
 	// marks is what the drives step decided for each drive, shown with
 	// the drives' progress.
@@ -160,9 +163,12 @@ func (o *lcWindowsOps) JobCutDone() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	o.cutAt = time.Time{}
+	o.cutAt, o.lastRound = time.Time{}, time.Time{}
 	if j.Status.State == replStateCutDone {
 		o.cutAt = j.Status.CutoverAt
+		if len(j.Spec.Disks) > 0 {
+			o.lastRound = j.Status.RecoveryPoint
+		}
 	}
 	return j.Status.State == replStateCutDone, nil
 }
@@ -203,6 +209,32 @@ func (o *lcWindowsOps) checkNICBinding() error {
 		return errors.New("the adapter plan changed. Review this job before cutover")
 	}
 	return nil
+}
+
+// SendsAgain says whether the old server sends its disks once more before the
+// cutover goes on: its last round is from an earlier run (rule 728). Never
+// once it was asked to shut down or this computer's copy was prepared: that
+// wrote into the copy.
+func (o *lcWindowsOps) SendsAgain() bool {
+	r := &o.a.livecut
+	return o.plan != nil && o.plan.Shutdown && !vsFilesSystem(o.plan) && !r.ShutdownAccepted() && !r.ShutdownTried() && !o.Prepared() &&
+		lcLastRoundOld(o.lastRound, time.Now())
+}
+
+func (o *lcWindowsOps) SendAgain() error {
+	o.stageName(lcCutoverStageName(o.plan), "Sending what changed on the old server since this cutover was stopped.")
+	o.a.jobLog(o.job, "The old server's disks are sent once more: its last round is from %s.", uiClock(o.lastRound))
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	err := o.client.Action(ctx, o.job, replActLastRound)
+	cancel()
+	if err != nil && strings.Contains(err.Error(), "unknown action") {
+		o.warn("What was saved on the old server's copied disks after " + uiClock(o.lastRound) + " is not on this computer: its agent is too old to send them again. Roll back and cut over again if it is needed; update the agent first.")
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return o.waitCut(false, false)
 }
 
 func (o *lcWindowsOps) Cutover() (err error) {
@@ -336,6 +368,11 @@ func (o *lcWindowsOps) Cutover() (err error) {
 	if err != nil {
 		return err
 	}
+	return o.waitCut(startedHere, len(j.Spec.StopServices) > 0)
+}
+
+// waitCut waits until the old server's last round is sent and checked.
+func (o *lcWindowsOps) waitCut(startedHere, stops bool) error {
 	settle := time.Now().Add(lcCutoverSettle)
 	deadline := time.Now().Add(lcCutoverWait)
 	var lostSince time.Time
@@ -371,7 +408,7 @@ func (o *lcWindowsOps) Cutover() (err error) {
 		switch j.Status.State {
 		case replStateCutDone:
 			o.cutAt = j.Status.CutoverAt
-			if startedHere && len(j.Spec.StopServices) > 0 {
+			if startedHere && stops {
 				o.sourceCutover = j.Status.CutoverAt
 			}
 			return nil

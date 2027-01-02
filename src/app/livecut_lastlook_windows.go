@@ -39,6 +39,13 @@ func (o *lcWindowsOps) lastLook() ([]lcLook, error) {
 	}
 	o.stageName("last-look", "")
 	started := time.Now()
+	again, err := o.copyUnjournaled(plan)
+	if err != nil {
+		return nil, lcGatePause("last-look", "The last changes of the old server could not all be copied", err)
+	}
+	if len(again) > 0 {
+		plan = o.a.vsPlanCopy()
+	}
 	o.a.volsync.mu.Lock()
 	password := o.a.volsync.password
 	o.a.volsync.mu.Unlock()
@@ -83,20 +90,25 @@ func (o *lcWindowsOps) lastLook() ([]lcLook, error) {
 			}(i)
 		}
 		wg.Wait()
-		again := false
+		more := false
 		for _, c := range changed {
-			again = again || c
+			more = more || c
 		}
-		if !again {
+		if !more {
 			break
 		}
 	}
 	var broken error
 	for _, k := range looks {
 		L := strings.ToUpper(k.Pair.Letter) + ":"
+		if at, ok := again[L]; ok && k.Why != "" {
+			o.permsAgain(k.Pair, k.Source)
+			o.a.vsLog("Data drives: %s was compared once more before the shutdown, from %s on, because %s. Changes after that can't be seen.", L, uiClock(at), k.Why)
+			continue
+		}
 		if k.Why != "" {
 			o.a.vsLog("Data drives: %s what changed since its last copy could not be read before the shutdown: %s.", L, k.Why)
-			o.warn(L + " what changed on the old server since its last copy could not be read: " + k.Why + ". Changes of its last moments can be missing.")
+			o.warn(L + " what changed on the old server since its last copy could not be read: " + k.Why + ". Changes after " + uiClock(k.Pair.FinalAt) + " can be missing.")
 			continue
 		}
 		o.a.vsLog("Data drives: %s looked once more before the shutdown: %s copied, %s put right.", L, vmPlural(int(k.Files), "file", "files"), vmPlural(k.Fixed, "permission", "permissions"))
@@ -313,4 +325,61 @@ func lcLookLateOnce(ctx context.Context, reader vsFinalJournalReader, k lcLook) 
 	}
 	_, _, names := lcLookSet(reply.Changes, k.Pair.System)
 	return names
+}
+
+// copyUnjournaled copies the drives once more whose journal can't name what
+// changed since their last copy, when that takes short (rule 729). It returns
+// when each began, by drive.
+func (o *lcWindowsOps) copyUnjournaled(plan *vsPlan) (map[string]time.Time, error) {
+	links := o.a.vsRobocopyLinks()
+	var letters []string
+	for _, p := range plan.Pairs {
+		if p.Dest == "" || !lcLookAgain(p) {
+			continue
+		}
+		dest, err := vsFileIdentity(p.Dest)
+		if err != nil {
+			continue
+		}
+		if _, why := lcLookSince(p, vsJournalScope(plan, `\\`+plan.Source+`\`+p.Letter+`$\`, p, dest, links)); why != "" {
+			letters = append(letters, p.Letter)
+		}
+	}
+	if len(letters) == 0 {
+		return nil, nil
+	}
+	o.stageName("last-look", "Comparing "+lcLookDrives(letters)+" once more: without a change journal, what changed since its last copy isn't known.")
+	started := time.Now()
+	if err := o.copyFinalDrives(letters); err != nil {
+		return nil, err
+	}
+	out := map[string]time.Time{}
+	after := o.a.vsPlanCopy()
+	for _, l := range letters {
+		p, ok := vsPairOf(after, l)
+		if !ok || !p.FinalOK || p.FinalAt.Before(started) {
+			return nil, fmt.Errorf("%s: could not be compared once more before the shutdown: %s", strings.ToUpper(l), vmNonEmpty(p.Error, "its copy did not finish"))
+		}
+		out[strings.ToUpper(l)+":"] = started
+	}
+	return out, nil
+}
+
+// permsAgain puts permissions right that changed alone since: a comparison of
+// the files doesn't see those.
+func (o *lcWindowsOps) permsAgain(p vsPair, source string) {
+	err := vsSecuritySession(func() error {
+		_, left, err := o.a.secSweep(context.Background(), p, source)
+		if err == nil && len(left) > 0 {
+			var names []string
+			for _, pr := range left {
+				names = append(names, pr.Rel)
+			}
+			o.warn("Permissions that changed on the old server after its last copy could not all be set here: " + lcLookNames(p.Letter, names) + ".")
+		}
+		return err
+	})
+	if err != nil {
+		o.warn(strings.ToUpper(p.Letter) + ": its permissions could not be compared once more before the shutdown: " + err.Error())
+	}
 }

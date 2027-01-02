@@ -7840,6 +7840,13 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('#rpLiveSteps [data-lc-warn]').click();await f.page.waitForFunction(()=>document.querySelector('#lcWarnDrawer').open);
   if(process.env.SIMM_CUTOVER_SHOTS){await f.page.waitForTimeout(500);await f.page.screenshot({path:process.env.SIMM_CUTOVER_SHOTS+'/stage-warnings-dark.png'});}
   await f.page.locator('#lcWarnDone').click();
+  // A step that is over keeps its warnings in sight (rule 729).
+  const late=viewFor(fx.findIndex(x=>x[2].name==='restart'));late.steps[2].warnings={count:1,items:['Changed on the old server while it shut down, so not copied: D:\\late.txt. The old server still has it.']};f.volsync.cutover=late;
+  await f.page.waitForSelector('#rpLiveSteps [data-lc-warn="shutdown"]',{timeout:15000});
+  assert.match(await f.page.locator('#rpLiveSteps .lc-left').textContent(),/^1 warning .*not copied: D:\\late\.txt/);
+  await f.page.locator('#rpLiveSteps [data-lc-warn="shutdown"]').click();await f.page.waitForFunction(()=>document.querySelector('#lcWarnDrawer').open);
+  if(process.env.SIMM_CUTOVER_SHOTS){await f.page.screenshot({path:process.env.SIMM_CUTOVER_SHOTS+'/left.png'});}
+  await f.page.locator('#lcWarnDone').click();
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Replicate servers: a live cutover that needs you lists what it found on the paused step, with Retry this part, Stop the service and retry, Continue anyway only for small differences (asked first) and Roll back (rule 299)',async()=>{const f=await fixture(browser);try{
@@ -13855,6 +13862,9 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   assert.match(await f.page.locator('#rpPane [data-drive-key="file:D"] .rp-card-amount').getAttribute('title'),/a\.bin, b\.bin, c\.bin/);
   await f.page.locator('#rpPane #rpCardsGrid [data-drive-key="file:D"]').click();await f.page.waitForSelector('#rpDriveDrawer[open]');
   assert.match(await f.page.locator('#rpDriveDrawer').innerText(),/not copied[\s\S]*took 3 files off the new server: a\.bin, b\.bin, c\.bin/i);
+  // The connection went: no service holds these files, so none is offered to stop (rule 729).
+  assert.match(await f.page.locator('#rpDriveFilesSec').innerText(),/connection to the old server was lost[\s\S]*next copy takes them again[\s\S]*Connection lost/i);
+  assert(!await f.page.locator('#rpDrivePrimary').isVisible());assert(!await f.page.locator('#rpDriveCopyExcl').isVisible());assert.equal(await f.page.locator('#rpDriveRetry').textContent(),'Copy again');
   // Rule 704: a failed pass is not the last copy.
   const lastCopy=(await f.page.locator('#rpDriveDrawer').innerText()).match(/Last copy ([^\n·]*)/);assert(lastCopy,'no last copy');assert(new RegExp('\\b0?('+good.getHours()+'|'+((good.getHours()%12)||12)+'):'+String(good.getMinutes()).padStart(2,'0')).test(lastCopy[1]),lastCopy[1]+' '+good);
   await f.page.locator('#rpDriveClose').click();

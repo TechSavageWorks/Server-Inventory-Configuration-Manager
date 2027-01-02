@@ -281,7 +281,15 @@ func (j *replJob) restoreNames() []string {
 				out = append(out, n)
 			}
 		}
-		return append(out, j.recovery.Names...)
+		// A repeated last round can have stopped one a second time.
+		seen := map[string]bool{}
+		for _, n := range j.recovery.Names {
+			if k := strings.ToLower(n); !seen[k] {
+				seen[k] = true
+				out = append(out, n)
+			}
+		}
+		return out
 	}
 	return append([]string(nil), j.spec.StopServices...)
 }

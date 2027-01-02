@@ -293,9 +293,18 @@ func (a *replAgent) cutSvcBeforeStop(job *replJob, source replServiceSource, row
 		reset = true
 		log("Set " + c.Name + " back to " + c.Usual + " (someone had changed it to " + c.StartType + "), so it starts on the moved server and after a rollback.")
 	}
+	// Those this cutover stopped itself, when its last round is repeated.
+	already := map[string]bool{}
+	a.mu.Lock()
+	if job.recovery != nil {
+		for _, n := range job.recovery.Names {
+			already[strings.ToLower(n)] = true
+		}
+	}
+	a.mu.Unlock()
 	var stopped []string
 	for _, c := range changes {
-		if c.State == "Stopped" {
+		if c.State == "Stopped" && !already[strings.ToLower(c.Name)] {
 			stopped = append(stopped, c.Name)
 		}
 	}
