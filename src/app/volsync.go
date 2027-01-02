@@ -112,6 +112,9 @@ type vsPair struct {
 	// copied again as soon as it answers (a re-pair), not on the schedule.
 	SnapMissed   bool `json:"snapMissed,omitempty"`
 	SnapMissDown bool `json:"snapMissDown,omitempty"`
+	// SnapMissAgent is the agent's version when that pass began: another one
+	// since means an update ended the reading (rule 733).
+	SnapMissAgent string `json:"snapMissAgent,omitempty"`
 	// SnapNow is the shadow copy of in-use files running now: which file
 	// of how many, and the bytes written since it began.
 	SnapNow *vsSnapNow `json:"snapNow,omitempty"`
@@ -1263,7 +1266,7 @@ func vsResetPairProgress(q *vsPair, dest string) {
 	q.Files, q.Copied, q.Bytes = 0, 0, 0
 	q.SourceBytes, q.SyncedFiles, q.SyncedBytes, q.SkippedFiles, q.SkippedBytes, q.SnapBytes = 0, 0, 0, 0, 0, 0
 	q.Failed, q.FailedFiles, q.FailedDetails, q.SnapError = 0, nil, nil, ""
-	q.SnapMissed, q.SnapMissDown, q.SnapFiles, q.SnapNow = false, false, nil, nil
+	q.SnapMissed, q.SnapMissDown, q.SnapMissAgent, q.SnapFiles, q.SnapNow = false, false, "", nil, nil
 	q.Restored, q.Compare = false, nil
 	q.LastDurationSeconds = 0
 }
@@ -1410,6 +1413,12 @@ func vsSnapRetryDue(p vsPair, answers bool, now time.Time) bool {
 		return false
 	}
 	return p.SnapMissDown || now.Sub(p.LastPass) >= vsSnapRetryEvery
+}
+
+// vsSnapMissUpdated says whether the agent was updated since the pass that left
+// files in use out began, so the same pass works now.
+func vsSnapMissUpdated(p vsPair, version string) bool {
+	return p.SnapMissed && p.SnapMissAgent != "" && version != "" && version != p.SnapMissAgent
 }
 
 const vsSnapRetryEvery = 10 * time.Minute

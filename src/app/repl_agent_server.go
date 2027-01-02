@@ -472,6 +472,9 @@ func (s *replAgentServer) ServeHTTP(w http.ResponseWriter, request *http.Request
 		vmReceiverJSON(w, answer)
 	case "jobs":
 		vmReceiverJSON(w, map[string]interface{}{"jobs": s.agent.JobsFor(caller), "alerts": s.agent.Alerts(), "time": s.agent.now().UTC()})
+		s.agent.mu.Lock()
+		s.agent.jobsRead = time.Now()
+		s.agent.mu.Unlock()
 	case "job":
 		var spec replJobSpec
 		if !decode(&spec) {

@@ -273,6 +273,9 @@ type replSeenJob struct {
 	Name        string            `json:"name"`
 	Identities  map[string]string `json:"identities"` // source disk ID to identity
 	CutoverAt   time.Time         `json:"cutoverAt,omitempty"`
+	// Late is what the old server said was changed after its last round
+	// (rule 734). The new server's copy of the job doesn't know it.
+	Late *replLate `json:"late,omitempty"`
 }
 
 // replSeenPath keeps replSeenJob records beside agents.json; no key or code.
@@ -327,6 +330,9 @@ func replNoteSeenHost(seen map[string]*replSeenJob, agent, host string, jobs []r
 		if record.CutoverAt.IsZero() && !job.Status.CutoverAt.IsZero() {
 			record.Boundary = rvVerifiedBoundary(job, host, true)
 			record.CutoverAt, changed = job.Status.CutoverAt, true
+		}
+		if l, old := job.Status.Late, record.Late; l != nil && job.Status.State == replStateCutDone && (old == nil || !old.Since.Equal(l.Since) || old.Count != l.Count || old.Why != l.Why) {
+			record.Late, changed = l, true
 		}
 	}
 	return changed

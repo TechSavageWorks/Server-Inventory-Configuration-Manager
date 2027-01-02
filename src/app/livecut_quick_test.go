@@ -225,7 +225,7 @@ func TestTheShutdownNoticeSaysTheRealDelay(t *testing.T) {
 	if got := replShutdownNotice(false, a.askedShutdownDelay); strings.Contains(got, "delay") || !strings.HasPrefix(got, "Shutdown requested") {
 		t.Fatal(got)
 	}
-	if got := replShutdownNotice(false, a.shutdownDelay); !strings.HasPrefix(got, fmt.Sprintf("Shutdown requested with a %d-second delay. ", 30)) {
+	if got := replShutdownNotice(false, a.shutdownDelay); !strings.HasPrefix(got, fmt.Sprintf("Shutdown requested, within %d seconds. ", 30)) {
 		t.Fatal(got)
 	}
 }
