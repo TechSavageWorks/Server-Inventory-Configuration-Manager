@@ -429,6 +429,11 @@ func (u *UI) paintLayer(x *Ctx, c Canvas, layer Widget) {
 		return
 	}
 	clip := Rect{0, 0, u.size.W, u.size.H}
+	if len(keyParts(u.focus)) > 0 {
+		// One that scrolls its own parts (the Tasks column) cuts off the
+		// ring of a part that is scrolled out of it.
+		clip = clip.Intersect(ringClip(u.focus.Base().Bounds, m.r.Inset(Uniform(2)), 5))
+	}
 	for w := Parent(layer, u.focus); w != nil; w = Parent(layer, w) {
 		switch v := w.(type) {
 		case scroller, *HScroll:
