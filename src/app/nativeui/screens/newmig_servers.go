@@ -1742,6 +1742,7 @@ func (m *NewMigration) renderSrvHow() {
 		w.services.SetValue(s.serviceMap[s.svcCur])
 	}
 	noStops := nwCheck("No services need to stop on this source", false, nil)
+	noStops.Tooltip = noStopsNote
 	syncNone := func() {
 		id := s.svcCur
 		noStops.Disabled = id == "" || len(svcNames(w.services.Value)) > 0

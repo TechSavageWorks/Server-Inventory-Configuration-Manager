@@ -435,7 +435,7 @@ func (e *rpEditor) build(a RpAgentRow) {
 		over(8, endRow(grow(formField("Keep free on a Windows server's volumes (% of each, 0 and 0 for no check)", e.spacePct)), grow(formField("and at least (GB)", e.spaceGB)))),
 		over(8.4, formHelp("A round waits, instead of taking its shadow copies, while a volume it reads has less free space than this, and checks again every 5 minutes. Waiting is not a failure.")),
 		over(8.4, subhead("Cutover")),
-		over(8, ui.VBox(4, svcLabel, svcRow)), e.noStops, over(8, e.shutdown), over(8, e.lockShares), e.cutHint,
+		over(8, ui.VBox(4, svcLabel, svcRow)), e.noStops, over(4, formHelp(noStopsNote)), over(8, e.shutdown), over(8, e.lockShares), e.cutHint,
 		over(8, e.rescanFirst), over(8, e.growJournal), over(8, e.fullRead), over(8, e.liveCp), coRow)
 
 	title := "New replication job on " + host

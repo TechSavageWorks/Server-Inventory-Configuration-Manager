@@ -678,8 +678,14 @@ func (w *lmWin) draw() {
 	w.startWarnBox.Hidden = w.st == nil || moved || w.left || settled
 	w.startWarn.Text = "If the replacement was turned off without step 1, it starts as the moved server again, with the same name and address as the original. "
 	var lpl *VSPlan
+	onHost := false // the replacement is a new VM there, without a Windows of its own (rule 748)
 	if _, j, ok := w.r.job(w.agent, w.job); ok {
 		lpl = w.r.net.livePlanFor(w.agent, j)
+		if t := rpTargetForJob(w.r.state, j); t != nil {
+			onHost = lpl == nil && t.Live.Info != nil && t.Live.Info.IsHyperV
+		} else {
+			onHost = lpl == nil && w.r.localInfo().HyperV
+		}
 	}
 	if lpl != nil && lpl.SystemMethod == "files" {
 		w.startWarn.Text += "Keep it off. To get its own Windows back, turn the original server off first, start the replacement and use step 1."
@@ -688,6 +694,9 @@ func (w *lmWin) draw() {
 	}
 	if never {
 		w.startWarn.Text = "The replacement has not restarted since the cutover. Do not restart it before the roll back is finished: it could start as the moved server, with the same name and address as the original."
+	}
+	if onHost {
+		w.startWarn.Text = "Keep the new VM turned off: it starts as the moved server, with the same name and address as the original."
 	}
 	needTick := old && cut && !(st.Version != "" && lmNewAgent(st.Version))
 	w.oldBox.Base().Hidden = !needTick

@@ -254,6 +254,9 @@ func TestRollbackQuestionClosesWithItsStep(t *testing.T) {
 		t.Fatalf("hidden %v, %d windows, want %d", w.power.Hidden, len(u.Overlays()), n)
 	}
 	w.st.NeverStarted = true
+	// Not on a Hyper-V host, where the replacement is a new VM (rule 748).
+	_, j, _ := w.r.job(w.agent, w.job)
+	rpTargetForJob(w.r.state, j).Live.Info = &RpTargetInfo{}
 	w.draw()
 	if !strings.HasPrefix(w.startWarn.Text, "The replacement has not restarted since the cutover. Do not restart it") {
 		t.Error(w.startWarn.Text)

@@ -516,6 +516,12 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 	}
 	asked := rpCutAsked(j)
 	r.cutSaidSync(agentID, jobID, done && !resume, busy || asked || lvRunning)
+	if c := r.cancelLate; c != nil && c.agent == agentID && c.job == jobID && !done && !busy && !asked && !lvRunning {
+		if r.note == c.text {
+			r.note = ""
+		}
+		r.cancelLate = nil
+	}
 	r.soonSync(j.Status.State)
 	calledOff := r.cutOff(agentID, jobID)
 	if calledOff && r.note == rmFailing {
@@ -555,6 +561,26 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 	// and no live cutover of this job runs.
 	if done && !resume && !lvRunning {
 		add(&ui.Task{Text: "Post-cutover checklist…", Icon: "check", Disabled: off, Tooltip: "Check the replacement before retiring the old server", OnClick: func() { r.openPostChecklist(agentID, jobID) }})
+	}
+	// Near the top, where no other task takes its place when the cutover
+	// starts (rule 746).
+	if note := rpCutMissed(j, r.Now()); rpCutAt(j) != "" || busy || asked || note != "" && !done {
+		text, tip := "Cancel scheduled cutover", "Takes the time back. Copies carry on."
+		if note != "" {
+			text, tip = "Clear missed cutover", "Forgets the missed time and its alert. Copies carry on."
+		}
+		if busy {
+			text, tip = "Cancel cutover", "Stops the cutover that is running."
+		} else if asked {
+			text, tip = "Cancel cutover", "Takes the cutover back. No service was stopped, and copies carry on."
+		}
+		said := ""
+		if busy {
+			said = "Cancelling: the final round stops and the stopped services start again. Replication carries on."
+		} else if asked {
+			said = "The cutover was canceled. No service was stopped."
+		}
+		add(&ui.Task{Text: text, Tooltip: tip, Disabled: off, OnClick: func() { r.cancelCutover(agentID, jobID, busy || asked, said) }})
 	}
 	if iso != nil || isoOK {
 		add(&ui.Task{Text: "Client isolation…", Disabled: off || busy && iso == nil, Tooltip: "Block the listed ports on the original or its replacement on this Hyper-V host", OnClick: func() { r.openIsolation(agentID, jobID, nil) }})
@@ -647,24 +673,6 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 	}
 	add(logs...)
 	add(rmTasks...)
-	if note := rpCutMissed(j, r.Now()); rpCutAt(j) != "" || busy || asked || note != "" && !done {
-		text, tip := "Cancel scheduled cutover", "Takes the time back. Copies carry on."
-		if note != "" {
-			text, tip = "Clear missed cutover", "Forgets the missed time and its alert. Copies carry on."
-		}
-		if busy {
-			text, tip = "Cancel cutover", "Stops the cutover that is running."
-		} else if asked {
-			text, tip = "Cancel cutover", "Takes the cutover back. No service was stopped, and copies carry on."
-		}
-		said := ""
-		if busy {
-			said = "Cancelling: the final round stops and the stopped services start again. Replication carries on."
-		} else if asked {
-			said = "The cutover was canceled. No service was stopped."
-		}
-		add(&ui.Task{Text: text, Tooltip: tip, Disabled: off, OnClick: func() { r.jobActionSay(agentID, jobID, "cancel-cutover", nil, said) }})
-	}
 	if rvDone := done || j.FailedOverAt != "" && !strings.HasPrefix(j.FailedOverAt, "0001"); rvDone && len(spec.Disks) > 0 {
 		add(&ui.Task{Text: "Protect in reverse…", Icon: "rollback", Disabled: off, Tooltip: "Replicate the new machine back to the original server, then fail back", OnClick: func() { r.openReverse(agentID, jobID) }})
 	}
@@ -674,9 +682,12 @@ func (r *Replicate) jobPane(agentID, jobID string) {
 	} else if r.rollbackUntold(agentID, j) {
 		r.tasks.Also = append(r.tasks.Also, &ui.Task{Text: "Finish the rollback…", Icon: "rollback", Tooltip: untoldTip, OnClick: func() { r.openRollback(agentID, jobID) }})
 	}
-	if !busy {
-		r.tasks.Danger = append(r.tasks.Danger, &ui.Task{Text: "Delete job", Icon: "delete", Disabled: off || iso != nil || held, OnClick: func() { r.askDelete(agentID, jobID, spec.Name) }})
+	// Off, never away, while a cutover is prepared or runs (rule 746).
+	del := &ui.Task{Text: "Delete job", Icon: "delete", Disabled: off || iso != nil || held || busy || asked, OnClick: func() { r.askDelete(agentID, jobID, spec.Name) }}
+	if busy || asked {
+		del.Tooltip = "The job is cutting over. Cancel the cutover first."
 	}
+	r.tasks.Danger = append(r.tasks.Danger, del)
 }
 
 // jobPaneTitle is the pane's title: the job, its server and its target.
@@ -840,11 +851,6 @@ var rpActionDone = map[string]string{"sync": "A round starts within a few second
 
 // jobAction is rpJobAction: POST /api/repl/job {agent, id, action}.
 func (r *Replicate) jobAction(agent, id, action string, extra map[string]any) {
-	r.jobActionSay(agent, id, action, extra, "")
-}
-
-// jobActionSay says said once it is done, or the action's own words.
-func (r *Replicate) jobActionSay(agent, id, action string, extra map[string]any, said string) {
 	body := map[string]any{"agent": agent, "id": id, "action": action}
 	for k, v := range extra {
 		body[k] = v
@@ -855,14 +861,52 @@ func (r *Replicate) jobActionSay(agent, id, action string, extra map[string]any,
 			r.note, r.isErr = err.Error(), true
 			return
 		}
-		msg := said
-		if msg == "" {
-			msg = rpActionDone[action]
-		}
+		msg := rpActionDone[action]
 		if msg == "" {
 			msg = "Done."
 		}
 		r.note, r.isErr = msg, false
+	})
+}
+
+var rpNothingToCancel = regexp.MustCompile(`(?i)no cutover is scheduled|too late to cancel`)
+
+// cancelLateText is rpCancelLateText: a cancel that comes after the last copy
+// says what happens and what to do instead, or "" (rule 747). ran: a cutover
+// ran or was being prepared when the person pressed.
+func (r *Replicate) cancelLateText(agent, id, err string, ran bool) string {
+	_, j, ok := r.job(agent, id)
+	off := false
+	if cv := r.rpLiveCutoverFor(agent, id); cv != nil {
+		for _, s := range cv.Steps {
+			off = off || s.ID == "shutdown" && s.State != "" && s.State != "pending"
+		}
+	}
+	if !rpNothingToCancel.MatchString(err) && !off || !ran && j.Status.State != "cut-over" {
+		return ""
+	}
+	t := "Too late to cancel: the last copy is done"
+	if off || ok && j.Spec.ShutdownAfterCutover {
+		t += " and the old server is going off"
+	}
+	return t + ". To go back to it, choose Roll back the move."
+}
+
+// cancelCutover is rpUnschedule's click.
+func (r *Replicate) cancelCutover(agent, id string, ran bool, said string) {
+	r.note = ""
+	r.post("/api/repl/job", map[string]any{"agent": agent, "id": id, "action": "cancel-cutover"}, func(err error) {
+		if err != nil {
+			r.note, r.isErr = err.Error(), true
+			if t := r.cancelLateText(agent, id, err.Error(), ran); t != "" {
+				r.note, r.cancelLate = t, &cutSaid{agent: agent, job: id, text: t}
+			}
+			return
+		}
+		if said == "" {
+			said = rpActionDone["cancel-cutover"]
+		}
+		r.note, r.isErr = said, false
 	})
 }
 

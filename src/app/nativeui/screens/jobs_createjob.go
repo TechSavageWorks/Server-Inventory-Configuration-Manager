@@ -447,6 +447,7 @@ func (j *Jobs) openCreateJob(x *ui.Ctx, rows []JobRow) *createJobForm {
 	f.services.Height = 28
 	svcLabel := ui.Text("", 12, ui.WeightSemibold, ui.ToneText)
 	f.noStops = ui.NewCheckbox("No services need to stop on this source", false, nil)
+	f.noStops.Tooltip = noStopsNote
 	pick := ui.SecondaryButton("Select services...", "", nil)
 	syncNone := func() {
 		if len(rows) == 0 {

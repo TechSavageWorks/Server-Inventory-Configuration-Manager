@@ -598,6 +598,9 @@ func agentName(a RpAgentRow) string {
 	return a.Address
 }
 
+// noStopsNote is what "No services need to stop" doesn't change (rule 748).
+const noStopsNote = "The cutover still stops SQL Server, Exchange, DHCP and similar roles that run, so their data arrives whole."
+
 // Track step states, as statusTrack draws them.
 const (
 	trkTodo    = "todo"

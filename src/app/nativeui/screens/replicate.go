@@ -122,6 +122,8 @@ type Replicate struct {
 	planReadW *saidLine
 	// cutSaid is the note of a cutover asked for here, until it ends.
 	cutSaid *cutSaid
+	// cancelLate is the note of a cancel that came after the last copy.
+	cancelLate *cutSaid
 	// soonAt is when a note that a round starts soon was first shown.
 	soonAt time.Time
 	meter  *RateMeter
