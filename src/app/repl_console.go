@@ -863,6 +863,16 @@ func (c *replConsole) Live(id string) (reachable, ok bool) {
 	return false, false
 }
 
+// LiveVersion is the version an agent last reported while it answered, or "".
+func (c *replConsole) LiveVersion(id string) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if live := c.live[id]; live != nil && live.Reachable {
+		return live.Version
+	}
+	return ""
+}
+
 // AgentOfJob is the agent that reports a job with this ID now, so a
 // record tied to the job finds it again when the agent's record was
 // replaced (paired again, or added again after an update).

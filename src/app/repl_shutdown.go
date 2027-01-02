@@ -216,8 +216,9 @@ func (a *replAgent) tickShutdownsLocked(now time.Time) bool {
 
 // dropShutdownLocked forgets a shutdown and its red notice. Caller holds a.mu.
 func (a *replAgent) dropShutdownLocked(job *replJob) {
-	job.status.Shutdown = nil
+	job.status.Shutdown, job.status.Late = nil, nil
 	a.clearAlertsLocked(job, replShutdownAlert)
+	a.clearAlertsLocked(job, replLateAlert)
 }
 
 // planShutdownLocked records the coming shutdown with the job, for the save

@@ -382,6 +382,9 @@ type replJobStatus struct {
 	// with their permissions from before (rule 338). Kept until they are
 	// given back: on cancel, rollback, or the moved server's first start.
 	ShareLocks []replShareLock `json:"shareLocks,omitempty"`
+	// Late is what changed on this server since the last round of its
+	// cutover began (rule 734).
+	Late *replLate `json:"late,omitempty"`
 	// Monitor records only ownership of alerting. It never authorizes a takeover.
 	Monitor *rmOwner `json:"monitor,omitempty"`
 	// Checkpoint is the last complete primary disk set. Unlike RecoveryPoint,
@@ -781,6 +784,8 @@ var replCutoverLease = 10 * time.Minute
 // replAgent runs jobs and keeps their records.
 type replAgent struct {
 	shutdownDelay time.Duration
+	// jobsRead is when a console last read the jobs (rule 734).
+	jobsRead time.Time
 	// askedShutdownDelay is the delay of a shutdown that a live cutover asks
 	// for: that cutover waits for this server to be off, so the delay only
 	// lets the answer go out (rule 441).
@@ -2162,7 +2167,7 @@ func (a *replAgent) actionAs(caller, id, action, attempt string, finished time.T
 		job.status.State, job.status.NextRun, job.status.RescanNext = replStatePaused, time.Time{}, true
 		job.status.RescanBegun, job.status.RescanID = false, "" // its checkpoints are from before the moved server ran
 		job.status.FinalCopyByTarget = false
-		job.status.Shutdown = nil
+		job.status.Shutdown, job.status.Late = nil, nil
 		job.status.Message = "Rolled back. The job is paused. Verify the source services and make sure that the replacement does not run as the moved server. Resume to compare the copies before replicating again."
 		if err := a.saveLocked(); err != nil {
 			job.status, job.recovery, job.cutover, job.spec.CutoverAt, job.liveAttempt = oldStatus, oldRecovery, oldCut, oldAt, oldAttempt
@@ -2170,6 +2175,7 @@ func (a *replAgent) actionAs(caller, id, action, attempt string, finished time.T
 			return fmt.Errorf("could not save the rollback plan. No services were started: %w", err)
 		}
 		a.clearAlertsLocked(job, replShutdownAlert)
+		a.clearAlertsLocked(job, replLateAlert)
 		a.logLocked(job, "Rolled back after cutover. The job is paused and the next round rescans the receiver's disks.")
 		if len(services) > 0 {
 			job.recovering = true
@@ -3572,14 +3578,26 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 			stopDur = 0
 		}
 	}
+	// Rule 734: repeats of a last round that was whole.
+	repeats, repeated := 0, time.Time{}
+	repeatable := replRepeatsLast(job, spec)
+	var marks []replLookDrive
+	var marked time.Time
+	var late *replLate
 	for attempt := 1; ; attempt++ {
 		if ctx.Err() != nil {
 			fail("the cutover was stopped")
 			return
 		}
+		if repeatable {
+			marked = a.now()
+			marks = a.lookMarks(spec)
+		}
 		a.mu.Lock()
 		job.status.CutoverAttempt = attempt
 		a.clearAlertsLocked(job, "cutover-undone")
+		a.clearAlertsLocked(job, replLateAlert)
+		job.status.Late = nil
 		// Save the original descriptors and their grant binding together.
 		// The destination only consumes this copy of the protected store.
 		if p := job.boot; p != nil && p.Grant.Rehearsal != "" {
@@ -3600,6 +3618,9 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 			}
 		}
 		job.status.Message = replCuttingOverText("round", len(spec.Disks))
+		if repeats > 0 {
+			job.status.Message = "Cutting over: sending what was saved while the last changes were sent."
+		}
 		if attempt > 1 {
 			job.status.Message += fmt.Sprintf(" Attempt %d of %d.", attempt, replCutoverAttempts)
 		}
@@ -3615,6 +3636,29 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 			a.saveLocked()
 		}
 		a.mu.Unlock()
+		if ok && repeatable {
+			late = a.lookLate(ctx, marks, marked, false)
+			if repeats == 0 {
+				repeated = a.now()
+			}
+			a.mu.Lock()
+			again, tell := replRoundAgain(repeats, a.now().Sub(repeated), a.now().Sub(job.status.RecoveryPoint), replUsualRound(job.status), late)
+			if again && !job.cancelCutover && ctx.Err() == nil {
+				repeats++
+				a.logLocked(job, "The last round is made once more before this server shuts down (repeat %d): what was saved since it began at %s is sent.", repeats, uiClock(marked))
+				a.mu.Unlock()
+				// Only what changed: everything was read and compared already.
+				attempt, rescan, spec.FullReadAtCutover, stopDur = 0, false, false, 0
+				continue
+			}
+			a.mu.Unlock()
+			if tell != "" {
+				if late == nil {
+					late = &replLate{Since: marked.UTC()}
+				}
+				late.Why = tell
+			}
+		}
 		if ok {
 			break
 		}
@@ -3679,10 +3723,13 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 	// The target makes the final copy of a files-method job after this
 	// point, so this server is never shut down by itself before it.
 	shutdown := spec.ShutdownAfterCutover && !byTarget
+	var base string
 	if shutdown {
 		job.liveAttempt = ""
 		job.status.Message += replShutdownNotice(spec.ReturnID != "", a.shutdownDelay)
 		a.planShutdownLocked(job, a.shutdownDelay)
+		base = job.status.Message + " "
+		a.noteLateLocked(job, base, late)
 	} else if byTarget {
 		job.status.Message += "Leave this server running until the target has finished the final copy; the cutover on the target shuts it down."
 	} else {
@@ -3692,7 +3739,8 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 	// from disk and restart its services. Return to the recovery path first.
 	if err := a.saveLocked(); err != nil {
 		job.status.State, job.status.CutoverAt, job.status.BootReceipt = replStateCutover, time.Time{}, ""
-		job.status.Shutdown = nil
+		job.status.Shutdown, job.status.Late = nil, nil
+		a.clearAlertsLocked(job, replLateAlert)
 		job.status.Message = "Could not save the cutover. Restoring source services."
 		job.running = true
 		a.mu.Unlock()
@@ -3709,7 +3757,7 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 	}
 	a.releaseTrackingLocked(job)
 	if shutdown {
-		a.queueShutdownLocked(job, a.shutdownDelay)
+		a.queueOwnShutdownLocked(job, marks, marked, base)
 	}
 	a.mu.Unlock()
 }
@@ -3737,7 +3785,7 @@ func replShutdownNotice(returning bool, delay time.Duration) string {
 	if delay < 10*time.Second {
 		return "Shutdown requested. " + next
 	}
-	return fmt.Sprintf("Shutdown requested with a %d-second delay. ", int(delay.Seconds())) + next
+	return fmt.Sprintf("Shutdown requested, within %d seconds. ", int(delay.Seconds())) + next
 }
 
 // The copy result is durable before the timer starts. A queued shutdown
@@ -3747,42 +3795,46 @@ func replShutdownNotice(returning bool, delay time.Duration) string {
 func (a *replAgent) queueShutdownLocked(job *replJob, delay time.Duration) {
 	job.shutdownRequested = true
 	id, at := job.spec.ID, job.status.CutoverAt
+	time.AfterFunc(delay, func() { a.shutDownNow(job, id, at) })
+}
+
+// shutDownNow asks the operating system to shut down, if the cutover that
+// wanted it still stands.
+func (a *replAgent) shutDownNow(job *replJob, id string, at time.Time) {
 	current := func() bool {
 		return a.jobs[id] == job && !a.moved[id] && job.status.State == replStateCutDone && job.status.CutoverAt.Equal(at) && a.provenSourceLocked(job)
 	}
-	time.AfterFunc(delay, func() {
-		a.mu.Lock()
-		ok := current() && !a.stopping
-		a.mu.Unlock()
-		if !ok {
-			return
-		}
-		if err := a.platform.Shutdown(a.jobLog(job)); err != nil {
-			a.mu.Lock()
-			defer a.mu.Unlock()
-			if !current() {
-				return
-			}
-			job.shutdownRequested = false
-			job.status.Shutdown = nil
-			job.status.Message = "Shutdown failed after the final copy. Keep the copy offline until you confirm the source server is off."
-			a.logLocked(job, "The source server could not be shut down: %s", err)
-			if err := a.saveLocked(); err != nil {
-				a.logLocked(job, "Could not save the shutdown failure: %s", err)
-			}
-			return
-		}
+	a.mu.Lock()
+	ok := current() && !a.stopping
+	a.mu.Unlock()
+	if !ok {
+		return
+	}
+	if err := a.platform.Shutdown(a.jobLog(job)); err != nil {
 		a.mu.Lock()
 		defer a.mu.Unlock()
-		if plan := job.status.Shutdown; current() && plan != nil && plan.StillOn.IsZero() {
-			asked := *plan
-			asked.Asked = a.now().UTC()
-			job.status.Shutdown = &asked
-			if err := a.saveLocked(); err != nil {
-				a.logLocked(job, "Could not save that the shutdown was asked for: %s", err)
-			}
+		if !current() {
+			return
 		}
-	})
+		job.shutdownRequested = false
+		job.status.Shutdown = nil
+		job.status.Message = "Shutdown failed after the final copy. Keep the copy offline until you confirm the source server is off."
+		a.logLocked(job, "The source server could not be shut down: %s", err)
+		if err := a.saveLocked(); err != nil {
+			a.logLocked(job, "Could not save the shutdown failure: %s", err)
+		}
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if plan := job.status.Shutdown; current() && plan != nil && plan.StillOn.IsZero() {
+		asked := *plan
+		asked.Asked = a.now().UTC()
+		job.status.Shutdown = &asked
+		if err := a.saveLocked(); err != nil {
+			a.logLocked(job, "Could not save that the shutdown was asked for: %s", err)
+		}
+	}
 }
 
 // restartInterruptedServices starts the services a cutover stopped when
