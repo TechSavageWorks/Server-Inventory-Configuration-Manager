@@ -152,10 +152,69 @@ func TestDriveLeftOutIsNamed(t *testing.T) {
 	}
 	disks := replJobSpec{Disks: []replDiskMap{{Source: "0"}}}
 	plan = &vsPlan{SystemMethod: "vhdx", Pairs: []vsPair{{Letter: "C", System: true}, {Letter: "E"}}}
-	if got := rdyLeftOutText(plan, disks); !strings.HasPrefix(got, "E: is set") || !strings.Contains(got, "same disk as Windows") {
+	if got := rdyLeftOutText(plan, disks); got != "" {
+		t.Fatal(got) // its disk may be one of the job's
+	}
+	plan.Pairs[1].LeftOut = true
+	if got := rdyLeftOutText(plan, disks); !strings.HasPrefix(got, "E: is set") || !strings.Contains(got, "sends its whole disk") {
 		t.Fatal(got)
 	}
 	if b, _ := json.Marshal(acCheck{ID: "x"}); strings.Contains(string(b), "list") {
 		t.Fatal(string(b))
+	}
+}
+
+// Rule 742: the shutdown step keeps every file it leaves behind.
+func TestLiveCutoverKeepsEveryLateFile(t *testing.T) {
+	r := &lcRunner{view: &lcView{Steps: []lcStep{{ID: "final"}, {ID: "shutdown"}}}}
+	r.warnFiles("shutdown", []string{`D:\a.txt`})
+	if r.view.Steps[1].Warnings != nil {
+		t.Fatal("files without a warning")
+	}
+	r.warn("shutdown", "C: late")
+	r.warnFiles("shutdown", []string{`C:\inetpub\logs\u.log`, `C:\orders\1.txt`})
+	r.warn("shutdown", "D: late")
+	r.warnFiles("shutdown", lcLookPaths("d", []string{`x\run.log`, `x\b.txt`, `x\b.txt`}))
+	want := []string{`D:\x\b.txt`, `C:\orders\1.txt`, `D:\x\run.log`, `C:\inetpub\logs\u.log`}
+	if got := r.view.Steps[1].Warnings.Files; !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v", got)
+	}
+}
+
+// Rule 743: leaving a drive out keeps what was proven of the others, and a
+// new reading of the drives doesn't bring it back.
+func TestDriveLeftOutStaysOut(t *testing.T) {
+	at := time.Now().UTC()
+	plan := &vsPlan{Agent: "a", Job: "j", Source: "OLD-01", SystemMethod: "files", Pairs: []vsPair{
+		{Letter: "C", System: true, Dest: `C:\Moved`, State: "done", PassCount: 1, LastOK: at},
+		{Letter: "D", Dest: `D:\`, State: "done", PassCount: 1, LastOK: at, UsedBytes: 1 << 30},
+	}}
+	for i := range plan.Pairs {
+		p := &plan.Pairs[i]
+		p.Receipt = vsNewPassReceipt(vsPassScope(plan, *p), *p, at.Add(-time.Minute), at, false, vsCursor{})
+	}
+	started := *plan
+	started.Pairs = append([]vsPair(nil), plan.Pairs...)
+	vsChooseDest(plan, &plan.Pairs[1], "")
+	c, d := plan.Pairs[0], plan.Pairs[1]
+	if !d.LeftOut || d.Dest != "" || d.Receipt != nil || !c.Receipt.matches(plan, c) {
+		t.Fatalf("C: %+v D: %+v", c.Receipt, d)
+	}
+	if vsPassScopeAfter(&started, plan, c) != vsPassScope(plan, c) {
+		t.Fatal("a pass that ran meanwhile proves nothing")
+	}
+	dests := []vsDest{{Path: `E:\`, TotalBytes: 1 << 40}}
+	if got := vsSuggest(plan.Pairs, dests); got[1].Dest != "" {
+		t.Fatalf("suggested again: %s", got[1].Dest)
+	}
+	next := *plan
+	next.Pairs = append([]vsPair(nil), plan.Pairs...)
+	next.Pairs[1].Dest, next.Pairs[1].LeftOut = `E:\`, false
+	if got := vsFinalizeReadPlan(plan, &next, nil); got.Pairs[1].Dest != "" || !got.Pairs[1].LeftOut {
+		t.Fatalf("read again: %+v", got.Pairs[1])
+	}
+	vsChooseDest(plan, &plan.Pairs[1], `D:\`)
+	if plan.Pairs[1].LeftOut || !plan.Pairs[0].Receipt.matches(plan, plan.Pairs[0]) {
+		t.Fatal("chosen again")
 	}
 }

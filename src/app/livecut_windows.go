@@ -317,6 +317,7 @@ func (o *lcWindowsOps) watchLateDisks() func() {
 				o.a.jobLog(o.job, "All of them: %s", strings.Join(list, ", "))
 			}
 			o.warn(text)
+			o.a.livecut.warnFiles("shutdown", late.Names)
 		}
 	}
 }

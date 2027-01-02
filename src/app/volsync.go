@@ -40,6 +40,9 @@ type vsPair struct {
 	TotalBytes         int64          `json:"totalBytes"`
 	ShadowStorageBytes int64          `json:"shadowStorageBytes,omitempty"`
 	Dest               string         `json:"dest"` // a volume of this computer: "X:\" or an access path folder
+	// LeftOut: a person set the drive to "Not copied", so no volume is
+	// suggested for it again and its disk stays unticked (rule 743).
+	LeftOut bool `json:"leftOut,omitempty"`
 	// DestProblem is why that destination cannot be used now (rule 476). It
 	// is worked out for the readiness and never saved.
 	DestProblem string    `json:"destProblem,omitempty"`
@@ -314,7 +317,7 @@ func vsSuggest(pairs []vsPair, dests []vsDest) []vsPair {
 	free := append([]vsDest(nil), dests...)
 	sort.SliceStable(free, func(i, j int) bool { return free[i].TotalBytes < free[j].TotalBytes })
 	for _, i := range order {
-		if out[i].Dest != "" || out[i].System {
+		if out[i].Dest != "" || out[i].System || out[i].LeftOut {
 			continue
 		}
 		for _, d := range free {
@@ -1254,6 +1257,7 @@ func vsResetPairProgress(q *vsPair, dest string) {
 		return
 	}
 	q.Dest = dest
+	q.LeftOut = false
 	q.StageID, q.StagePending = "", false
 	q.Receipt = nil
 	q.Journal = vsCursor{}
@@ -2099,7 +2103,7 @@ func vsFinalizeReadPlan(live, next *vsPlan, active func(letter string) bool) *vs
 		if ss > 0 {
 			next.Pairs[i].ShadowStorageBytes = ss
 		}
-		if next.Pairs[i].Dest == "" && suggestDest != "" && (active == nil || !active(lp.Letter)) {
+		if next.Pairs[i].Dest == "" && !next.Pairs[i].LeftOut && suggestDest != "" && (active == nil || !active(lp.Letter)) {
 			next.Pairs[i].Dest = suggestDest
 		}
 	}

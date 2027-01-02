@@ -921,3 +921,5 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [739](rules/731-740.md#rule-739) | Every cutover closes the old server to clients before its last round |
 | [740](rules/731-740.md#rule-740) | The list of late files starts with what people miss |
 | [741](rules/741-750.md#rule-741) | A drive set to "Not copied" is named |
+| [742](rules/741-750.md#rule-742) | Every file that came too late can be read on the console |
+| [743](rules/741-750.md#rule-743) | A drive can be left out of a job for good |

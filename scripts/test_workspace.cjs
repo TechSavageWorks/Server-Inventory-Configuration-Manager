@@ -7452,6 +7452,32 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert.deepEqual(f.replCalls.filter(c=>c.action==='push').at(-1).body,{hosts:'oldsrv.example.com',user:'',password:'',remember:false,held:true,port:44390});
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
+ await check('Rule 743: an unticked disk leaves its drives out after a question, and stays unticked',async()=>{const f=await fixture(browser);try{
+  const now=new Date().toISOString(),gb=1073741824,spec={id:'files',name:'LAB',filesOnly:true,receiver:{address:'LABNEW:44380'},disks:[]};
+  Object.assign(f.repl,{serial:1,local:{computer:'LABNEW',running:true,folder:'C:\\Received'},
+   agents:[{id:'ag1',name:'LAB',address:'lab.example.com:44390',os:'Windows',live:{reachable:true,computer:'LAB',platform:'Windows',jobs:[{spec,status:{state:'idle',rounds:2,recoveryPoint:now,disks:[]}}],alerts:[]}}],summary:{agents:1,jobs:1,healthy:1}});
+  f.volsync.plan={source:'LAB',agent:'ag1',job:'files',every:15,systemMethod:'files',pairs:[
+   {letter:'C',system:true,dest:'C:\\Moved server\\C\\',state:'done',usedBytes:20*gb,lastPass:now,lastOk:now},
+   {letter:'D',dest:'X:\\',state:'done',usedBytes:5*gb,bytes:5*gb,lastPass:now,lastOk:now}]};
+  const sets=[];await f.page.route('**/api/repl/volsync*',async r=>{const q=r.request();if(q.method()!=='POST'||q.postDataJSON().action!=='set'){return r.fallback();}
+   const b=q.postDataJSON(),p=f.volsync.plan.pairs.find(x=>x.letter===b.letter);sets.push([b.letter,b.dest]);Object.assign(p,{dest:b.dest,leftOut:!b.dest,state:'',bytes:0,lastPass:'',lastOk:''});return r.fulfill({json:{ok:true,plan:f.volsync.plan}});});
+  await goTool(f,'replicate');const open=async id=>{await f.page.locator('#rpAgents tr[data-rp-row="ag1|'+(id||'files')+'"] td:first-child').click();await viaTask(f,'#rpEdit');await f.page.waitForFunction(()=>document.querySelectorAll('#rpJobDisks [data-rp-disk]').length===2&&document.querySelector('[data-vs-dest="D"]'));};
+  await open();const disk=f.page.locator('#rpJobDisks [data-rp-disk="1"]');assert(await disk.isChecked());
+  await f.page.locator('[data-vs-dest="D"]').selectOption('');
+  await f.page.waitForFunction(()=>document.querySelector('#cfmDialog').open);assert.match(await f.page.locator('#cfmDialogText').textContent(),/before you choose Save/);
+  await f.page.locator('#cfmDialogCancel').click();assert.equal(await f.page.locator('[data-vs-dest="D"]').inputValue(),'X:\\','Cancel changes nothing');assert.deepEqual(sets,[]);
+  await disk.uncheck();await f.page.locator('#rpJobSave').click();
+  await f.page.waitForFunction(()=>document.querySelector('#cfmDialog').open);assert.equal(await f.page.locator('#cfmDialogTitle').textContent(),'Leave D: out of this job?');
+  const saves=()=>f.replCalls.filter(c=>c.action==='job'&&c.body.action==='save').length;assert.equal(saves(),0,'nothing is saved before the answer');
+  await f.page.locator('#cfmDialogGo').click();await f.page.waitForFunction(()=>document.querySelector('#rpEditor').classList.contains('hidden'),null,{timeout:15000});
+  assert.deepEqual(sets,[['D','']]);assert.equal(saves(),1);
+  // The fixture saves without its own address, and may use a new id.
+  const at=f.repl.agents[0].live.jobs.map(x=>x.spec.id).find(x=>x!=='files')||'files';f.volsync.plan.job=at;f.repl.agents[0].live.jobs=f.repl.agents[0].live.jobs.filter(x=>x.spec.id===at);f.repl.agents[0].live.jobs[0].spec.receiver.address='LABNEW:44380';f.repl.serial++;
+  for(let n=0;n<2;n++){await f.page.waitForResponse(r=>r.url().includes('/api/repl/state'),{timeout:15000});}await f.page.waitForTimeout(200);await f.page.waitForSelector('#rpAgents tr[data-rp-row="ag1|'+at+'"]');await open(at);
+  await f.page.waitForFunction(()=>document.querySelector('#rpJobDisks [data-rp-disk="0"]').checked,null,{timeout:15000});
+  assert(!await disk.isChecked(),'the disk stays unticked');assert(await f.page.locator('#rpJobDisks [data-rp-disk="0"]').isChecked());
+  assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
+ }finally{await f.close();}});
  await check('Replicate servers: reuse a detached Windows stage and save the existing file job',async()=>{const f=await fixture(browser);let release;try{
   const now=new Date().toISOString(),gb=1073741824,spec={id:'files',name:'LAB',filesOnly:true,receiver:{address:'LABNEW:44380'},disks:[]};
   Object.assign(f.repl,{serial:1,local:{computer:'LABNEW',running:true,folder:'C:\\Received'},
@@ -7624,6 +7650,19 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   assert(!(await words()).includes('Ready to cut over'));
   await f.page.locator('[data-rp-row="ag1|job-files"]').click();
   await f.page.waitForFunction(()=>document.body.textContent.includes('D: is set to Not copied, so its files stay on the old server.'),null,{timeout:15000});
+  // Rule 743: once a round is done the cutover is offered, and the drive that stays needs a tick of its own.
+  delete f.repl.agents[0].live.jobs[0].recovery;f.repl.serial++;
+  await f.page.waitForFunction(()=>{const row=document.querySelector('[data-rp-row="ag1|job-files"]');return row&&row.textContent.includes('Ready to cut over');},null,{timeout:15000});
+  await f.page.locator('[data-rp-goto-cutover="ag1|job-files"]').click();await f.page.waitForFunction(()=>document.querySelector('#rpCutForm').open);
+  const left=f.page.locator('#rpCutLeft');await left.waitFor();
+  assert.equal(await f.page.locator('#rpCutLeftBox span').textContent(),'D: is not copied. Its files stay on the old server, and the new server does not get them.');
+  // The window follows the plan while it is open, and a tick counts only for the drives it named.
+  await left.check();f.volsync.plan.pairs[1].dest='D:\\';await left.waitFor({state:'hidden'});
+  f.volsync.plan.pairs[1].dest='';await left.waitFor();
+  assert(!await left.isChecked());await f.page.locator('#rpCutoverTyped').fill(f.repl.agents[0].live.jobs[0].spec.name);
+  await f.page.locator('#rpCutover').click();assert.match(await f.page.locator('#rpCutStatus').textContent(),/^Tick that D: stays on the old server/);
+  const sent=()=>f.replCalls.filter(c=>c.method==='POST'&&c.action==='volsync'&&c.body.action==='options').length;assert.equal(sent(),0);
+  await left.check();await f.page.locator('#rpCutover').click();for(let n=0;n<50&&!sent();n++)await f.page.waitForTimeout(100);assert.equal(sent(),1,'the tick lets the cutover start');
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
  }finally{await f.close();}});
  await check('Replicate servers: the live cutover shows a step timeline with per-drive cards, its progress in the job row, and one fix on a stopped step (rule 295)',async()=>{const f=await fixture(browser);try{
@@ -7852,10 +7891,14 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   if(process.env.SIMM_CUTOVER_SHOTS){await f.page.waitForTimeout(500);await f.page.screenshot({path:process.env.SIMM_CUTOVER_SHOTS+'/stage-warnings-dark.png'});}
   await f.page.locator('#lcWarnDone').click();
   // A step that is over keeps its warnings in sight (rule 729).
-  const late=viewFor(fx.findIndex(x=>x[2].name==='restart'));late.steps[2].warnings={count:2,items:['Changed on the old server while it shut down, so not copied: D:\\late.txt. The old server still has it.',"E: changes after 5:19 AM can't be seen and can be missing here, because its change journal is off on the old server."]};f.volsync.cutover=late;
+  const late=viewFor(fx.findIndex(x=>x[2].name==='restart'));late.steps[2].warnings={count:2,items:['Changed on the old server while it shut down, so not copied: D:\\late.txt. The old server still has it.',"E: changes after 5:19 AM can't be seen and can be missing here, because its change journal is off on the old server."],files:['D:\\late.txt','D:\\a.txt','C:\\logs\\u.log']};
+  f.repl.agents[0].live.alerts=[{id:91,job:late.job,kind:'late-changes',level:'warning',text:'Saved on this server after 5:19 AM: C:\\x and 44 more.',at:new Date().toISOString()}];f.repl.serial++;f.volsync.cutover=late;
   await f.page.waitForSelector('#rpLiveSteps [data-lc-warn="shutdown"]',{timeout:15000});
   assert.match(await f.page.locator('#rpLiveSteps .lc-left').textContent(),/^2 warnings .*not copied: D:\\late\.txt.*Show all$/);
   await f.page.locator('#rpLiveSteps .lc-left .link-button').click();await f.page.waitForFunction(()=>document.querySelector('#lcWarnDrawer').open&&/E: changes after 5:19 AM/.test(document.querySelector('#lcWarnList').textContent));
+  assert.equal(await f.page.locator('#lcWarnList [data-lc-warn-files] pre').textContent(),'D:\\late.txt\nD:\\a.txt\nC:\\logs\\u.log','Rule 742: every late file is listed');
+  await f.page.waitForFunction(()=>[...document.querySelectorAll('li,.rp-alert-text')].some(x=>/The warnings of the cutover name them/.test(x.textContent)),null,{timeout:15000});
+  assert(!/and 44 more/.test(await f.page.locator('body').textContent()),'the old number is gone');
   if(process.env.SIMM_CUTOVER_SHOTS){await f.page.screenshot({path:process.env.SIMM_CUTOVER_SHOTS+'/left.png'});}
   await f.page.locator('#lcWarnDone').click();
   assert.deepEqual(f.errors,[]);assert.deepEqual(f.dialogs,[]);
@@ -14387,7 +14430,8 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   assert(!await f.page.locator('#rpCutRehearse').isChecked());
   await f.page.locator('#rpCutShutdown').check();
   await f.page.locator('#rpCutoverTyped').fill('PHYS01');
-  await f.page.locator('#rpCutover').click();
+  assert.equal(await f.page.locator('#rpCutLeftBox span').textContent(),'E: is not copied. Its files stay on the old server, unless a disk of this job holds it.');
+  await f.page.locator('#rpCutLeft').check();await f.page.locator('#rpCutover').click();
   await f.page.waitForFunction(()=>true);
   await f.page.waitForTimeout(800);
   const optsRemote=f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='options').pop();

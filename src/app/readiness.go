@@ -725,7 +725,11 @@ func rdyLeftOut(p *vsPlan, spec replJobSpec) []string {
 	}
 	var out []string
 	for _, pr := range p.Pairs {
-		if strings.TrimSpace(pr.Dest) == "" && !rdyPlanDiskCarries(p, pr, spec) {
+		if strings.TrimSpace(pr.Dest) != "" || rdyPlanDiskCarries(p, pr, spec) {
+			continue
+		}
+		// A job with disks may send this drive's whole disk.
+		if spec.FilesOnly || len(spec.Disks) == 0 || pr.LeftOut {
 			out = append(out, strings.ToUpper(strings.TrimSuffix(pr.Letter, ":"))+":")
 		}
 	}
@@ -743,8 +747,8 @@ func rdyLeftOutText(p *vsPlan, spec replJobSpec) string {
 		is, its = "are", "their"
 	}
 	text := strings.Join(out, ", ") + " " + is + " set to Not copied, so " + its + " files stay on the old server."
-	if p.SystemMethod == "vhdx" && len(spec.Disks) > 0 {
-		text = strings.TrimSuffix(text, ".") + ", unless " + strings.Join(out, ", ") + " " + is + " on the same disk as Windows."
+	if !spec.FilesOnly && len(spec.Disks) > 0 {
+		text = strings.TrimSuffix(text, ".") + ", unless this job sends " + its + " whole disk."
 	}
 	return text
 }

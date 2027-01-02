@@ -65,8 +65,29 @@ func (good vsGoodReceipts) keep(plan *vsPlan) {
 	}
 }
 
+// vsChooseDest gives a data drive another volume, or none. What was proven of
+// the other drives' copies stays true (rule 743).
+func vsChooseDest(plan *vsPlan, pair *vsPair, dest string) {
+	good := map[string]bool{}
+	for _, p := range plan.Pairs {
+		if p.Receipt != nil && p.Receipt.Scope != "" && p.Receipt.Scope == vsPassScope(plan, p) {
+			good[strings.ToUpper(p.Letter)] = true
+		}
+	}
+	vsResetPairProgress(pair, dest)
+	pair.LeftOut = dest == ""
+	for i, p := range plan.Pairs {
+		if p.Receipt != nil && good[strings.ToUpper(p.Letter)] {
+			r := *p.Receipt
+			r.Scope = vsPassScope(plan, p)
+			plan.Pairs[i].Receipt = &r
+		}
+	}
+}
+
 // vsPassScopeAfter is the scope of a pass that began under started, read
-// when it ends: only Windows may have changed its method meanwhile.
+// when it ends: only Windows may have changed its method meanwhile, and a
+// drive may have been left out.
 func vsPassScopeAfter(started, now *vsPlan, p vsPair) string {
 	if started == nil || now == nil {
 		return ""
@@ -74,6 +95,13 @@ func vsPassScopeAfter(started, now *vsPlan, p vsPair) string {
 	plan := *started
 	plan.Pairs = append([]vsPair(nil), started.Pairs...)
 	vsApplySystemChoiceToPlan(&plan, now)
+	for i := range plan.Pairs {
+		for _, q := range now.Pairs {
+			if q.LeftOut && strings.EqualFold(q.Letter, plan.Pairs[i].Letter) {
+				plan.Pairs[i].Dest, plan.Pairs[i].State = "", ""
+			}
+		}
+	}
 	return vsPassScope(&plan, p)
 }
 
