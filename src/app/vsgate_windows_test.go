@@ -44,8 +44,20 @@ func TestVSShareCoverage(t *testing.T) {
 	if _, err := vsSharePaths(plan, locked, before); err == nil {
 		t.Fatal("accepted another user limit")
 	}
+	// Rule 750: a data drive left out on purpose takes its shares with it; a
+	// drive the plan doesn't know, and a role's own share, still stop.
 	plan.Pairs[2].Dest = ""
-	if _, err := vsSharePaths(plan, fixture(), fixture()); err == nil {
+	if paths, err := vsSharePaths(plan, fixture(), fixture()); err != nil || len(paths) != 2 {
+		t.Fatal("a drive that stays behind stopped the move", paths, err)
+	}
+	role := fixture()
+	role.Definitions["SYSVOL"], role.Permissions["SYSVOL"] = []string{`Path=E:\SYSVOL\sysvol`}, "s"
+	if _, err := vsSharePaths(plan, role, role); err == nil {
+		t.Fatal("accepted SYSVOL on a drive that stays behind")
+	}
+	unknown := *plan
+	unknown.Pairs = plan.Pairs[:2]
+	if _, err := vsSharePaths(&unknown, fixture(), fixture()); err == nil {
 		t.Fatal("accepted missing drive")
 	}
 	other := *plan

@@ -191,7 +191,7 @@ func (a *application) lrGateBefore(client replAgentAPI, agent, job string, plan 
 	if beforeShutdown {
 		return nil
 	}
-	a.lrStore().Update(agent, job, func(e *lrEntry) { e.Before = facts })
+	a.lrStore().Update(agent, job, func(e *lrEntry) { e.Before = lrWithoutLeft(facts, lrLeftOut(plan, spec)) })
 	added, aerr := a.lrApplyStops(ctx, client, agent, job, facts, false)
 	if aerr != nil {
 		return errors.New("Nothing was stopped or changed, because the services the server's roles need stopped could not be added to the job: " + aerr.Error() + ". Check that the source agent answers, then choose Cut over again.")
