@@ -1424,9 +1424,13 @@ func (r *Replicate) jobColumns() []*ui.ListColumn {
 		w := 0.0
 		for _, k := range r.list.Rows() {
 			if a, j, ok := r.rowJob(k); ok {
-				if p := r.progressFor(a.ID, j, nil); p.Fix != "" {
+				p := r.progressFor(a.ID, j, nil)
+				if p.Fix != "" {
 					f := x.Theme.SansFont(math.Max(10.5, 12*x.Fz()), ui.WeightNormal)
 					w = math.Max(w, x.Measure(f, p.Word).W+8+rowButtonW(x, p.Fix, false))
+				} else if len(p.Keep) > 0 && p.Side == "" && !p.Hide {
+					// Room for the percentage and the time left (dpPct).
+					w = math.Max(w, thinBarW(x)+8+x.Measure(x.Theme.MonoFont(10.5, ui.WeightNormal), "100% · about 59 min left").W+2)
 				}
 			}
 		}
@@ -1445,7 +1449,7 @@ func (r *Replicate) jobColumns() []*ui.ListColumn {
 	}
 	progress.Tip = func(k string, _ ui.Point, _ ui.Rect) string {
 		if a, j, ok := r.rowJob(k); ok {
-			return r.progressFor(a.ID, j, nil).Line
+			return r.progressFor(a.ID, j, r.meter).Line
 		}
 		return ""
 	}
@@ -1662,10 +1666,27 @@ func (r *Replicate) cutOpen(k string, waited bool) {
 	r.openCutForm(a, b)
 }
 
+func thinBarW(x *ui.Ctx) float64 { return math.Min(90, math.Max(48, x.WindowSize().W*0.05)) }
+
+// fitKeep joins a row's figures. Where they don't all fit, those between the
+// percentage and the time left go first: the tooltip has them.
+func fitKeep(parts []string, fits func(string) bool) string {
+	p := append([]string(nil), parts...)
+	for s := strings.Join(p, " · "); ; s = strings.Join(p, " · ") {
+		if len(p) < 2 || fits(s) {
+			return s
+		}
+		if len(p) == 2 {
+			return s
+		}
+		p = append(p[:1], p[2:]...)
+	}
+}
+
 func (r *Replicate) paintProgress(x *ui.Ctx, c ui.Canvas, p rpProgress, cell ui.Rect) {
 	t := x.Theme
 	// .rp-bar-thin: clamp(48px,5vw,90px) wide, 8 px high.
-	bar := ui.Rect{X: cell.X, Y: cell.Y + (cell.H-8)/2, W: math.Min(90, math.Max(48, x.WindowSize().W*0.05)), H: 8}
+	bar := ui.Rect{X: cell.X, Y: cell.Y + (cell.H-8)/2, W: thinBarW(x), H: 8}
 	if p.Hide {
 		f := t.SansFont(math.Max(10.5, 12*x.Fz()), ui.WeightNormal)
 		ui.TextCentered(c, f, t.Themed(hintInk, ui.TwinText), cell.X, cell, ui.TextFits(c, f, p.Word, cell.W))
@@ -1694,11 +1715,11 @@ func (r *Replicate) paintProgress(x *ui.Ctx, c ui.Canvas, p rpProgress, cell ui.
 	f := t.SansFont(math.Max(10.5, 12*x.Fz()), ui.WeightNormal)
 	px := bar.Right() + 8
 	room := cell.Right() - px
-	keep := strings.Join(p.Keep, " · ")
 	kf := t.MonoFont(10.5, ui.WeightNormal)
+	keep := fitKeep(p.Keep, func(s string) bool { return c.MeasureText(kf, s).W <= room })
 	kw := 0.0
 	if keep != "" {
-		kw = c.MeasureText(kf, keep).W + 8
+		kw = math.Min(room, c.MeasureText(kf, keep).W) + 8
 	}
 	word := ui.TextFits(c, f, p.Word, math.Max(0, room-kw))
 	ui.TextCentered(c, f, t.Themed(hintInk, ui.TwinText), px, cell, word)

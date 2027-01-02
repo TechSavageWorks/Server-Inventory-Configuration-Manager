@@ -849,7 +849,9 @@ func (f *rpFiles) render() {
 		}
 		f.table.Children = []ui.Widget{simpleTable([]string{"Drive", "Used", "Goes to", "State", "Last copy"}, nil), formHelp(t)}
 	} else {
-		f.table.Children = []ui.Widget{simpleTable([]string{"Drive", "Used", "Goes to", "State", "Last copy"}, rows)}
+		tb := simpleTable([]string{"Drive", "Used", "Goes to", "State", "Last copy"}, rows)
+		tb.FitSelects = true
+		f.table.Children = []ui.Widget{tb}
 	}
 	ready := false
 	for _, p := range pairs {

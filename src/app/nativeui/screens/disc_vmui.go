@@ -502,6 +502,9 @@ type vmTableW struct {
 	// MinCol is every column's least width; past it the table scrolls
 	// sideways.
 	MinCol float64
+	// FitSelects lets a column of choice lists get narrower than their
+	// longest choice (select{width:100%;min-width:0}, as in the job editor).
+	FitSelects bool
 	// Plain leaves out the frame, for a table in no .vm-table-wrap.
 	Plain bool
 	// HeadPlain is bold 12 px headings with no color behind them (.rc-table).
@@ -730,7 +733,9 @@ func (t *vmTableW) widths(x *ui.Ctx, w float64) []float64 {
 				cw = c.min + 2*px
 			default:
 				// A choice list keeps the chip beside it whole.
-				if !hasSelect(c) {
+				if t.FitSelects && hasSelect(c) {
+					cw = math.Min(cw, selectCellMin+2*px)
+				} else if !hasSelect(c) {
 					cw = math.Min(cw, 60+2*px)
 				}
 			}
@@ -776,12 +781,18 @@ func (t *vmTableW) widths(x *ui.Ctx, w float64) []float64 {
 		if over <= 0.5 || flex <= 0 {
 			break
 		}
+		// What doesn't fit at every least width scrolls sideways.
+		over = math.Min(over, flex)
 		for i := range out {
 			out[i] -= over * math.Max(0, out[i]-minW[i]) / flex
 		}
 	}
 	return out
 }
+
+// selectCellMin is how narrow a choice list gets with FitSelects: its words
+// are cut and the open list shows them whole.
+const selectCellMin = 140.0
 
 // hasSelect says that a cell holds a choice list with something beside it.
 func hasSelect(w ui.Widget) bool {
