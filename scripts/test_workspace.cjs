@@ -12836,11 +12836,12 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   const starts=f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='resumecopies');assert.equal(starts.length,2);assert.equal(starts[1].body.job,job.spec.id);assert.equal(starts[1].body.agent,'ag1');
   // Rule 710: a failover that the old server's return called off offers the same button, and no cutover to continue.
   const back=new Date().toISOString();
-  f.volsync.cutover={agent:'ag1',job:job.spec.id,failover:true,running:false,done:false,started:back,finished:back,cameBack:back,startedAgain:back,error:'the old server answers again. Choose Start drive copies to go on copying from it',steps:[{id:'prepare',title:'Prepare',state:'done'},{id:'restart',title:'Restart',state:'failed',detail:'the old server answers again.'}]};
+  f.volsync.cutover={agent:'ag1',job:job.spec.id,failover:true,running:false,done:false,started:back,finished:back,cameBack:back,error:'the old server answers again. Choose Start drive copies to go on copying from it',steps:[{id:'prepare',title:'Prepare',state:'done'},{id:'restart',title:'Restart',state:'failed',detail:'the old server answers again.'}]};
   await f.page.waitForSelector('#rpLiveSteps [data-lc-fix="copies"]',{timeout:15000});
   assert.equal(await f.page.locator('#rpLiveSteps [data-lc-fix]').textContent(),'Start drive copies');
   assert.doesNotMatch(await f.page.locator('#rpLiveSteps').textContent(),/Continue the cutover|Roll back the move/);
   assert(await f.page.locator('#rpCutOpen').evaluate(e=>e.classList.contains('hidden')),'no cutover to continue');
+  assert(await f.page.locator('#rpGoOn').evaluate(e=>!e.classList.contains('hidden')&&!e.disabled),'go on copying is the next step');
   assert.match(await f.page.evaluate(()=>document.querySelector('#rpRows [data-rp-ended]').title),/nothing was taken over/);
   const rowText=await f.page.locator('#rpRows tr',{has:f.page.locator('[data-rp-ended]')}).textContent();
   assert.doesNotMatch(rowText,/Ready to cut over|Within seconds/,rowText);assert.match(rowText,/Copies stopped/);
@@ -12848,7 +12849,7 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await f.page.waitForFunction(()=>true);for(let i=0;i<50&&f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='resumecopies').length<3;i++){await f.page.waitForTimeout(100);}
   assert.equal(f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='resumecopies').length,3);
   f.volsync.cutover=Object.assign({},f.volsync.cutover,{rolledBack:new Date().toISOString()});
-  await f.page.waitForFunction(()=>!document.querySelector('#rpRows [data-rp-ended]')&&!document.querySelector('#rpCutOpen').classList.contains('hidden'),null,{timeout:15000});
+  await f.page.waitForFunction(()=>!document.querySelector('#rpRows [data-rp-ended]')&&!document.querySelector('#rpCutOpen').classList.contains('hidden')&&document.querySelector('#rpGoOn').classList.contains('hidden'),null,{timeout:15000});
   f.volsync.cutover=null;
   // Rule 711: a first copy that waits for space says so in its row.
   const copied=job.status;job.status=Object.assign({},copied,{state:'idle',rounds:0,recoveryPoint:'0001-01-01T00:00:00Z',initialCopyAt:'0001-01-01T00:00:00Z',lastError:'The drive that holds C:\\Received is almost full (1 GB free of 100 GB).'});
