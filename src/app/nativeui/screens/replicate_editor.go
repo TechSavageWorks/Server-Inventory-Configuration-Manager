@@ -949,6 +949,7 @@ func (e *rpEditor) renderDisks() {
 	// Until the person changes a row, each showing starts from the saved job
 	// and the drive plan as they are now: the plan often arrives after the
 	// disk list, and decides which drives the job copies as files.
+	was := e.picks
 	if !e.touched {
 		e.picks = map[string]*rpDiskPick{}
 	}
@@ -988,7 +989,12 @@ func (e *rpEditor) renderDisks() {
 			if sv != nil {
 				want = sv.Target
 			}
-			pk = &rpDiskPick{On: on, Target: want}
+			// The same pick, filled anew: a list still open from the drawing
+			// before sets this one (rule 735).
+			if pk = was[d.ID]; pk == nil {
+				pk = &rpDiskPick{}
+			}
+			*pk = rpDiskPick{On: on, Target: want}
 			e.picks[d.ID] = pk
 		}
 		if replaced != "" {
