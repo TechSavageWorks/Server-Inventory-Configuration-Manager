@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestTheLastLookSortsWhatChanged(t *testing.T) {
@@ -84,5 +85,47 @@ func TestAFailedTimeStampIsNamedByItsFolder(t *testing.T) {
 	d := vsFailedFileDetails("2027/01/02 03:04:05 ERROR 64 (0x00000040) Time-Stamping Destination Directory D:\\Data\\Plans\\\r\nThe specified network name is no longer available.\r\n", 0)
 	if len(d) != 1 || d[0].Path != `D:\Data\Plans\` || d[0].Code != "64" {
 		t.Fatalf("%+v", d)
+	}
+}
+
+// Rule 732: a file the last look copied has no warning left, and a drive
+// without a journal says from when on nothing can be seen.
+func TestWarningsOfFilesCopiedSinceGo(t *testing.T) {
+	var r lcRunner
+	if err := r.Begin("a1", "j1", lcTestPlan(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	r.warn("drives", `C:\a.txt`+lcUncompared)
+	r.warn("drives", `D:\b.txt`+lcUncompared)
+	r.warn("drives", "The shares could not be read.")
+	of := func() *lcWarnings {
+		for _, s := range r.View().Steps {
+			if s.ID == "drives" {
+				return s.Warnings
+			}
+		}
+		return nil
+	}
+	r.dropUncompared("c")
+	if w := of(); w == nil || w.Count != 2 || len(w.Items) != 2 || !strings.HasPrefix(w.Items[0], "D:") {
+		t.Fatalf("%+v", w)
+	}
+	r.dropUncompared("D")
+	if w := of(); w == nil || w.Count != 1 || w.Items[0] != "The shares could not be read." {
+		t.Fatalf("%+v", w)
+	}
+	r = lcRunner{}
+	if err := r.Begin("a1", "j2", lcTestPlan(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	r.warn("drives", `C:\a.txt`+lcUncompared)
+	r.dropUncompared("C")
+	for _, s := range r.view.Steps {
+		if s.Warnings != nil {
+			t.Fatalf("%+v", s.Warnings)
+		}
+	}
+	if s := lcLookUnseen("d", time.Now(), "its change journal is off on the old server"); !strings.HasPrefix(s, "D: changes after ") || !strings.HasSuffix(s, "is off on the old server.") {
+		t.Fatal(s)
 	}
 }
