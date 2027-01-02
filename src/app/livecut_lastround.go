@@ -28,6 +28,24 @@ func lcLastRoundOld(at, now time.Time) bool {
 	return !at.IsZero() && (now.Sub(at) > lcLastRoundFresh || at.After(now))
 }
 
+// lcLastDisksFresh is how old the last round may be right before the shutdown
+// without being repeated (rule 731).
+const lcLastDisksFresh = 10 * time.Second
+
+// lcDisksAgain says whether the old server sends its disks once more right
+// before its shutdown, or what to tell when that would take too long: its
+// services are stopped meanwhile.
+func lcDisksAgain(j replJobView, now time.Time) (again bool, left string) {
+	at := j.Status.RecoveryPoint
+	if j.Status.State != replStateCutDone || j.Spec.FilesOnly || len(j.Spec.Disks) == 0 || at.IsZero() || !at.After(now) && now.Sub(at) <= lcLastDisksFresh {
+		return false, ""
+	}
+	if j.Status.LastDuration > lcLookWait.Seconds() {
+		return false, "What was saved on the old server's copied disks after " + uiClock(at) + " is not on this computer: sending them once more would have taken about " + lcDurationText(int(j.Status.LastDuration)) + "."
+	}
+	return true, ""
+}
+
 // lastRoundAgainLocked runs the last round of a finished cutover once more.
 // Its services are still stopped. What it stopped stays on the list of a
 // recovery, and the time of the stop stays, so drives that the target copied

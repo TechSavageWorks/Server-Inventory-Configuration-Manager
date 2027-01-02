@@ -98,3 +98,31 @@ func TestAContinuedCutoverSendsTheDisksAgain(t *testing.T) {
 		}
 	}
 }
+
+// Rule 731: right before the shutdown the old server sends its disks once more,
+// unless that round is new or would take long.
+func TestTheDisksAreSentAgainBeforeTheShutdown(t *testing.T) {
+	now := time.Date(2026, 5, 4, 10, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		name        string
+		age         time.Duration
+		took        float64
+		state       string
+		filesOnly   bool
+		again, left bool
+	}{
+		{"after the data drives", 50 * time.Second, 20, replStateCutDone, false, true, false},
+		{"just sent", 5 * time.Second, 20, replStateCutDone, false, false, false},
+		{"clock behind", -time.Minute, 20, replStateCutDone, false, true, false},
+		{"a long round", 20 * time.Minute, 900, replStateCutDone, false, false, true},
+		{"not cut over", time.Hour, 20, replStateIdle, false, false, false},
+		{"files only", time.Hour, 20, replStateCutDone, true, false, false},
+	} {
+		var j replJobView
+		j.Spec.Disks, j.Spec.FilesOnly = make([]replDiskMap, 1), c.filesOnly
+		j.Status.State, j.Status.RecoveryPoint, j.Status.LastDuration = c.state, now.Add(-c.age), c.took
+		if again, left := lcDisksAgain(j, now); again != c.again || (left != "") != c.left {
+			t.Errorf("%s: %v %q", c.name, again, left)
+		}
+	}
+}
