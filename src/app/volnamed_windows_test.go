@@ -143,6 +143,27 @@ func TestABusyWindowsDriveIsCopiedByName(t *testing.T) {
 	if raw, _ := os.ReadFile(filepath.Join(dest, `Windows\held.log`)); string(raw) != "from the newer shadow copy" {
 		t.Errorf("held.log: %q", raw)
 	}
+	// Rule 720: a log written again after its copy is taken once more, and a
+	// folder is copied once more. Neither is a reason to compare the drive.
+	put(root, `Windows\running.etl`, "written again")
+	put(dest, `Windows\running.etl`, "copied")
+	put(root, `Windows\same.txt`, "same")
+	put(dest, `Windows\same.txt`, "same")
+	at := time.Now().Add(-time.Hour)
+	for _, dir := range []string{root, dest} {
+		if err := os.Chtimes(filepath.Join(dir, `Windows\same.txt`), at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(root, `Windows\logs\a.log`, "a longer one")
+	put(dest, `Windows\logs\a.log`, "short")
+	verified, _, open, changed, problem := vsFinalVerify(context.Background(), source, p, false, []string{`Windows\running.etl`, `Windows\same.txt`}, nil, []string{`Windows\logs`}, nil)
+	if problem != "" || len(open) != 0 || len(changed) != 1 || changed[0] != `Windows\running.etl` || verified != 2 {
+		t.Errorf("verified %d open %q changed %q problem %q", verified, open, changed, problem)
+	}
+	if raw, _ := os.ReadFile(filepath.Join(dest, `Windows\logs\a.log`)); string(raw) != "a longer one" {
+		t.Errorf("a.log: %q", raw)
+	}
 	// A drive that is not the old one, or no drive, removes nothing.
 	if err := vsFinalDropGone(source, id+"x", dest, []string{`Windows\gone.etl`}); err == nil || !vsExists(filepath.Join(dest, `Windows\gone.etl`)) {
 		t.Error("removed a file although the old drive did not answer")

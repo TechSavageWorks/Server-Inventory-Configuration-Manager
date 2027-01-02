@@ -46,7 +46,10 @@ type replTargetStatus struct {
 	Error         string    `json:"error,omitempty"`
 	// FullNext: the next round compares every chunk with this target,
 	// because it missed a round (or is new).
-	FullNext  bool                 `json:"fullNext"`
+	FullNext bool `json:"fullNext"`
+	// RescanID names the rescan somebody asked for that this target still
+	// owes: its copy is read, not only its record (rule 718).
+	RescanID  string               `json:"rescanId,omitempty"`
 	LastSent  int64                `json:"lastSent,omitempty"`
 	TotalSent int64                `json:"totalSent,omitempty"`
 	Disks     []replTargetDiskInfo `json:"disks,omitempty"`
@@ -238,6 +241,8 @@ func replTargetStatuses(spec replJobSpec, old []replTargetStatus) []replTargetSt
 // changed areas only when this target took the last round whole.
 func replRangesFor(status replTargetStatus, ranges []vmCopyRange, rescan bool) ([]vmCopyRange, string) {
 	switch {
+	case status.RescanID != "":
+		return nil, "a rescan was asked for: its copy is read and every chunk is compared, only differences travel"
 	case status.FullNext && status.State == "new":
 		return nil, "a new target: every chunk is compared, only differences travel"
 	case status.FullNext:
@@ -280,10 +285,11 @@ func (a *replAgent) sendToOtherTargets(ctx context.Context, job *replJob, spec r
 				failure = fmt.Errorf("disk %s: %w", disk.Source, err)
 				break
 			}
-			sink.Configure(spec.Compress, job.throttle, false)
+			sink.Configure(spec.Compress, job.throttle, status.RescanID != "")
 			remote, _ := sink.(*vmRemoteSink)
 			if remote != nil {
 				remote.Owner = spec.ID + "/" + target.ID
+				remote.RescanID = status.RescanID
 				remote.Fixed = spec.FixedDisks
 				remote.Level = vmCompressFlateLevel(spec.CompressLevel)
 				remote.Forward = replForwardFor(link.Then)
@@ -337,6 +343,9 @@ func (a *replAgent) sendToOtherTargets(ctx context.Context, job *replJob, spec r
 			if failure == nil {
 				s.State, s.Error, s.FullNext, s.RecoveryPoint = "ok", "", false, snapshot.UTC()
 				s.TotalSent += sent
+				if s.RescanID == status.RescanID {
+					s.RescanID = ""
+				}
 			} else {
 				s.State, s.Error, s.FullNext = "failed", failure.Error(), true
 				if errors.Is(failure, errVMReceiverHeld) {

@@ -2006,6 +2006,9 @@ func (a *replAgent) actionAs(caller, id, action, attempt string, finished time.T
 			return errors.New("the job has been cut over")
 		}
 		job.status.RescanNext, job.status.RescanBegun, job.status.RescanID = true, false, ""
+		for i := range job.status.Also {
+			job.status.Also[i].RescanID = replNewRescanID()
+		}
 		a.logLocked(job, "The next round rescans the receiver's disks first, so only what differs is sent.")
 	case "cutover":
 		if job.cutover {

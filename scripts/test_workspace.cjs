@@ -13499,6 +13499,12 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await f.page.locator('#rpDriveSwitch [data-drive-switch="file:D"]').click();
   await f.page.waitForFunction(()=>document.querySelector('#rpDriveTitle').textContent.includes('D: Data'));
   assert(await f.page.locator('#rpPane [data-drive-key="file:D"]').evaluate(e=>e.classList.contains('is-selected')));
+  // Rule 719: nothing about services or shadow copies while the old server is silent.
+  const silentD=f.volsync.plan.pairs.find(p=>p.letter==='D'),wasD={state:silentD.state,error:silentD.error};
+  Object.assign(silentD,{state:'failed',error:'The old server stopped answering during the copy. What was already copied is kept.'});
+  await f.page.waitForFunction(()=>document.querySelector('#rpDriveRetry').textContent==='Copy again'&&document.querySelector('#rpDrivePrimary').classList.contains('hidden'),null,{timeout:15000});
+  Object.assign(silentD,wasD);
+  await f.page.waitForFunction(()=>document.querySelector('#rpDriveRetry').textContent==='Retry shadow copy'&&!document.querySelector('#rpDrivePrimary').classList.contains('hidden'),null,{timeout:15000});
   await f.page.locator('#rpDriveRetry').click();
   for(let i=0;i<40&&!f.replCalls.some(c=>c.action==='volsync'&&c.body.action==='sync');i++){await new Promise(r=>setTimeout(r,50));}
   const retryCall=f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='sync').pop().body;
@@ -16294,10 +16300,10 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   await go.click();await p.locator('#cfmDialog[open]').waitFor();assert.equal(asked.length,0,'nothing restarts before the confirmation');
   await p.locator('#cfmDialogGo').click();await p.waitForFunction(()=>/The old server answers again/.test(document.body.textContent),null,{timeout:10000});
   // Rule 702: after a failover the job of the dead server stays as it was last heard, and the restart is the one button everywhere.
-  // The cutover's record and the job's state are read one by one, so the record comes first: a failover never had a last copy.
-  cut.steps.shift();delete cut.downSince;f.repl.serial++;
-  await p.waitForFunction(()=>!/Final copy/.test(document.querySelector('#rpLiveSteps').textContent),null,{timeout:20000});await p.waitForTimeout(1500);
-  job.status.state='idle';f.repl.serial++;
+  cut.steps.shift();cut.failover=true;cut.started=iso(2e5);delete cut.downSince;f.repl.serial++;
+  await p.waitForFunction(()=>document.querySelector('#rpLiveSteps [data-lc-step="prepare"]')&&!document.querySelector('#rpLiveSteps [data-lc-step="drives"]'),null,{timeout:20000});
+  // The page must know that record before it reads an idle job, or Sync now shows for a moment.
+  await p.waitForTimeout(1500);job.status.state='idle';f.repl.serial++;await p.waitForTimeout(1500);
   const inRow=p.locator('#rpAgents tr[data-rp-row="ag1|jobA"] [data-lc-restart-go]');
   await p.waitForFunction(()=>document.querySelector('#rpSync').classList.contains('hidden'),null,{timeout:20000});
   for(const id of ['#rpSync','#rpPause','#rpEdit']){assert(await p.locator(id).evaluate(n=>n.classList.contains('hidden')),id);}
@@ -16309,8 +16315,8 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   // A narrow column cuts the words, never the button.
   if(out){await p.screenshot({path:out+'/restart-after-failover.png'});}
   const fit=await jr.locator('[data-lc-restart-go]').evaluate(n=>{const c=n.closest('.dp-cell')||n.parentElement,h=c.querySelector('.dp-hint');h.textContent='Old server is on again';c.style.width='180px';const r={b:n.getBoundingClientRect().right,c:c.getBoundingClientRect().right,full:n.scrollWidth<=n.clientWidth,h:h.getBoundingClientRect().width,cls:c.className};c.style.width='';return r;});assert(fit.b<=fit.c+1&&fit.full,JSON.stringify(fit));
-  await jr.locator('[data-lc-restart-go]').click();await p.locator('#cfmDialog[open]').waitFor();await p.keyboard.press('Escape');
-  await goTool(f,'replicate');cut.steps.unshift({id:'drives',title:'Final copy',state:'done'});job.status.state='cutting-over';f.repl.serial++;await go.waitFor({timeout:20000});
+  assert.match(await (async()=>{await jr.locator('[data-lc-restart-go]').click();await p.locator('#cfmDialog[open]').waitFor();return p.locator('#cfmDialog').textContent();})(),/turned on again\? Then cancel\. Once it answers here, nothing is taken over, and Start drive copies/);await p.keyboard.press('Escape');
+  await goTool(f,'replicate');delete cut.failover;cut.started=iso(1e5);cut.steps.unshift({id:'drives',title:'Final copy',state:'done'});job.status.state='cutting-over';f.repl.serial++;await go.waitFor({timeout:20000});
   refuse='';await go.click();await p.locator('#cfmDialogGo').click();await p.waitForFunction(()=>/Cutover step 3 of 3/.test(document.querySelector('#rpLiveSteps').textContent),null,{timeout:20000});
   assert.equal(asked.length,2);assert.equal(asked[1][0],'tg1');assert.deepEqual(asked[1][1],{action:'restart-prepared',agent:'ag1',job:'jobA'});assert.equal(await go.count(),0);
   assert.deepEqual(f.dialogs,[]);

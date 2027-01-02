@@ -922,6 +922,7 @@ func (a *application) vsPass(ctx context.Context, host string, p vsPair, final, 
 	a.vsSetPair(p.Letter, func(q *vsPair) {
 		q.State, q.Step, q.Error, q.Failed, q.FailedFiles, q.FailedDetails, q.SnapError, q.Resume, q.Note, q.Full, q.NoAnswer, q.Silenced = "running", kind, "", 0, nil, nil, "", false, "", false, time.Time{}, false
 		q.StartedAt, q.Rate, q.SnapNow = passStarted, 0, nil
+		q.SilentSeconds, q.SilentUntil = 0, time.Time{}
 		vsHalfBegin(q, passStarted)
 		if srcSpaceOK && srcTotal > 0 {
 			q.UsedBytes, q.TotalBytes = srcUsed, srcTotal
@@ -2469,7 +2470,7 @@ func (a *application) vsWatchAnswer(letter, source string, done <-chan struct{},
 	show := func(since time.Time) {
 		if !since.Equal(shown) {
 			shown = since
-			a.vsSetPair(letter, func(q *vsPair) { q.NoAnswer, q.Silenced = since, q.Silenced || !since.IsZero() })
+			a.vsSetPair(letter, func(q *vsPair) { q.silence(since, time.Now().UTC()) })
 		}
 	}
 	defer func() { show(time.Time{}) }()
