@@ -890,3 +890,4 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [708](rules/701-710.md#rule-708) | A copy whose old server went silent says so |
 | [709](rules/701-710.md#rule-709) | A cutover whose old server goes away in the last copy waits, then asks |
 | [710](rules/701-710.md#rule-710) | A failover the old server called off goes on copying with one button |
+| [711](rules/711-720.md#rule-711) | A copy that is held says why, where it is refused, in its row and in its history |

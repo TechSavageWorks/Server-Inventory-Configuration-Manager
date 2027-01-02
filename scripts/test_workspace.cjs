@@ -12835,12 +12835,18 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   assert.doesNotMatch(await f.page.locator('#rpLiveSteps').textContent(),/Continue the cutover|Roll back the move/);
   assert(await f.page.locator('#rpCutOpen').evaluate(e=>e.classList.contains('hidden')),'no cutover to continue');
   assert.match(await f.page.evaluate(()=>document.querySelector('#rpRows [data-rp-ended]').title),/nothing was taken over/);
+  const rowText=await f.page.locator('#rpRows tr',{has:f.page.locator('[data-rp-ended]')}).textContent();
+  assert.doesNotMatch(rowText,/Ready to cut over|Within seconds/,rowText);assert.match(rowText,/Copies stopped/);
   await f.page.locator('#rpLiveSteps [data-lc-fix]').click();
   await f.page.waitForFunction(()=>true);for(let i=0;i<50&&f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='resumecopies').length<3;i++){await f.page.waitForTimeout(100);}
   assert.equal(f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='resumecopies').length,3);
   f.volsync.cutover=Object.assign({},f.volsync.cutover,{rolledBack:new Date().toISOString()});
   await f.page.waitForFunction(()=>!document.querySelector('#rpRows [data-rp-ended]')&&!document.querySelector('#rpCutOpen').classList.contains('hidden'),null,{timeout:15000});
   f.volsync.cutover=null;
+  // Rule 711: a first copy that waits for space says so in its row.
+  const copied=job.status;job.status=Object.assign({},copied,{state:'idle',rounds:0,recoveryPoint:'0001-01-01T00:00:00Z',initialCopyAt:'0001-01-01T00:00:00Z',lastError:'The drive that holds C:\\Received is almost full (1 GB free of 100 GB).'});
+  await f.page.waitForFunction(()=>/Waiting for space/.test(document.querySelector('#rpRows').textContent),null,{timeout:15000});
+  job.status=copied;await f.page.waitForFunction(()=>!/Waiting for space/.test(document.querySelector('#rpRows').textContent),null,{timeout:15000});
   f.volsync.offUnsure=true;await viaTask(f,'#rpCutOpen');await f.page.waitForFunction(()=>document.querySelector('#rpCutForm').open);assert(await f.page.locator('#rpCutOffRow').isHidden());
   await f.page.locator('#rpCutoverTyped').fill('OLDSRV');await f.page.locator('#rpCutover').click();
   await f.page.waitForFunction(()=>!document.querySelector('#rpCutOffRow').classList.contains('hidden'),null,{timeout:10000});
