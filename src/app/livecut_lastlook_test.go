@@ -60,3 +60,29 @@ func TestTheLastLookStartsWhereTheLastCopyEnded(t *testing.T) {
 		t.Fatal(why)
 	}
 }
+
+// Rule 729, faults 415 and 418: a drive without a journal is compared once more
+// when that is short, and what was left behind stays in the checks.
+func TestWhatTheLastLookLeftBehindStaysInSight(t *testing.T) {
+	short, long := &vsFinalRun{Seconds: 5}, &vsFinalRun{Seconds: 900}
+	if !lcLookAgain(vsPair{FinalOK: true, FinalRun: short}) || lcLookAgain(vsPair{FinalOK: true, FinalRun: long}) || lcLookAgain(vsPair{FinalRun: short}) || lcLookAgain(vsPair{FinalOK: true}) {
+		t.Fatal("which drives are compared again")
+	}
+	v := &lcView{Agent: "a1", Job: "j1", Done: true, Steps: []lcStep{{ID: "drives", Warnings: &lcWarnings{Count: 1, Items: []string{"other"}}}, {ID: "shutdown", State: "done", Warnings: &lcWarnings{Count: 1, Items: []string{`Changed on the old server while it shut down, so not copied: D:\a.txt.`}}}}}
+	rows := acAcceptedRows(v, "a1", "j1")
+	if len(rows) != 1 || rows[0].Result != "warn" || !strings.Contains(rows[0].Evidence, `D:\a.txt`) || strings.Contains(rows[0].Evidence, "other") {
+		t.Fatalf("%+v", rows)
+	}
+	v.Steps[1].Warnings = nil
+	if rows = acAcceptedRows(v, "a1", "j1"); len(rows) != 0 {
+		t.Fatalf("%+v", rows)
+	}
+}
+
+// Robocopy's own words for what it did are not part of a path.
+func TestAFailedTimeStampIsNamedByItsFolder(t *testing.T) {
+	d := vsFailedFileDetails("2027/01/02 03:04:05 ERROR 64 (0x00000040) Time-Stamping Destination Directory D:\\Data\\Plans\\\r\nThe specified network name is no longer available.\r\n", 0)
+	if len(d) != 1 || d[0].Path != `D:\Data\Plans\` || d[0].Code != "64" {
+		t.Fatalf("%+v", d)
+	}
+}

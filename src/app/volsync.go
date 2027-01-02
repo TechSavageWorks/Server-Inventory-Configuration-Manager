@@ -602,6 +602,12 @@ var vsErrorMeanings = map[string]string{
 	"3":    "its folder was removed on the old server while copying",
 	"64":   "the network connection to the old server dropped",
 	"53":   "the old server could not be reached",
+	"59":   "the network connection to the old server dropped",
+	"67":   "the old server could not be reached",
+	"121":  "the old server did not answer in time",
+	"1231": "the old server could not be reached",
+	"1232": "the old server could not be reached",
+	"1236": "the network connection to the old server dropped",
 	"112":  "the drive it goes to is full",
 	"1920": "Windows could not open it (often a file held by security or backup software)",
 	"1450": "Windows ran short of system resources for a moment while copying it over the network; it is copied again by itself",
@@ -662,7 +668,7 @@ func vsFailedFileDetails(text string, limit int) []vsFailedFile {
 			continue
 		}
 		what := strings.TrimSpace(m[2])
-		for _, verb := range []string{"Copying File ", "Copying NTFS Security to Destination File ", "Copying NTFS Security to Destination Directory ", "Scanning Source Directory ", "Scanning Destination Directory ", "Creating Destination Directory ", "Changing File Attributes ", "Deleting Extra File ", "Deleting Extra Directory "} {
+		for _, verb := range []string{"Copying File ", "Copying NTFS Security to Destination File ", "Copying NTFS Security to Destination Directory ", "Scanning Source Directory ", "Scanning Destination Directory ", "Creating Destination Directory ", "Changing File Attributes ", "Time-Stamping Destination File ", "Time-Stamping Destination Directory ", "Accessing Destination Directory ", "Deleting Extra File ", "Deleting Extra Directory "} {
 			if strings.HasPrefix(what, verb) {
 				what = strings.TrimSpace(strings.TrimPrefix(what, verb))
 				break

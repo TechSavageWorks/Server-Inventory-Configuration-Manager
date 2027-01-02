@@ -754,6 +754,8 @@ type replJob struct {
 	aheadFor time.Time
 	// ahead is the comparison before a cutover (repl_ahead.go, rule 424).
 	ahead replAhead
+	// stoppedAt is the cutover time a repeated last round keeps (rule 728).
+	stoppedAt time.Time
 	// cutoverBy is the console that drives this job's cutover (a key id,
 	// replConsoleID); only it may act on the job while its lease is fresh.
 	cutoverBy string
@@ -2049,6 +2051,10 @@ func (a *replAgent) actionAs(caller, id, action, attempt string, finished time.T
 		a.logLocked(job, "Cutover was asked for%s.", a.consoleWordsLocked(caller))
 		if compareFirst {
 			a.askAheadLocked(job)
+		}
+	case replActLastRound:
+		if err := a.lastRoundAgainLocked(job); err != nil {
+			return err
 		}
 	case "finish-by-hand":
 		// The operator finished the cutover themselves (the source is shut
@@ -3500,7 +3506,7 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 			}
 		}
 		a.mu.Lock()
-		job.cutover = false
+		job.cutover, job.stoppedAt = false, time.Time{}
 		job.running, job.cancel, job.stopCutover = false, nil, nil
 		job.status.CutoverAttempt = 0
 		job.liveAttempt = ""
@@ -3652,6 +3658,9 @@ func (a *replAgent) runCutover(ctx context.Context, job *replJob, spec replJobSp
 	job.status.CutoverAttempt = 0
 	job.status.State = replStateCutDone
 	job.status.CutoverAt = a.now().UTC()
+	if !job.stoppedAt.IsZero() {
+		job.status.CutoverAt, job.stoppedAt = job.stoppedAt, time.Time{}
+	}
 	if job.boot != nil && job.boot.Grant.matches(spec) {
 		job.status.BootReceipt = job.boot.Grant.receipt()
 	}

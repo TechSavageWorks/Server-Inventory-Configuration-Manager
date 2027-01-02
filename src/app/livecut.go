@@ -1117,8 +1117,12 @@ func (r *lcRunner) Run(ops lcOps, log func(string), now func() time.Time) {
 				r.cutConfirmed = now()
 				r.mu.Unlock()
 			}
+			cut := ops.Cutover
+			if s, ok := ops.(lcAgainSender); ok && done && s.SendsAgain() {
+				skip, cut = false, s.SendAgain
+			}
 			run = func() error {
-				if err := ops.Cutover(); err != nil {
+				if err := cut(); err != nil {
 					return err
 				}
 				r.mu.Lock()
