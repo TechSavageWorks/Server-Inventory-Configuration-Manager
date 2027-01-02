@@ -32488,7 +32488,7 @@ html[data-theme="dark"] .upd-quiet{color:#93C5FD}
   // A job whose drive copies lost their password says so in its details as
   // soon as the application opens, not first at the cutover (rule 377).
   function rpLivePassSync(pl){
-    rpLiveOldSync();if(byId('rpCutForm').open){rpCutVerifySync();}
+    rpLiveOldSync();if(byId('rpCutForm').open){rpCutVerifySync();if(rpLivePlan()&&byId('rpCutLive').classList.contains('hidden')){rpCutLiveSync();}else{rpCutLeftSync();}}
     byId('rpLiveEnded').classList.toggle('hidden',!rpCopiesEnded(rpDetail.agent,rpJob(rpDetail.agent,rpDetail.id)));
     byId('rpLiveStart').textContent=rpCopiesOldTarget(rpDetail.agent,rpJob(rpDetail.agent,rpDetail.id))?'Update target':'Start drive copies';
     var tid=rpLiveTargetId(),st=tid?vs.remote[tid]:rpLocalVsState(),j=rpDetail&&rpJob(rpDetail.agent,rpDetail.id),js=j&&j.status&&j.status.state;

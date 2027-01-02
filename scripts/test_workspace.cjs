@@ -7656,6 +7656,9 @@ assert.equal(await f.page.locator('#otMove').textContent(),'Move 3 items');
   await f.page.locator('[data-rp-goto-cutover="ag1|job-files"]').click();await f.page.waitForFunction(()=>document.querySelector('#rpCutForm').open);
   const left=f.page.locator('#rpCutLeft');await left.waitFor();
   assert.equal(await f.page.locator('#rpCutLeftBox span').textContent(),'D: is not copied. Its files stay on the old server, and the new server does not get them.');
+  // The window follows the plan while it is open, and a tick counts only for the drives it named.
+  await left.check();f.volsync.plan.pairs[1].dest='D:\\';await left.waitFor({state:'hidden'});
+  f.volsync.plan.pairs[1].dest='';await left.waitFor();
   assert(!await left.isChecked());await f.page.locator('#rpCutoverTyped').fill(f.repl.agents[0].live.jobs[0].spec.name);
   await f.page.locator('#rpCutover').click();assert.match(await f.page.locator('#rpCutStatus').textContent(),/^Tick that D: stays on the old server/);
   const sent=()=>f.replCalls.filter(c=>c.method==='POST'&&c.action==='volsync'&&c.body.action==='options').length;assert.equal(sent(),0);
@@ -14427,7 +14430,8 @@ await f.page.waitForSelector('[data-rp-new="ag1"]',{timeout:15000});await f.page
   assert(!await f.page.locator('#rpCutRehearse').isChecked());
   await f.page.locator('#rpCutShutdown').check();
   await f.page.locator('#rpCutoverTyped').fill('PHYS01');
-  await f.page.locator('#rpCutover').click();
+  assert.equal(await f.page.locator('#rpCutLeftBox span').textContent(),'E: is not copied. Its files stay on the old server, unless a disk of this job holds it.');
+  await f.page.locator('#rpCutLeft').check();await f.page.locator('#rpCutover').click();
   await f.page.waitForFunction(()=>true);
   await f.page.waitForTimeout(800);
   const optsRemote=f.replCalls.filter(c=>c.action==='volsync'&&c.body.action==='options').pop();
