@@ -119,6 +119,14 @@ func vsEndedSilent(plan *vsPlan, letters []string) bool {
 // journal nor a comparison of every file is the matter.
 const vsSilentReason = "the old server does not answer"
 
+// silence notes since when the old server is silent, or that it answers again.
+func (q *vsPair) silence(since, now time.Time) {
+	if !q.NoAnswer.IsZero() && since.IsZero() && now.After(q.NoAnswer) {
+		q.SilentSeconds, q.SilentUntil = q.SilentSeconds+now.Sub(q.NoAnswer).Seconds(), now
+	}
+	q.NoAnswer, q.Silenced = since, q.Silenced || !since.IsZero()
+}
+
 // vsShareHost is the server of a share path, "" for a local folder.
 func vsShareHost(source string) string {
 	if !strings.HasPrefix(source, `\\`) {

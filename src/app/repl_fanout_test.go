@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -117,6 +118,43 @@ func TestOneJobSendsEachRoundToEveryTargetAndCatchesUpAMissedOne(t *testing.T) {
 	lines, _ := agent.Log(id)
 	if !strings.Contains(strings.Join(lines, "\n"), "it missed a round: every chunk is compared") {
 		t.Fatal("the log does not say why the target read in full")
+	}
+
+	// A rescan somebody asks for reads the other target's copy too: what
+	// changed in it there is sent again (rule 718).
+	file := filepath.Join(otherFolder, "APP01-disk1.vhdx")
+	want := append([]byte(nil), base.disks["1"][20<<20:20<<20+10]...)
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	where := bytes.Index(data, want)
+	disk, err := os.OpenFile(file, os.O_RDWR, 0)
+	if err != nil || where < 0 {
+		t.Fatal(err, where)
+	}
+	disk.WriteAt(make([]byte, 10), int64(where))
+	disk.Close()
+	platform.next = map[string][]vmCopyRange{"0": {}, "1": {}}
+	if err := other.Hold([]string{"APP01-disk1.vhdx"}, "a test VM runs from it"); err != nil {
+		t.Fatal(err)
+	}
+	if err := agent.Action(id, "rescan"); err != nil {
+		t.Fatal(err)
+	}
+	clock.Add(6 * time.Minute)
+	agent.Tick()
+	if view = replWaitIdle(t, agent, id); view.Status.Also[0].RescanID == "" || view.Status.RescanNext {
+		t.Fatalf("a held target still owes its rescan: %+v", view.Status.Also[0])
+	}
+	other.Release([]string{"APP01-disk1.vhdx"})
+	clock.Add(6 * time.Minute)
+	agent.Tick()
+	if view = replWaitIdle(t, agent, id); view.Status.Also[0].RescanID != "" || view.Status.Also[0].State != "ok" {
+		t.Fatalf("the rescan did not end: %+v", view.Status.Also[0])
+	}
+	if !bytes.Equal(vmReadVHDX(t, file), base.disks["1"]) {
+		t.Fatal("the rescan left the other target's changed copy as it was")
 	}
 
 	// The statuses survive an agent restart, and no code is shown.
