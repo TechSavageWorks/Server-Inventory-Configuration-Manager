@@ -109,8 +109,15 @@ func (a *application) handleReplAfterCut(response http.ResponseWriter, request *
 	checks = append(fixRow, checks...)
 	checks = append(checks, a.lrAfterChecks(ctx, console, input.Agent, input.Job, acTarget(facts), facts)...)
 	checks = append(checks, acAcceptedRows(cut, input.Agent, input.Job)...)
+	late := console.Seen(input.Agent, input.Job).Late
 	if !acHas(checks, "left-behind") {
-		checks = append(checks, acLateRows(console.Seen(input.Agent, input.Job).Late)...)
+		checks = append(checks, acLateRows(late)...)
+	} else {
+		for i := range checks {
+			if checks[i].ID == "left-behind" {
+				checks[i].List = replLateList(late)
+			}
+		}
 	}
 	appsReady := acAppsReady(facts, spec.StopServices)
 	if appsReady {

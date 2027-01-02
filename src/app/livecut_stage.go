@@ -636,7 +636,7 @@ func lcServicesStage(p *replSvcProgress) (lcStage, bool) {
 		st.Detail += " " + p.Failed + " did not stop."
 	}
 	for _, it := range p.Items {
-		state := map[string]string{"waiting": "pending", "stopping": "running", "stopped": "done", "failed": "failed"}[it.State]
+		state := map[string]string{"waiting": "pending", "stopping": "running", "stopped": "done", "failed": "failed", "skipped": "failed"}[it.State]
 		if state == "" {
 			state = "pending"
 		}

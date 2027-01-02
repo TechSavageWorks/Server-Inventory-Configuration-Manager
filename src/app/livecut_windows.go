@@ -310,8 +310,12 @@ func (o *lcWindowsOps) watchLateDisks() func() {
 	}()
 	return func() {
 		cancel()
-		if text := strings.TrimSpace(replLateOld(<-got)); text != "" {
+		late := <-got
+		if text := strings.TrimSpace(replLateOld(late)); text != "" {
 			o.a.jobLog(o.job, "%s", text)
+			if list := replLateList(late); list != nil {
+				o.a.jobLog(o.job, "All of them: %s", strings.Join(list, ", "))
+			}
 			o.warn(text)
 		}
 	}
@@ -431,7 +435,7 @@ func (o *lcWindowsOps) Cutover() (err error) {
 		}
 	}
 	if startedHere {
-		if client, ok := o.client.(replLiveServiceClient); ok && len(j.Spec.StopServices) > 0 {
+		if client, ok := o.client.(replLiveServiceClient); ok {
 			o.liveAttempt, err = client.beginLiveCutover(ctx, o.job)
 		} else {
 			err = o.client.Action(ctx, o.job, "cutover")
@@ -448,7 +452,9 @@ func (o *lcWindowsOps) Cutover() (err error) {
 	if err != nil {
 		return err
 	}
-	return o.waitCut(startedHere, len(j.Spec.StopServices) > 0)
+	// Without a service to stop, the cutover still makes the shares read-only
+	// and stops websites (rule 739), so a failed last copy gives them back.
+	return o.waitCut(startedHere, len(j.Spec.StopServices) > 0 || o.liveAttempt != "")
 }
 
 // waitCut waits until the old server's last round is sent and checked.
@@ -900,8 +906,11 @@ func (o *lcWindowsOps) waitServicesBack() (bool, string) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	j, err := o.status(ctx)
 	cancel()
-	if err != nil || len(j.Spec.StopServices) == 0 {
+	if err != nil {
 		return false, ""
+	}
+	if len(j.Spec.StopServices) == 0 {
+		return true, "The old server's agent opens its file shares and websites again"
 	}
 	names := j.Spec.StopServices
 	if o.wasRunning != nil {

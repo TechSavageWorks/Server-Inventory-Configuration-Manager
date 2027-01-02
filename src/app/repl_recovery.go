@@ -473,6 +473,9 @@ func recoveryForJob(row replAgentRow, v replJobView, plan *vsPlan, now time.Time
 		r.Hold = "The disk receipt belongs to a different or unknown pairing. Check both identities."
 	case changedPlan:
 		r.Hold = "The drive plan changed or a pass record is incomplete. Run a full comparison."
+		if text := rdyLeftOutText(plan, v.Spec); text != "" {
+			r.Hold += " " + text + " If they should move, choose where they go under Change."
+		}
 	case missing:
 		r.Hold = "Waiting for a complete copy of every required disk and drive."
 	case r.Stale:

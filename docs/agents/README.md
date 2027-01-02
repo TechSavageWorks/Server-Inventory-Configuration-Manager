@@ -918,3 +918,6 @@ Give a new rule the next free number (one above the highest below), add it to th
 | [736](rules/731-740.md#rule-736) | The cutover estimate counts a Windows disk once |
 | [737](rules/731-740.md#rule-737) | The old server counts what its files take, and a copy that can't fit stops early |
 | [738](rules/731-740.md#rule-738) | A staged copy that was removed by hand starts again when files are chosen |
+| [739](rules/731-740.md#rule-739) | Every cutover closes the old server to clients before its last round |
+| [740](rules/731-740.md#rule-740) | The list of late files starts with what people miss |
+| [741](rules/741-750.md#rule-741) | A drive set to "Not copied" is named |
